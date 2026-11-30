@@ -76,7 +76,7 @@ export default function ClientsBoard({ customers }: { customers: ClientRow[] }) 
         <Tile label="Clients" value={String(customers.length)} hint={`${customers.filter((c) => c.merged).length} fiche${customers.filter((c) => c.merged).length > 1 ? "s" : ""} réunie${customers.filter((c) => c.merged).length > 1 ? "s" : ""} automatiquement`} />
         <Tile label="Clients revenus" value={String(repeat)} hint="au moins deux commandes" />
         <Tile label="Total acheté" value={eur(customers.reduce((t, c) => t + c.spent, 0))} hint="commandes non annulées" />
-        <Tile label="Reste à encaisser" value={eur(due)} hint="sur les commandes en cours" />
+        <Tile label="Reste à encaisser" value={eur(due)} hint="commandes non soldées, livrées ou non" />
       </div>
 
       <Card className="overflow-hidden">

@@ -78,6 +78,7 @@ export async function healthReport(): Promise<HealthReport> {
   for (const o of orders) if (o.status === "active") for (const l of o.lines) if (!l.reserved) waiting.set(l.articleId, (waiting.get(l.articleId) ?? 0) + l.quantity);
   add("Commandes", "Pièces en attente alors que le stock suffirait", "alerte", [...waiting.entries()].filter(([id, qty]) => (byId.get(id)?.stock ?? 0) >= qty).map(([id, qty]) => `${label(byId.get(id)!)} : ${qty} attendue(s), ${byId.get(id)!.stock} en stock`), "Faites une entrée de stock de 0 ou modifiez le stock : les commandes en attente seront servies.");
   add("Commandes", "Commandes en cours sans date de livraison", "info", orders.filter((o) => o.status === "active" && !o.scheduledDate).map((o) => `${o.number} · ${o.customer.name}`));
+  add("Commandes", "Commandes livrées mais pas entièrement payées", "info", orders.filter((o) => o.status === "done" && orderTotals(o).total - o.paid > 0.01).map((o) => `${o.number} · ${o.customer.name} : reste ${round2(orderTotals(o).total - o.paid)} €`), "Le client a reçu sa commande : le solde reste à encaisser.");
   add("Commandes", "Commandes en cours avec un reste à payer", "info", orders.filter((o) => o.status === "active" && orderTotals(o).total - o.paid > 0.01).map((o) => `${o.number} : reste ${round2(orderTotals(o).total - o.paid)} €`));
 
   /* ───── SAV ───── */

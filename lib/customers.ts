@@ -63,7 +63,7 @@ export interface CustomerRecord {
   reasons: MatchReason[];
   orders: CustomerOrder[];
   tickets: CustomerTicket[];
-  /** Total acheté (commandes non annulées), reste à payer sur les commandes en cours, dates extrêmes. */
+  /** Total acheté et reste à payer (commandes non annulées, livrées ou non), dates extrêmes. */
   spent: number;
   due: number;
   firstDate: string;
@@ -186,7 +186,8 @@ export function buildCustomers(orders: Order[], tickets: SavTicket[] = []): Cust
       orders: [...customerOrders].reverse().map((o) => ({ id: o.id, number: o.number, date: day(o.createdAt), state: orderState(o), total: orderTotals(o).total, paid: o.paid, counted: o.status !== "cancelled", lines: o.lines.map((l) => `${l.quantity} × ${l.name}`) })),
       tickets: [...list].reverse().filter((e) => e.ticket).map((e) => ({ id: e.ticket!.id, number: e.ticket!.number, date: day(e.ticket!.createdAt), status: e.ticket!.status, kind: e.ticket!.kind, product: e.ticket!.product, problem: e.ticket!.problem })),
       spent: round2(customerOrders.filter((o) => o.status !== "cancelled").reduce((t, o) => t + orderTotals(o).total, 0)),
-      due: round2(customerOrders.filter((o) => o.status === "active").reduce((t, o) => t + Math.max(0, orderTotals(o).total - o.paid), 0)),
+      // Une commande livrée mais pas soldée est toujours due : même règle que le cockpit des ventes.
+      due: round2(customerOrders.filter((o) => o.status !== "cancelled").reduce((t, o) => t + Math.max(0, orderTotals(o).total - o.paid), 0)),
       firstDate: day(list[0].at),
       lastDate: day(list[list.length - 1].at),
     });

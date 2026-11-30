@@ -89,6 +89,11 @@ export const RETRACTION_RULES = [
 ];
 
 /** true si la demande est un passage du livreur ce jour-là : à faire, ou déjà fait pendant cette tournée. */
-export const inTour = (ticket: SavTicket, date: string) => !ticket.atShop && ticket.visitDate === date && (ticket.status === "planifiee" || ticket.status === "terminee");
+export const inTour = (ticket: SavTicket, date: string) => {
+  if (ticket.atShop || ticket.visitDate !== date) return false;
+  if (ticket.status === "planifiee") return true;
+  // Terminée : seulement si elle l'a été ce jour-là (une demande close à l'avance depuis la page SAV n'est pas un arrêt).
+  return ticket.status === "terminee" && Boolean(ticket.doneAt) && new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(ticket.doneAt!)) === date;
+};
 
 export const savAddress = (customer: SavCustomer) => [customer.address, [customer.postalCode, customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");

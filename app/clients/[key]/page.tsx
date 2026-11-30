@@ -40,7 +40,7 @@ export default async function ClientPage({ params }: { params: Promise<{ key: st
         {[
           ["Commandes", String(customer.orders.length), counted.length === customer.orders.length ? "aucune annulée" : `dont ${customer.orders.length - counted.length} annulée${customer.orders.length - counted.length > 1 ? "s" : ""} ou remboursée${customer.orders.length - counted.length > 1 ? "s" : ""}`],
           ["Total acheté", eur(customer.spent), counted.length ? `panier moyen ${eur(customer.spent / counted.length)}` : "aucune commande comptée"],
-          ["Reste à payer", eur(customer.due), customer.due > 0 ? "sur ses commandes en cours" : "rien à encaisser"],
+          ["Reste à payer", eur(customer.due), customer.due > 0 ? "sur ses commandes non soldées" : "rien à encaisser"],
           ["Demandes de SAV", String(customer.tickets.length), customer.tickets.some((t) => t.status === "nouvelle" || t.status === "planifiee") ? "dont une en cours" : "aucune en cours"],
         ].map(([label, value, hint]) => (
           <Card key={label} className="px-4 py-3">
