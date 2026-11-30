@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { UserError, clean, euros, frDate, id, isDate, now } from "@/lib/orders/build";
 import { hourLabel } from "@/lib/orders/logic";
-import { geocode } from "@/lib/orders/geocode";
+import { findAddress } from "@/lib/orders/geocode";
 import { refundOrder } from "@/app/commandes/actions";
 import { getSav } from "@/lib/sav/store";
 import { StoreError, loadDb } from "@/lib/orders/store";
@@ -98,7 +98,7 @@ async function locateTicket(ticketId: string) {
   try {
     const current = (await getSav()).tickets.find((t) => t.id === ticketId);
     if (!current || current.geo || current.geoFailed || current.atShop || !savAddress(current.customer)) return;
-    const geo = await geocode(savAddress(current.customer));
+    const geo = await findAddress(savAddress(current.customer)); // panne du service : erreur, rien n'est marqué introuvable
     await mutateSav((db) => {
       const ticket = db.tickets.find((t) => t.id === ticketId);
       if (!ticket) return;
@@ -115,7 +115,11 @@ export async function locateSavVisits(date: string) {
   return run(async () => {
     if (!isDate(date)) return;
     const missing = (await getSav()).tickets.filter((t) => inTour(t, date) && !t.geo && !t.geoFailed && savAddress(t.customer));
-    for (const ticket of missing.slice(0, 12)) await locateTicket(ticket.id);
+    for (const [index, ticket] of missing.slice(0, 6).entries()) {
+      // Le service de carte demande au plus une recherche par seconde.
+      if (index) await new Promise((resolve) => setTimeout(resolve, 1100));
+      await locateTicket(ticket.id);
+    }
   });
 }
 
@@ -187,6 +191,7 @@ export async function closeSavTicket(ticketId: string, report: string) {
   return run(async () =>
     mutateSav((db) => {
       const ticket = find(db, ticketId);
+      if (ticket.status === "terminee" || ticket.status === "annulee") throw new UserError("Cette demande est déjà close.");
       ticket.status = "terminee";
       ticket.report = clean(report, 2000);
       ticket.doneAt = now();

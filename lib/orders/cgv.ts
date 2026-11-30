@@ -36,7 +36,7 @@ export const CGV: { title: string; lines: string[] }[] = [
   {
     title: "5. GARANTIES ET RESPONSABILITÉ",
     lines: [
-      "Les produits bénéficient d'une garantie légale de conformité de 6 mois contre les défauts cachés et non-conformités.",
+      "Les produits bénéficient de la garantie légale de conformité de 2 ans et de la garantie des vices cachés, prévues par la loi.",
       "SAS DECOSHOP décline toute responsabilité en cas de mauvaise utilisation ou d'installation incorrecte.",
     ],
   },

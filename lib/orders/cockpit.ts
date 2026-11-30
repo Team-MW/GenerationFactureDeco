@@ -5,6 +5,7 @@
  * Les règles de calcul sont décrites dans calcule.md (section « Cockpit des ventes »).
  */
 import { addDays, orderBalance, orderTotals, parisDate } from "./logic";
+import { buildCustomers } from "../customers";
 import type { Article, DeliveryMode, Order, PaymentMethod } from "./types";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -63,10 +64,17 @@ export function buildFacts(orders: Order[], articles: Article[], vatRate: number
   const ht = 1 + vatRate / 100;
   const facts: Facts = { today, sales: [], payments: [], cancelled: [] };
 
+  // Même regroupement que la page Clients : téléphone, e-mail ou nom identiques = un seul client.
+  const owner = new Map<string, { key: string; name: string }>();
+  for (const record of buildCustomers(orders)) for (const o of record.orders) owner.set(o.id, { key: record.key, name: record.name });
+
   for (const order of orders) {
     const day = parisDate(order.createdAt);
     if (order.status === "cancelled") {
       facts.cancelled.push(day);
+      // Remboursement partiel : ce qui n'a pas été rendu au client (livraison, perte de valeur) est resté en caisse.
+      const kept = order.refund ? round2(Math.min(order.paid, orderTotals(order).total) - order.refund.amount) : 0;
+      if (kept > 0.005) facts.payments.push({ day: parisDate(order.refund!.at), amount: kept, method: "" });
       continue;
     }
     const totals = orderTotals(order);
@@ -99,8 +107,8 @@ export function buildFacts(orders: Order[], articles: Article[], vatRate: number
       offered: order.delivery.offered,
       doneDay: order.status === "done" && order.doneAt ? parisDate(order.doneAt) : null,
       city: order.customer.city.trim().toLocaleUpperCase("fr") || "Non renseignée",
-      customer: order.customer.phone.replace(/\D/g, "") || name.toLocaleLowerCase("fr"),
-      customerName: name,
+      customer: owner.get(order.id)?.key ?? (order.customer.phone.replace(/\D/g, "") || name.toLocaleLowerCase("fr")),
+      customerName: owner.get(order.id)?.name ?? name,
       units,
       articlesHt: round2(articlesHt),
       costedHt: round2(costedHt),

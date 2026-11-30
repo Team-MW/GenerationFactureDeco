@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { geocode } from "@/lib/orders/geocode";
+import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
@@ -463,7 +463,8 @@ async function locateOrder(orderId: string) {
   const db = await loadDb();
   const order = db.orders.find((o) => o.id === orderId);
   if (!order || order.geo || order.geoFailed || isPickup(order)) return;
-  const geo = await geocode(fullAddress(order));
+  // Une panne du service de carte lève une erreur ici : l'adresse n'est pas marquée « introuvable » et sera recherchée de nouveau.
+  const geo = await findAddress(fullAddress(order));
   await mutate((fresh) => {
     const target = fresh.orders.find((o) => o.id === orderId);
     if (!target) return;
@@ -555,6 +556,30 @@ export async function setCustomerEmail(orderId: string, email: string) {
   );
 }
 
+/** Corrige les coordonnées du client d'une commande (nom, téléphone, adresse). L'adresse changée est replacée sur la carte. */
+export async function setCustomerDetails(orderId: string, input: { name: string; phone: string; address: string; postalCode: string; city: string; notes: string }) {
+  return run(async () => {
+    const moved = await mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status === "cancelled") throw new UserError("Cette commande est annulée.");
+      const next = { name: clean(input?.name, 120), phone: clean(input?.phone, 30), address: clean(input?.address), postalCode: clean(input?.postalCode, 10), city: clean(input?.city, 80), notes: clean(input?.notes, 500) };
+      if (!next.name) throw new UserError("Indiquez le nom du client.");
+      if (!isPickup(order) && (!next.address || !next.city)) throw new UserError("L'adresse et la ville sont nécessaires pour une livraison.");
+      const before = fullAddress(order);
+      Object.assign(order.customer, next);
+      const changed = fullAddress(order) !== before;
+      if (changed) {
+        order.geo = null;
+        order.geoFailed = false;
+      }
+      log(order, changed ? `Coordonnées du client modifiées · nouvelle adresse : ${fullAddress(order) || "aucune"}` : "Coordonnées du client modifiées");
+      return changed;
+    });
+    if (moved) await locate(orderId);
+    return undefined;
+  });
+}
+
 export async function scheduleOrder(orderId: string, date: string | null, slot: Slot, time = "") {
   return run(async () => {
     await mutate((db) => {
@@ -599,7 +624,14 @@ export async function setPaid(orderId: string, amount: number) {
       if (value > total) throw new UserError(`Le montant dépasse le total de la commande (${total.toFixed(2).replace(".", ",")} €).`);
       // Le détail des encaissements suit : une hausse ajoute une ligne, une baisse repart d'une ligne unique.
       if (value > order.paid) order.payments.push({ at: now(), amount: round2(value - order.paid), method: "", by: "magasin" });
-      else if (value < order.paid) order.payments = value > 0 ? [{ at: now(), amount: value, method: "", by: "magasin" }] : [];
+      else if (value < order.paid) {
+        // La part financée par Floa reste détaillée tant que le nouveau montant la couvre.
+        const floa = order.payments.filter((p) => p.method === "floa");
+        const financed = round2(floa.reduce((t, p) => t + p.amount, 0));
+        const kept = financed > 0 && financed <= value ? floa : [];
+        const other = round2(value - (kept.length ? financed : 0));
+        order.payments = [...kept, ...(other > 0 ? [{ at: now(), amount: other, method: "" as const, by: "magasin" as const }] : [])];
+      }
       order.paid = value;
       log(order, value >= total ? "Commande réglée en totalité" : `Montant réglé : ${value.toFixed(2).replace(".", ",")} €`);
       return undefined;
@@ -798,7 +830,10 @@ export async function locateAddress(address: string) {
   return run(async () => {
     const value = clean(address, 200);
     if (value.length < 8) throw new UserError("Saisissez une adresse complète (numéro, rue, code postal, ville).");
-    const geo = await geocode(value);
+    const geo = await findAddress(value).catch((error) => {
+      if (error instanceof GeocodeDown) throw new UserError("Le service de carte ne répond pas pour le moment. Réessayez dans un instant.");
+      throw error;
+    });
     if (!geo) throw new UserError("Adresse introuvable sur la carte. Vérifiez le numéro, la rue et la ville.");
     return { address: value, ...geo };
   });

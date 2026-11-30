@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
 import PrintButton from "@/components/orders/PrintButton";
+import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/orders/OrderActions";
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
@@ -47,7 +48,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </div>
           {order.refund ? (
             <p className="mt-2 max-w-xl rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
-              Commande remboursée le {when(order.refund.at)} : {eur(order.refund.amount)} rendus au client{order.refund.sav ? ` (demande ${order.refund.sav})` : ""}. Elle n&apos;est plus comptée dans les ventes ni dans les encaissements.
+              Commande remboursée le {when(order.refund.at)} : {eur(order.refund.amount)} rendus au client{order.refund.sav ? ` (demande ${order.refund.sav})` : ""}. Elle n&apos;est plus comptée dans les ventes.
+              {order.paid - order.refund.amount > 0.005 ? ` ${eur(order.paid - order.refund.amount)} ont été gardés : ils restent comptés dans les encaissements.` : ""}
             </p>
           ) : null}
         </div>
@@ -189,6 +191,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             ) : null}
             {order.customer.email ? <div className="mt-1.5 break-all text-sm text-slate-600">{order.customer.email}</div> : null}
             {order.customer.notes ? <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{order.customer.notes}</p> : null}
+            {order.status === "cancelled" ? null : <CustomerEdit order={order} />}
             <dl className="mt-4 border-t border-slate-100 pt-3 text-sm">
               <dt className="text-xs text-slate-500">{pickup ? "Retrait" : "Livraison"}</dt>
               <dd className="font-medium text-slate-900">

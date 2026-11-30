@@ -570,7 +570,7 @@ et même prix de vente dans les onglets Stock, Coûts et PVC et dans la fiche pr
 
 Fichiers : `lib/orders/cockpit.ts` (tous les calculs, fonctions pures), `components/orders/Cockpit.tsx` (affichage, filtre de période), `app/commandes/ventes/page.tsx` (bloc « En ce moment »).
 
-**Principe.** `buildFacts` résume une fois chaque commande **non annulée** (les annulées ne sont que comptées). `analyse(facts, période, découpage)` regroupe ensuite ces résumés par **jour, semaine (lundi → dimanche) ou mois**. Toutes les dates sont à l'heure de Paris.
+**Principe.** `buildFacts` résume une fois chaque commande **non annulée** (les annulées ne sont que comptées ; pour une commande remboursée en partie, la somme gardée — montant réglé moins montant rendu — reste dans les encaissements, à la date du remboursement). Les clients sont regroupés comme sur la page Clients (même téléphone, même e-mail ou même nom). `analyse(facts, période, découpage)` regroupe ensuite ces résumés par **jour, semaine (lundi → dimanche) ou mois**. Toutes les dates sont à l'heure de Paris.
 
 | Chiffre | Règle |
 |---|---|

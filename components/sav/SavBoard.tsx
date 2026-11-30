@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { cancelSavTicket, closeSavTicket, deleteSavTicket, refundSavTicket, reopenSavTicket, saveSavTicket, scheduleSavVisit } from "@/app/sav/actions";
 import { dateFr, eur } from "@/lib/format";
-import { addDays, dayLabel, hourLabel } from "@/lib/orders/logic";
+import { addDays, dayLabel, hourLabel, parisDate } from "@/lib/orders/logic";
 import { RETRACTION_DAYS, RETRACTION_RULES, SAV_KINDS, SAV_STATUS, savAddress, type SavCustomer, type SavKind, type SavStatus, type SavTicket } from "@/lib/sav/types";
 import { confirmDialog } from "../ConfirmDialog";
 import { AddressInput, PhoneInput, formatPhone } from "../ContactInputs";
@@ -30,6 +30,8 @@ export interface SavOrder {
   /** Total de la commande et montant déjà réglé par le client. */
   total: number;
   paid: number;
+  /** Part du montant réglé qui a été financée par Floa (0 si aucune). */
+  floa: number;
   /** Commande déjà annulée ou remboursée. */
   closed: boolean;
 }
@@ -197,7 +199,7 @@ function TicketForm({ ticket, orders, today, startFrom, onClose }: { ticket?: Sa
         </label>
       </div>
 
-      {kind === "retractation" ? <RetractionNote order={linked} askedOn={ticket ? ticket.createdAt.slice(0, 10) : today} /> : null}
+      {kind === "retractation" ? <RetractionNote order={linked} askedOn={ticket ? parisDate(ticket.createdAt) : today} /> : null}
 
       <label className="block">
         <span className={labelClass}>{kind === "retractation" ? "Ce que demande le client" : "Problème signalé par le client"}</span>
@@ -328,7 +330,13 @@ function RefundForm({ ticket, order, onClose }: { ticket: SavTicket; order: SavO
         </label>
       </div>
       {valid ? null : <p className="mt-1 text-xs text-rose-700">Le montant doit être compris entre 0 et {eur(order.paid)}.</p>}
-      <p className="mt-2 text-xs text-slate-500">Une fois validé, la commande est marquée « Remboursée » et n&apos;est plus comptée dans les ventes, les encaissements ni les marges. Cette action ne s&apos;annule pas.</p>
+      {order.floa > 0 ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Sur les {eur(order.paid)} réglés, {eur(order.floa)} ont été financés par Floa. Cette part ne se rend pas au client en main propre : il faut annuler le financement auprès de Floa. Vous ne rendez vous-même que {eur(Math.max(0, order.paid - order.floa))} au plus.
+        </p>
+      ) : null}
+      {valid && value < order.paid - 0.005 ? <p className="mt-2 text-xs text-slate-600">Vous gardez {eur(order.paid - value)} : cette somme reste comptée dans les encaissements.</p> : null}
+      <p className="mt-2 text-xs text-slate-500">Une fois validé, la commande est marquée « Remboursée » et n&apos;est plus comptée dans les ventes ni les marges. Cette action ne s&apos;annule pas.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
@@ -384,7 +392,7 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
           <span className="mt-0.5 block text-xs text-slate-500">
             {ticket.status === "planifiee" && ticket.visitDate
               ? `${ticket.atShop ? "Au magasin" : "Livreur chez le client"} : ${dayLabel(ticket.visitDate, today)} · ${momentLabel(ticket.visitMoment)}${ticket.technician ? ` · ${ticket.technician}` : ""}`
-              : `Demande du ${dateFr(ticket.createdAt.slice(0, 10))}${ticket.customer.city ? ` · ${ticket.customer.city}` : ""}`}
+              : `Demande du ${dateFr(parisDate(ticket.createdAt))}${ticket.customer.city ? ` · ${ticket.customer.city}` : ""}`}
           </span>
         </span>
       </button>
@@ -443,7 +451,7 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
               </div>
             </div>
 
-            {ticket.kind === "retractation" && ticket.refunded === null ? <RetractionNote order={order} askedOn={ticket.createdAt.slice(0, 10)} /> : null}
+            {ticket.kind === "retractation" && ticket.refunded === null ? <RetractionNote order={order} askedOn={parisDate(ticket.createdAt)} /> : null}
 
             {ticket.report ? (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
@@ -490,7 +498,15 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
                   </button>
                 ) : (
                   <>
-                    <button type="button" onClick={() => setClosing(true)} className={buttonSecondary}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // On repart du compte rendu actuel (le livreur a pu en écrire un depuis l'ouverture de la page).
+                        setReport(ticket.report);
+                        setClosing(true);
+                      }}
+                      className={buttonSecondary}
+                    >
                       <Check size={16} /> Terminer la demande
                     </button>
                     {ticket.refunded === null && order && !order.closed ? (
@@ -530,7 +546,7 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
               <ul className="space-y-0.5 text-xs text-slate-500">
                 {ticket.history.slice(-6).map((entry, index) => (
                   <li key={index}>
-                    {dateFr(entry.at.slice(0, 10))} · {entry.text}
+                    {dateFr(parisDate(entry.at))} · {entry.text}
                   </li>
                 ))}
               </ul>

@@ -1,6 +1,6 @@
 import SavBoard, { type SavOrder } from "@/components/sav/SavBoard";
 import { PageHeader } from "@/components/ui";
-import { orderTotals, parisDate, parisToday } from "@/lib/orders/logic";
+import { floaOf, orderTotals, parisDate, parisToday } from "@/lib/orders/logic";
 import { loadDb } from "@/lib/orders/store";
 import { getSav } from "@/lib/sav/store";
 
@@ -25,6 +25,7 @@ export default async function SavPage({ searchParams }: { searchParams: Promise<
       customer: { name: order.customer.name, phone: order.customer.phone, email: order.customer.email, address: order.customer.address, postalCode: order.customer.postalCode, city: order.customer.city },
       products: order.lines.map((line) => line.name),
       paid: order.paid,
+      floa: floaOf(order).amount,
       total: orderTotals(order).total,
       closed: order.status === "cancelled",
       deliveredOn: order.status === "done" && order.doneAt ? parisDate(order.doneAt) : null,

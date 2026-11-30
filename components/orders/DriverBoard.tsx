@@ -269,7 +269,7 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
       </ul>
       {order.customer.notes ? <p className="mt-2 text-sm text-slate-600">Note : {order.customer.notes}</p> : null}
       <Cashbox order={order} />
-      {!order.geo && address ? <p className="mt-2 text-xs text-amber-800">Adresse non localisée sur la carte : vérifiez-la dans la commande.</p> : null}
+      {!order.geo && address ? <p className="mt-2 text-xs text-amber-800">Adresse non localisée sur la carte : corrigez-la dans la commande (« Modifier les coordonnées »). Waze la cherchera avec l'adresse écrite.</p> : null}
       {!order.prepared && !done ? <p className="mt-2 text-xs text-amber-800">Commande pas encore préparée par le magasin.</p> : null}
 
       {done ? (
