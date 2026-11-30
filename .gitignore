@@ -27,3 +27,7 @@ data/gestion-test.json.tmp
 factures/
 data/lenbox.json
 .DS_Store
+
+# Photos de notes manuscrites (numéros personnels) : leur contenu est enregistré dans la base, pas dans le dépôt
+WhatsApp Image*
+data/contacts.json

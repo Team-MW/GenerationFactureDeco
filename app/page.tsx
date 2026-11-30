@@ -1,4 +1,4 @@
-import { ArrowUpRight, Boxes, CreditCard, Package, PackageCheck, Truck, Wrench } from "lucide-react";
+import { ArrowUpRight, Boxes, CreditCard, Package, PackageCheck, Phone, Truck, Wrench } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -41,6 +41,12 @@ const SPACES = [
     title: "SAV",
     description: "Service après-vente : demandes des clients et rendez-vous chez eux.",
     icon: Wrench,
+  },
+  {
+    href: "/contacts",
+    title: "Numéros utiles",
+    description: "Les numéros de l'équipe et des prestataires, à appeler d'un clic.",
+    icon: Phone,
   },
   {
     href: "/lenbox",

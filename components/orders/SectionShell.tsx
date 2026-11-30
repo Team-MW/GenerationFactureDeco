@@ -16,6 +16,7 @@ import {
   PackageCheck,
   Settings,
   Plus,
+  Phone,
   Truck,
   Wrench,
   XCircle,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
   tags: Tags,
   charges: Landmark,
   wrench: Wrench,
+  phone: Phone,
 };
 
 export interface NavItem {
