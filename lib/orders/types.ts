@@ -34,6 +34,14 @@ export interface Article {
   extras: Record<string, number>;
   /** Fournisseur, facultatif. */
   supplier: string;
+  /** Tissu ou gamme (« Cremona », « Tiffany », « Soft »…), vide si sans objet. */
+  fabric: string;
+  /** Code couleur chez le fournisseur (« 02 »). Le même code existe sur plusieurs modèles : ce n'est pas une référence produit. */
+  colorCode: string;
+  /** Côté de l'angle : « AD » (droit), « AG » (gauche), vide si sans objet. */
+  orientation: string;
+  /** Pièces exposées au showroom, comprises dans le stock disponible. */
+  showroom: number;
   /** Quantité disponible (non réservée par une commande). */
   stock: number;
   createdAt: string;
@@ -56,6 +64,10 @@ export interface ArticleInput {
   fees?: number;
   extras?: Record<string, number>;
   supplier?: string;
+  fabric?: string;
+  colorCode?: string;
+  orientation?: string;
+  showroom?: number;
   category?: string;
   dimensions?: string;
   color?: string;
@@ -84,13 +96,16 @@ export interface Extra {
   at: string;
 }
 
-export type PaymentMethod = "especes" | "carte" | "virement" | "";
+/** « floa » : paiement en plusieurs fois financé par Floa (le magasin est réglé par Floa, le client rembourse Floa). */
+export type PaymentMethod = "especes" | "carte" | "virement" | "floa" | "";
 
 /** Un encaissement : acompte au magasin, ou règlement reçu par le livreur. */
 export interface Payment {
   at: string;
   amount: number;
   method: PaymentMethod;
+  /** Paiement Floa : nombre de fois (2, 3 ou 4). */
+  times?: number;
   by: "magasin" | "livreur";
 }
 
@@ -221,6 +236,8 @@ export interface OrderInput {
   slot: Slot;
   /** Heure prévue (HH:MM), facultative. */
   time?: string;
+  /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */
+  floa?: { times: number; amount: number } | null;
   /** Envoyer le bon de commande par e-mail au client dès la création. */
   sendEmail?: boolean;
 }

@@ -24,14 +24,18 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
   const [cost, setCost] = useState(article && article.cost > 0 ? String(article.cost) : "");
   const [transport, setTransport] = useState(article && article.transport > 0 ? String(article.transport) : "");
   const [supplier, setSupplier] = useState(article?.supplier ?? "");
+  const [fabric, setFabric] = useState(article?.fabric ?? "");
+  const [colorCode, setColorCode] = useState(article?.colorCode ?? "");
+  const [orientation, setOrientation] = useState(article?.orientation ?? "");
+  const [showroom, setShowroom] = useState(article?.showroom ? String(article.showroom) : "");
   const [stock, setStock] = useState("0");
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     run(
       async () => {
         const result = article
-          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier })
-          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, stock: Math.floor(num(stock)) });
+          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)) })
+          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), stock: Math.floor(num(stock)) });
         if (result.ok) onClose();
         return result;
       },
@@ -77,6 +81,27 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
             <option key={name} value={name} />
           ))}
         </datalist>
+      </label>
+      <label>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Tissu / gamme</span>
+        <input className={inputClass} placeholder="Ex. : Cremona" value={fabric} onChange={(e) => setFabric(e.target.value)} />
+      </label>
+      <label>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Code couleur fournisseur</span>
+        <input className={inputClass} placeholder="Ex. : 02" value={colorCode} onChange={(e) => setColorCode(e.target.value)} />
+      </label>
+      <label>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Côté de l&apos;angle</span>
+        <select className={inputClass} value={orientation} onChange={(e) => setOrientation(e.target.value)}>
+          <option value="">Sans objet</option>
+          <option value="AD">Angle droit (AD)</option>
+          <option value="AG">Angle gauche (AG)</option>
+          {orientation && orientation !== "AD" && orientation !== "AG" ? <option value={orientation}>{orientation} (à vérifier)</option> : null}
+        </select>
+      </label>
+      <label>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Dont au showroom</span>
+        <input className={inputClass} inputMode="numeric" placeholder="0" value={showroom} onChange={(e) => setShowroom(e.target.value)} />
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Prix d&apos;achat (€)</span>

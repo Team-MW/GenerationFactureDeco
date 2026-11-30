@@ -60,10 +60,10 @@ interface OrderRow {
  * s'ajoute. Si les colonnes catégorie / dimensions / coloris existent (script DB/06_inventaire.sql), elles
  * servent de valeur de départ pour les articles qui n'ont pas encore de fiche.
  */
-type Sheet = Pick<Article, "category" | "dimensions" | "color" | "supplier" | "cost" | "transport" | "truckCost" | "truckUnits" | "truckId" | "truckQty" | "customsRate" | "customsFixed" | "fees" | "extras">;
+type Sheet = Pick<Article, "category" | "dimensions" | "color" | "supplier" | "fabric" | "colorCode" | "orientation" | "showroom" | "cost" | "transport" | "truckCost" | "truckUnits" | "truckId" | "truckQty" | "customsRate" | "customsFixed" | "fees" | "extras">;
 type Sheets = Record<string, Partial<Sheet>>;
 const SHEETS_KEY = "gestion_fiches";
-const sheetOf = (a: Article): Sheet => ({ category: a.category, dimensions: a.dimensions, color: a.color, supplier: a.supplier, cost: a.cost, transport: a.transport, truckCost: a.truckCost, truckUnits: a.truckUnits, truckId: a.truckId, truckQty: a.truckQty, customsRate: a.customsRate, customsFixed: a.customsFixed, fees: a.fees, extras: a.extras });
+const sheetOf = (a: Article): Sheet => ({ category: a.category, dimensions: a.dimensions, color: a.color, supplier: a.supplier, fabric: a.fabric, colorCode: a.colorCode, orientation: a.orientation, showroom: a.showroom, cost: a.cost, transport: a.transport, truckCost: a.truckCost, truckUnits: a.truckUnits, truckId: a.truckId, truckQty: a.truckQty, customsRate: a.customsRate, customsFixed: a.customsFixed, fees: a.fees, extras: a.extras });
 
 const articleFromRow = (r: ArticleRow, sheet: Partial<Sheet> | undefined): Article => ({
   id: r.id,
@@ -73,6 +73,10 @@ const articleFromRow = (r: ArticleRow, sheet: Partial<Sheet> | undefined): Artic
   dimensions: sheet?.dimensions ?? r.dimensions ?? "",
   color: sheet?.color ?? r.color ?? "",
   supplier: sheet?.supplier ?? "",
+  fabric: typeof sheet?.fabric === "string" ? sheet.fabric : "",
+  colorCode: typeof sheet?.colorCode === "string" ? sheet.colorCode : "",
+  orientation: typeof sheet?.orientation === "string" ? sheet.orientation : "",
+  showroom: Math.max(0, Math.floor(Number(sheet?.showroom ?? 0) || 0)),
   cost: Number(sheet?.cost ?? 0) || 0,
   transport: Number(sheet?.transport ?? 0) || 0,
   truckCost: Number(sheet?.truckCost ?? 0) || 0,
@@ -332,6 +336,10 @@ function withArticleDefaults(article: Article): Article {
   article.dimensions ??= "";
   article.color ??= "";
   article.supplier ??= "";
+  article.fabric ??= "";
+  article.colorCode ??= "";
+  article.orientation ??= "";
+  article.showroom ??= 0;
   article.cost ??= 0;
   article.transport ??= 0;
   article.truckCost ??= 0;

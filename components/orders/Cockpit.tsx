@@ -14,6 +14,7 @@ import type { DeliveryMode } from "@/lib/orders/types";
 const BLUE = "#257de0";
 const ORANGE = "#f47230";
 const AQUA = "#00b894";
+const VIOLET = "#8e5bd6";
 const MUTED = "#b8bcc4";
 const GRID = "#e7e7e7";
 const AXIS = { fontSize: 11, fill: "#666666" };
@@ -148,6 +149,7 @@ const CashTip = tooltipOf<Bucket>(bucketTitle, (b) => [
   { label: "Espèces", value: eur(b.especes), color: BLUE },
   { label: "Carte bancaire", value: eur(b.carte), color: ORANGE },
   { label: "Virement", value: eur(b.virement), color: AQUA },
+  ...(b.floa ? [{ label: "Floa (plusieurs fois)", value: eur(b.floa), color: VIOLET }] : []),
   ...(b.autre ? [{ label: "Non précisé", value: eur(b.autre), color: MUTED }] : []),
   { label: "Total encaissé", value: eur(b.collected) },
 ]);
@@ -340,6 +342,7 @@ export default function Cockpit({ facts, marginKnown }: { facts: Facts; marginKn
                 { label: "Espèces", color: BLUE, detail: eur0(a.methods.especes) },
                 { label: "Carte bancaire", color: ORANGE, detail: eur0(a.methods.carte) },
                 { label: "Virement", color: AQUA, detail: eur0(a.methods.virement) },
+                ...(a.methods.floa ? [{ label: "Floa", color: VIOLET, detail: eur0(a.methods.floa) }] : []),
                 ...(a.methods.autre ? [{ label: "Non précisé", color: MUTED, detail: eur0(a.methods.autre) }] : []),
               ]}
             />
@@ -357,6 +360,7 @@ export default function Cockpit({ facts, marginKnown }: { facts: Facts; marginKn
                     ["especes", BLUE],
                     ["carte", ORANGE],
                     ["virement", AQUA],
+                    ["floa", VIOLET],
                     ["autre", MUTED],
                   ] as const
                 ).map(([key, color]) => (
@@ -498,6 +502,7 @@ export default function Cockpit({ facts, marginKnown }: { facts: Facts; marginKn
               { label: "Espèces", value: a.methods.especes, detail: `${eur0(a.methods.especes)} · ${percent(a.methods.especes, t.collected)}` },
               { label: "Carte bancaire", value: a.methods.carte, detail: `${eur0(a.methods.carte)} · ${percent(a.methods.carte, t.collected)}` },
               { label: "Virement", value: a.methods.virement, detail: `${eur0(a.methods.virement)} · ${percent(a.methods.virement, t.collected)}` },
+              ...(a.methods.floa ? [{ label: "Floa (plusieurs fois)", value: a.methods.floa, detail: `${eur0(a.methods.floa)} · ${percent(a.methods.floa, t.collected)}` }] : []),
               ...(a.methods.autre ? [{ label: "Non précisé", value: a.methods.autre, detail: `${eur0(a.methods.autre)} · ${percent(a.methods.autre, t.collected)}` }] : []),
             ]}
             empty=""

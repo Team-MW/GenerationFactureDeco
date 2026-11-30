@@ -8,7 +8,7 @@ import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/or
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, PAYMENT_METHODS, SHOPS, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -250,7 +250,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   <li key={index} className="flex justify-between gap-3">
                     <span className="text-slate-600">
                       {when(payment.at)} · {payment.by === "livreur" ? "livreur" : "magasin"}
-                      {payment.method ? ` · ${PAYMENT_METHODS[payment.method].toLowerCase()}` : ""}
+                      {payment.method ? ` · ${payment.method === "floa" ? methodLabel(payment) : methodLabel(payment).toLowerCase()}` : ""}
                     </span>
                     <span className="font-medium text-slate-900">{eur(payment.amount)}</span>
                   </li>

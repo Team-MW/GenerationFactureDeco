@@ -3,10 +3,10 @@
 import { Ban, CalendarClock, Check, Loader2, PackageCheck, Trash2, Undo2, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addShopPayment, cancelOrder, completeOrder, removeExtra, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
+import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, removeExtra, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { toast } from "@/lib/client";
-import { isPickup, isStockComplete, orderBalance } from "@/lib/orders/logic";
+import { FLOA_TIMES, floaOf, isPickup, isStockComplete, orderBalance } from "@/lib/orders/logic";
 import type { Order, Result } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
@@ -98,6 +98,8 @@ export function PaymentControl({ order }: { order: Order }) {
   const balance = orderBalance(order);
   const [amount, setAmount] = useState("");
   const value = Number(amount.replace(",", ".")) || 0;
+  const [floaTimes, setFloaTimes] = useState(3);
+  const floa = floaOf(order);
   return (
     <div>
       <dl className="tabular flex flex-col gap-1.5 text-sm">
@@ -109,6 +111,12 @@ export function PaymentControl({ order }: { order: Order }) {
           <dt className="text-slate-500">Déjà réglé</dt>
           <dd className="font-medium text-slate-900">{eur(balance.paid)}</dd>
         </div>
+        {floa.amount > 0 ? (
+          <div className="flex justify-between">
+            <dt className="text-slate-500">dont Floa{floa.times ? ` en ${floa.times} fois` : ""}</dt>
+            <dd className="font-medium text-slate-900">{eur(floa.amount)}</dd>
+          </div>
+        ) : null}
         <div className="flex items-baseline justify-between border-t border-slate-100 pt-2">
           <dt className="font-semibold text-slate-900">Reste à payer</dt>
           <dd className={`text-lg font-semibold ${balance.settled ? "text-emerald-700" : "text-slate-900"}`}>{balance.settled ? "Payé" : eur(balance.rest)}</dd>
@@ -136,6 +144,33 @@ export function PaymentControl({ order }: { order: Order }) {
           <button type="button" disabled={pending} onClick={() => run(() => settleOrder(order.id), "Commande réglée")} className={`${buttonPrimary} justify-center`}>
             <Check size={16} /> Marquer payée en totalité
           </button>
+          <div className="mt-1 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="text-xs font-medium text-slate-700">Paiement en plusieurs fois avec Floa</div>
+            <div className="mt-2 flex gap-2">
+              <select className={inputClass} aria-label="Nombre de fois Floa" value={floaTimes} onChange={(e) => setFloaTimes(Number(e.target.value))}>
+                {FLOA_TIMES.map((times) => (
+                  <option key={times} value={times}>
+                    {times} fois
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={pending}
+                title={value > 0 ? undefined : "Sans montant saisi au-dessus, Floa finance tout le reste à payer"}
+                onClick={() =>
+                  run(async () => {
+                    const result = await addFloaPayment(order.id, value > 0 ? value : balance.rest, floaTimes);
+                    if (result.ok) setAmount("");
+                    return result;
+                  }, "Paiement Floa enregistré")
+                }
+                className={`${buttonSecondary} shrink-0`}
+              >
+                Floa : {eur(value > 0 ? value : balance.rest)}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
       {order.status !== "cancelled" && balance.paid > 0 ? (

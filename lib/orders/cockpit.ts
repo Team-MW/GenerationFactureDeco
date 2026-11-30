@@ -236,6 +236,7 @@ export interface Bucket {
   especes: number;
   carte: number;
   virement: number;
+  floa: number;
   autre: number;
   collected: number;
   /** Ventes cumulées depuis le début de la période, et celles de la période précédente au même point. */
@@ -280,7 +281,7 @@ export interface Analysis {
   cities: Rank[];
   customers: Rank[];
   modes: Record<DeliveryMode, number>;
-  methods: { especes: number; carte: number; virement: number; autre: number };
+  methods: { especes: number; carte: number; virement: number; floa: number; autre: number };
   /** Délai moyen, en jours, entre la commande et sa livraison (commandes livrées pendant la période). */
   leadTime: { days: number; count: number } | null;
   best: Bucket | null;
@@ -337,7 +338,7 @@ export function analyse(facts: Facts, range: RangeId, wanted: Grain): Analysis {
 
   const buckets = new Map<string, Bucket>();
   for (const key of bucketKeys(period.start, period.end, grain)) {
-    buckets.set(key, { key, ...bucketLabels(key, grain, period.start, period.end), revenue: 0, count: 0, average: 0, units: 0, discount: 0, profit: 0, costedHt: 0, delivered: 0, especes: 0, carte: 0, virement: 0, autre: 0, collected: 0, cumulative: 0, previousCumulative: null });
+    buckets.set(key, { key, ...bucketLabels(key, grain, period.start, period.end), revenue: 0, count: 0, average: 0, units: 0, discount: 0, profit: 0, costedHt: 0, delivered: 0, especes: 0, carte: 0, virement: 0, floa: 0, autre: 0, collected: 0, cumulative: 0, previousCumulative: null });
   }
   const at = (day: string) => (inside(day, period) ? buckets.get(bucketKey(day, grain)) : undefined);
 
@@ -345,7 +346,7 @@ export function analyse(facts: Facts, range: RangeId, wanted: Grain): Analysis {
   const hours: Rank[] = Array.from({ length: 24 }, (_, h) => ({ label: `${h} h`, value: 0, count: 0 }));
   const articles = new Map<string, Rank>(), categories = new Map<string, Rank>(), cities = new Map<string, Rank>(), customers = new Map<string, Rank>();
   const modes: Analysis["modes"] = { retrait: 0, porte: 0, etage: 0, montage: 0 };
-  const methods = { especes: 0, carte: 0, virement: 0, autre: 0 };
+  const methods = { especes: 0, carte: 0, virement: 0, floa: 0, autre: 0 };
   let leadDays = 0, leadCount = 0;
   const add = (map: Map<string, Rank>, key: string, label: string, value: number, count: number) => {
     const row = map.get(key) ?? { label, value: 0, count: 0 };
@@ -407,7 +408,7 @@ export function analyse(facts: Facts, range: RangeId, wanted: Grain): Analysis {
   let cumulative = 0, previousCumulative = 0;
   for (const b of list) {
     cumulative += b.revenue;
-    for (const k of ["revenue", "discount", "profit", "costedHt", "especes", "carte", "virement", "autre", "collected"] as const) b[k] = round2(b[k]);
+    for (const k of ["revenue", "discount", "profit", "costedHt", "especes", "carte", "virement", "floa", "autre", "collected"] as const) b[k] = round2(b[k]);
     b.average = b.count ? round2(b.revenue / b.count) : 0;
     b.cumulative = round2(cumulative);
     if (previousByBucket) {
@@ -415,7 +416,7 @@ export function analyse(facts: Facts, range: RangeId, wanted: Grain): Analysis {
       b.previousCumulative = round2(previousCumulative);
     }
   }
-  for (const k of ["especes", "carte", "virement", "autre"] as const) methods[k] = round2(methods[k]);
+  for (const k of ["especes", "carte", "virement", "floa", "autre"] as const) methods[k] = round2(methods[k]);
   for (const row of [...weekdays, ...hours]) row.value = round2(row.value);
 
   const withSales = list.filter((b) => b.revenue > 0);

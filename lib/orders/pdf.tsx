@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, fullAddress, orderBalance, orderTotals, parisDate, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, orderBalance, orderTotals, parisDate, signatureMatches } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -91,6 +91,7 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
   const border = { borderColor: accent };
   const totals = orderTotals(order);
   const balance = orderBalance(order);
+  const floa = floaOf(order);
   const mode = DELIVERY_MODES[order.delivery.mode];
   const pickup = order.delivery.mode === "retrait";
   const brand = settings.companyName.toUpperCase();
@@ -220,7 +221,8 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
             {(
               [
                 ["TOTAL TTC", money(balance.total)],
-                ["ACOMPTE", balance.paid > 0 ? money(balance.paid) : " "],
+                ["ACOMPTE", balance.paid - floa.amount > 0.004 ? money(balance.paid - floa.amount) : " "],
+                ...(floa.amount > 0 ? ([[`FLOA ${floa.times || ""}X`.replace("  ", " "), money(floa.amount)]] as const) : []),
                 ["RESTE À PAYER", money(balance.rest)],
               ] as const
             ).map(([label, value], index) => (

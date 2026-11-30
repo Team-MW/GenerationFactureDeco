@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { geocode } from "@/lib/orders/geocode";
-import { DELIVERY_MODES, PAYMENT_METHODS, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
+import { DELIVERY_MODES, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
@@ -11,6 +11,7 @@ import type { ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot }
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
 import { landedCost, withTransports } from "@/lib/orders/pricing";
+import { matchInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { MAIL_CONFIGURED, MailError, isEmail, sendMail } from "@/lib/mail";
 import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orders/emails";
 import { renderDeliveryNote } from "@/lib/orders/pdf";
@@ -392,6 +393,61 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
   );
 }
 
+/**
+ * Import d'un inventaire fournisseur. Chaque ligne met à jour le produit qui lui correspond avec certitude
+ * (même référence, ou un seul produit du catalogue identique), sinon crée un nouveau produit.
+ * Les quantités du fichier remplacent le stock disponible ; les prix existants ne sont jamais touchés.
+ */
+export async function importInventory(lines: InventoryLine[]) {
+  return run(() =>
+    mutate((db) => {
+      if (!Array.isArray(lines) || lines.length === 0) throw new UserError("Le fichier ne contient aucun produit.");
+      if (lines.length > 3000) throw new UserError("Fichier trop volumineux (3 000 lignes maximum par import).");
+      const quantity = (value: unknown) => Math.min(99999, Math.max(0, Math.trunc(Number(value)) || 0));
+      // Rien de ce qui vient du navigateur n'est repris tel quel.
+      const safe: InventoryLine[] = lines.map((line, index) => {
+        const name = clean(line?.name, 120);
+        const reference = clean(line?.reference, 120);
+        if (!name || !reference.startsWith("DS-INV-")) throw new UserError(`Ligne ${index + 1} : produit illisible.`);
+        const stock = quantity(line.stock);
+        return { row: quantity(line.row), raw: { model: "", code: "", color: "", type: "", supplier: "" }, name, category: clean(line.category, 60), dimensions: clean(line.dimensions, 80), orientation: clean(line.orientation, 12).toUpperCase(), fabric: clean(line.fabric, 40), colorCode: clean(line.colorCode, 20), color: clean(line.color, 80), supplier: clean(line.supplier, 80), showroom: Math.min(stock, quantity(line.showroom)), stock, reference, notes: [] };
+      });
+      // Deux lignes pour le même produit : leurs quantités s'additionnent.
+      const merged = new Map<string, InventoryLine>();
+      for (const line of safe) {
+        const first = merged.get(line.reference);
+        if (first) {
+          first.stock += line.stock;
+          first.showroom += line.showroom;
+        } else merged.set(line.reference, line);
+      }
+      const unique = [...merged.values()];
+      const matches = matchInventory(unique, db.articles);
+      let created = 0, updated = 0;
+      unique.forEach((line, index) => {
+        const existing = matches[index] ? db.articles.find((a) => a.id === matches[index]) : undefined;
+        if (existing) {
+          existing.supplier = line.supplier || existing.supplier;
+          existing.fabric = line.fabric || existing.fabric;
+          existing.colorCode = line.colorCode || existing.colorCode;
+          existing.orientation = line.orientation || existing.orientation;
+          // Le catalogue disait seulement « Angle » ou « 02 » : l'inventaire précise le côté et le tissu.
+          if (line.dimensions && (!existing.dimensions || existing.dimensions === "Angle")) existing.dimensions = line.dimensions;
+          if (line.color && (!existing.color || /^\d+$/.test(existing.color))) existing.color = line.color;
+          existing.stock = line.stock;
+          existing.showroom = line.showroom;
+          updated += 1;
+        } else {
+          makeArticle(db, { name: line.name, reference: line.reference, category: line.category, dimensions: line.dimensions, color: line.color, price: 0, supplier: line.supplier, fabric: line.fabric, colorCode: line.colorCode, orientation: line.orientation, showroom: line.showroom, stock: line.stock });
+          created += 1;
+        }
+      });
+      allocate(db);
+      return { created, updated };
+    }),
+  );
+}
+
 /* ───────────────────────── Commandes ───────────────────────── */
 
 /** Recherche les coordonnées d'une adresse. Facultatif : un échec ne doit jamais faire échouer la commande. */
@@ -546,6 +602,25 @@ export async function setPaid(orderId: string, amount: number) {
       else if (value < order.paid) order.payments = value > 0 ? [{ at: now(), amount: value, method: "", by: "magasin" }] : [];
       order.paid = value;
       log(order, value >= total ? "Commande réglée en totalité" : `Montant réglé : ${value.toFixed(2).replace(".", ",")} €`);
+      return undefined;
+    }),
+  );
+}
+
+/** Paiement en plusieurs fois avec Floa, ajouté après la création du bon : le montant financé compte comme réglé. */
+export async function addFloaPayment(orderId: string, amount: number, times: number) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status === "cancelled") throw new UserError("Cette commande est annulée.");
+      const value = round2(Number(amount));
+      if (!Number.isFinite(value) || value <= 0) throw new UserError("Montant invalide.");
+      const rest = round2(orderTotals(order).total - order.paid);
+      if (value > rest) throw new UserError(`Le reste à payer n'est que de ${euros(rest)}.`);
+      const count = cleanFloaTimes(times);
+      order.paid = round2(order.paid + value);
+      order.payments.push({ at: now(), amount: value, method: "floa", by: "magasin", times: count });
+      log(order, `Paiement Floa en ${count} fois : ${euros(value)} financés`);
       return undefined;
     }),
   );

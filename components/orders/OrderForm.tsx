@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { createOrder } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, addDays, articleDetails, articleLabel, dayLabel, hourLabel, orderTotals, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, FLOA_TIMES, addDays, articleDetails, articleLabel, dayLabel, hourLabel, orderTotals, sortKey, timeLabel } from "@/lib/orders/logic";
 import type { Article, DeliveryMode, OrderInput, Slot } from "@/lib/orders/types";
 
 /** Livraison ou retrait déjà au planning (pour voir la charge d'une journée avant de choisir). */
@@ -53,6 +53,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", address: "", postalCode: "", city: "", notes: "" });
   const [observations, setObservations] = useState("");
   const [deposit, setDeposit] = useState("");
+  // Paiement en plusieurs fois avec Floa : activé, nombre de fois, montant financé (vide = tout le reste à payer).
+  const [floa, setFloa] = useState(false);
+  const [floaTimes, setFloaTimes] = useState(3);
+  const [floaAmount, setFloaAmount] = useState("");
   const [lines, setLines] = useState<FormLine[]>([]);
   const [query, setQuery] = useState("");
   const [nextKey, setNextKey] = useState(1);
@@ -107,6 +111,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const waiting = lines.filter((l) => !availability(l).enough).length;
   const dayAgenda = useMemo(() => agenda.filter((a) => a.date === date).sort((a, b) => sortKey(a).localeCompare(sortKey(b))), [agenda, date]);
 
+  // Ce qui reste après l'acompte, et la part que Floa finance (tout le reste si le montant est laissé vide).
+  const afterDeposit = Math.max(0, Math.round((totals.total - Math.min(num(deposit), totals.total)) * 100) / 100);
+  const floaValue = floaAmount.trim() === "" ? afterDeposit : Math.min(num(floaAmount), afterDeposit);
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (lines.length === 0) return toast("Ajoutez au moins un article.", "error");
@@ -116,6 +124,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       shop: "toulouse",
       observations,
       paid: Math.min(num(deposit), totals.total),
+      floa: floa && floaValue > 0 ? { times: floaTimes, amount: floaValue } : null,
       customer,
       lines: lines.map((l) =>
         l.articleId
@@ -441,6 +450,32 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                 Payé en totalité
               </button>
             </Field>
+            <div className="sm:col-span-6">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-900">
+                <input type="checkbox" className="h-4 w-4 accent-black" checked={floa} onChange={(e) => setFloa(e.target.checked)} />
+                Paiement en plusieurs fois avec Floa
+              </label>
+              {floa ? (
+                <div className="mt-3 grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-6">
+                  <div className="sm:col-span-3">
+                    <span className="mb-1.5 block text-xs font-medium text-slate-700">Nombre de fois</span>
+                    <div className="flex gap-2" role="radiogroup" aria-label="Nombre de fois Floa">
+                      {FLOA_TIMES.map((times) => (
+                        <button key={times} type="button" role="radio" aria-checked={floaTimes === times} onClick={() => setFloaTimes(times)} className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold transition ${floaTimes === times ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"}`}>
+                          {times} fois
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Field label="Montant financé par Floa (€)" className="sm:col-span-3">
+                    <input className={inputClass} inputMode="decimal" placeholder={`Tout le reste : ${eur(afterDeposit)}`} value={floaAmount} onChange={(e) => setFloaAmount(e.target.value)} />
+                  </Field>
+                  <p className="text-xs text-slate-600 sm:col-span-6">
+                    {floaValue > 0 ? `Le client règle ${eur(floaValue)} avec Floa en ${floaTimes} fois, soit environ ${eur(floaValue / floaTimes)} par échéance (hors frais Floa). Ce montant est compté comme réglé sur le bon.` : "Rien à financer : l'acompte couvre déjà le total."}
+                  </p>
+                </div>
+              ) : null}
+            </div>
           </div>
         </Card>
       </div>
@@ -473,11 +508,19 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                   <dt className="text-slate-500">Acompte</dt>
                   <dd className="text-slate-900">{eur(Math.min(num(deposit), totals.total))}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Reste à payer</dt>
-                  <dd className="font-semibold text-slate-900">{eur(Math.max(0, totals.total - num(deposit)))}</dd>
-                </div>
               </>
+            ) : null}
+            {floa && floaValue > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Floa en {floaTimes} fois</dt>
+                <dd className="text-slate-900">{eur(floaValue)}</dd>
+              </div>
+            ) : null}
+            {num(deposit) > 0 || (floa && floaValue > 0) ? (
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Reste à payer</dt>
+                <dd className="font-semibold text-slate-900">{eur(Math.max(0, afterDeposit - (floa ? floaValue : 0)))}</dd>
+              </div>
             ) : null}
           </dl>
           {waiting > 0 ? (

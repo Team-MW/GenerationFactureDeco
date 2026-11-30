@@ -118,8 +118,8 @@ export function productsToCsv(rows: StockRow[]): string {
     return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const lines = [
-    ["reference", "nom", "categorie", "dimensions_configuration", "coloris", "prix_vente_eur", "fournisseur", "prix_achat_eur", "transport_eur", "stock", "reserve", "en_attente"],
-    ...rows.map((r) => [r.reference, r.name, r.category, r.dimensions, r.color, r.price > 0 ? String(r.price).replace(".", ",") : "", r.supplier, r.cost > 0 ? String(r.cost).replace(".", ",") : "", r.transport > 0 ? String(r.transport).replace(".", ",") : "", r.stock, r.reserved, r.waiting]),
+    ["reference", "nom", "categorie", "dimensions_configuration", "coloris", "prix_vente_eur", "fournisseur", "prix_achat_eur", "transport_eur", "stock", "reserve", "en_attente", "tissu", "code_couleur", "cote_angle", "showroom"],
+    ...rows.map((r) => [r.reference, r.name, r.category, r.dimensions, r.color, r.price > 0 ? String(r.price).replace(".", ",") : "", r.supplier, r.cost > 0 ? String(r.cost).replace(".", ",") : "", r.transport > 0 ? String(r.transport).replace(".", ",") : "", r.stock, r.reserved, r.waiting, r.fabric, r.colorCode, r.orientation, r.showroom || ""]),
   ];
   return "﻿" + lines.map((line) => line.map(cell).join(";")).join("\r\n");
 }

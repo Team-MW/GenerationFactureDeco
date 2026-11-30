@@ -1,7 +1,24 @@
 import { margin } from "./pricing";
 import type { DeliveryMode, Discount, Order, PaymentMethod, ShopId, SignedOrder, Slot } from "./types";
 
-export const PAYMENT_METHODS: Record<Exclude<PaymentMethod, "">, string> = { especes: "Espèces", carte: "Carte bancaire", virement: "Virement" };
+/** Moyens de paiement encaissés directement (magasin ou livreur). Floa est à part : voir `methodLabel`. */
+export const PAYMENT_METHODS: Record<Exclude<PaymentMethod, "" | "floa">, string> = { especes: "Espèces", carte: "Carte bancaire", virement: "Virement" };
+
+/** Floa finance un paiement en 2, 3 ou 4 fois. */
+export const FLOA_TIMES = [2, 3, 4] as const;
+export const cleanFloaTimes = (value: unknown): number => (FLOA_TIMES.includes(Number(value) as (typeof FLOA_TIMES)[number]) ? Number(value) : 3);
+
+/** Libellé d'un encaissement : « Espèces », « Floa 3× »… Vide si le moyen n'a pas été précisé. */
+export function methodLabel(payment: { method: PaymentMethod; times?: number }): string {
+  if (payment.method === "floa") return `Floa ${payment.times ?? ""}×`.replace(" ×", "");
+  return payment.method ? PAYMENT_METHODS[payment.method] : "";
+}
+
+/** Ce qu'une commande a de financé par Floa : montant total et nombre de fois (0 si aucun). */
+export function floaOf(order: { payments?: { method: PaymentMethod; amount: number; times?: number }[] }): { amount: number; times: number } {
+  const list = (order.payments ?? []).filter((p) => p.method === "floa");
+  return { amount: Math.round(list.reduce((t, p) => t + p.amount, 0) * 100) / 100, times: list[list.length - 1]?.times ?? 0 };
+}
 
 /** « espèces, carte bancaire ou virement » : la liste écrite en toutes lettres. */
 export const PAYMENT_SENTENCE = Object.values(PAYMENT_METHODS)

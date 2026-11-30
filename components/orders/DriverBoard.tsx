@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addExtra, collectPayment, completeOrder, locateAddress, locateDeliveries } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, PAYMENT_METHODS, shopName, addDays, dayLabel, fullAddress, orderBalance, parisDate, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, PAYMENT_METHODS, methodLabel, shopName, addDays, dayLabel, fullAddress, orderBalance, parisDate, sortKey, timeLabel } from "@/lib/orders/logic";
 import { solveOpenPath, solveRoundTrip } from "@/lib/orders/tour";
 import type { Depot, Order, PaymentMethod } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -104,7 +104,7 @@ function Cashbox({ order }: { order: Order }) {
         <ul className="tabular mt-2 flex flex-col gap-1 border-t border-slate-100 pt-2 text-sm text-emerald-800">
           {collected.map((payment, index) => (
             <li key={index} className="flex justify-between gap-3">
-              <span>Encaissé · {payment.method ? PAYMENT_METHODS[payment.method] : "—"}</span>
+              <span>Encaissé · {methodLabel(payment) || "—"}</span>
               <span className="font-medium">{eur(payment.amount)}</span>
             </li>
           ))}

@@ -2,7 +2,8 @@
 
 import { ArrowDown, ArrowUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { importArticles, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
+import { importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
+import { isInventory, matchInventory, parseInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
@@ -91,13 +92,22 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
   const known = useMemo(() => new Set(rows.filter((r) => r.reference).map((r) => r.reference.toLowerCase())), [rows]);
   const updated = file ? file.lines.filter((l) => l.reference && known.has(l.reference.toLowerCase())).length : 0;
 
+  const [inventory, setInventory] = useState<{ name: string; lines: InventoryLine[] } | null>(null);
+  const matches = useMemo(() => (inventory ? matchInventory(inventory.lines, rows) : []), [inventory, rows]);
+
   const read = async (picked: File | undefined) => {
     if (!picked) return;
     try {
       if (picked.size > 2 * 1024 * 1024) throw new Error("Fichier trop volumineux (2 Mo maximum).");
-      setFile({ name: picked.name, ...parseProducts(await picked.text()) });
+      const content = await picked.text();
+      setInventory(null);
+      setFile(null);
+      // Inventaire fournisseur (modèle, référence couleur, type, showroom…) : lecture et aperçu dédiés.
+      if (isInventory(content)) return setInventory({ name: picked.name, lines: parseInventory(content).lines });
+      setFile({ name: picked.name, ...parseProducts(content) });
     } catch (error) {
       setFile(null);
+      setInventory(null);
       toast(error instanceof Error ? error.message : "Fichier illisible.", "error");
     }
   };
@@ -109,8 +119,93 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
         <button type="button" onClick={() => input.current?.click()} className={buttonSecondary}>
           <Upload size={16} /> {file ? "Choisir un autre fichier" : "Choisir un fichier CSV"}
         </button>
-        <p className="min-w-0 flex-1 text-xs text-slate-500">Colonnes reconnues : reference ; nom ; categorie ; dimensions ; coloris ; prix ; stock. Un produit déjà présent (même référence) est mis à jour, jamais créé en double.</p>
+        <p className="min-w-0 flex-1 text-xs text-slate-500">Colonnes reconnues : reference ; nom ; categorie ; dimensions ; coloris ; prix ; stock. Un produit déjà présent (même référence) est mis à jour, jamais créé en double. Un inventaire fournisseur (Modèle, Référence, Couleur / Tissu, Type, Qté ShowRoom, Qté Stock, Fournisseur) est reconnu tout seul.</p>
       </div>
+      {inventory ? (
+        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+          <div className="font-medium text-slate-900">
+            {inventory.name} · inventaire fournisseur · {inventory.lines.length} ligne{inventory.lines.length > 1 ? "s" : ""} · {inventory.lines.reduce((t, l) => t + l.stock, 0)} pièces dont {inventory.lines.reduce((t, l) => t + l.showroom, 0)} au showroom
+          </div>
+          <ul className="mt-1 list-inside list-disc text-slate-600">
+            <li>
+              {matches.filter((m) => !m).length} nouveau{matches.filter((m) => !m).length > 1 ? "x" : ""} produit{matches.filter((m) => !m).length > 1 ? "s" : ""}, {matches.filter(Boolean).length} déjà au catalogue (stock et fiche mis à jour, prix conservé)
+            </li>
+            <li>Un même modèle dans un autre tissu, une autre couleur, un autre côté ou chez un autre fournisseur reste un produit séparé.</li>
+            <li>Les quantités du fichier remplacent le stock disponible de ces produits. Les nouveaux produits arrivent sans prix de vente.</li>
+            {inventory.lines.some((l) => l.notes.length) ? <li className="text-amber-800">{inventory.lines.filter((l) => l.notes.length).length} ligne{inventory.lines.filter((l) => l.notes.length).length > 1 ? "s" : ""} à vérifier (en orange ci-dessous) : elles sont importées telles quelles.</li> : null}
+          </ul>
+          <div className="mt-3 max-h-[420px] overflow-auto rounded-lg border border-slate-200">
+            <table className="w-full min-w-[980px] text-left text-xs">
+              <thead className="sticky top-0 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  {["Ligne", "Dans le fichier", "Produit", "Configuration", "Tissu", "Code", "Fournisseur", "Showroom", "Total", "Résultat"].map((label) => (
+                    <th key={label} scope="col" className="px-2.5 py-2 font-medium">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {inventory.lines.map((line, index) => {
+                  const known = matches[index] ? rows.find((r) => r.id === matches[index]) : undefined;
+                  return (
+                    <tr key={line.row} className={line.notes.length ? "bg-amber-50/60" : ""}>
+                      <td className="tabular px-2.5 py-1.5 text-slate-500">{line.row}</td>
+                      <td className="px-2.5 py-1.5 text-slate-500">{[line.raw.model, line.raw.code, line.raw.color, line.raw.type].filter(Boolean).join(" · ")}</td>
+                      <td className="px-2.5 py-1.5">
+                        <div className="font-medium text-slate-900">{line.name}</div>
+                        <div className="text-slate-500">{line.category} · {line.color}</div>
+                        {line.notes.map((note) => (
+                          <div key={note} className="text-amber-800">
+                            {note}
+                          </div>
+                        ))}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-slate-700">{line.dimensions || "—"}</td>
+                      <td className="px-2.5 py-1.5 text-slate-700">{line.fabric || "—"}</td>
+                      <td className="tabular px-2.5 py-1.5 text-slate-700">{line.colorCode || "—"}</td>
+                      <td className="px-2.5 py-1.5 text-slate-700">{line.supplier || "—"}</td>
+                      <td className="tabular px-2.5 py-1.5 text-slate-700">{line.showroom || "—"}</td>
+                      <td className="tabular px-2.5 py-1.5 font-semibold text-slate-900">{line.stock}</td>
+                      <td className="px-2.5 py-1.5">
+                        {known ? (
+                          <span className="text-sky-800">
+                            Met à jour « {[known.name, known.dimensions, known.color].filter(Boolean).join(" · ")} » (stock {known.stock} → {line.stock})
+                          </span>
+                        ) : (
+                          <span className="text-emerald-700">Nouveau produit</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() =>
+                run(async () => {
+                  const result = await importInventory(inventory.lines);
+                  if (result.ok) {
+                    toast(`${result.data.created} produit${result.data.created > 1 ? "s" : ""} créé${result.data.created > 1 ? "s" : ""}, ${result.data.updated} mis à jour`);
+                    onClose();
+                  }
+                  return result;
+                })
+              }
+              className={buttonPrimary}
+            >
+              {pending ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Importer l&apos;inventaire ({inventory.lines.length} lignes)
+            </button>
+            <button type="button" onClick={onClose} className={buttonSecondary}>
+              Annuler
+            </button>
+          </div>
+        </div>
+      ) : null}
       {file ? (
         <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
           <div className="font-medium text-slate-900">
@@ -158,6 +253,102 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
   );
 }
 
+/**
+ * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
+ * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
+ */
+function ModelView({ list, editing, onEdit, categories, suppliers }: { list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[] }) {
+  const groups = useMemo(() => {
+    const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
+    for (const row of list) {
+      const key = `${row.category}|${row.name.toLowerCase()}`;
+      const group = map.get(key) ?? { name: row.name, category: row.category, rows: [] };
+      group.rows.push(row);
+      map.set(key, group);
+    }
+    const variant = (a: StockRow, b: StockRow) => a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr", { numeric: true }) || a.supplier.localeCompare(b.supplier, "fr");
+    return [...map.values()].map((group) => ({ ...group, rows: group.rows.sort(variant) })).sort((a, b) => a.category.localeCompare(b.category, "fr") || a.name.localeCompare(b.name, "fr"));
+  }, [list]);
+  const head = "px-3 py-2 font-medium";
+  return (
+    <div className="max-h-[calc(100dvh-150px)] min-h-[420px] overflow-auto">
+      <table className="w-full min-w-[980px] border-collapse text-sm">
+        <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
+          <tr>
+            <th scope="col" className={head}>Variante</th>
+            <th scope="col" className={head}>Tissu / couleur</th>
+            <th scope="col" className={head}>Fournisseur</th>
+            <th scope="col" className={`${head} text-right`}>Showroom</th>
+            <th scope="col" className={`${head} text-right`}>Réserve</th>
+            <th scope="col" className={`${head} text-right`}>Disponible</th>
+            <th scope="col" className={`${head} text-right`} title="Pièces mises de côté pour des commandes en cours">Réservé clients</th>
+            <th scope="col" className={`${head} text-right`} title="Pièces commandées par des clients mais pas encore en stock">En attente</th>
+            <th scope="col" className={head}>Entrée / sortie</th>
+          </tr>
+        </thead>
+        {groups.map((group) => {
+          const pieces = group.rows.reduce((t, r) => t + r.stock, 0);
+          const shown = group.rows.reduce((t, r) => t + Math.min(r.showroom, r.stock), 0);
+          return (
+            <tbody key={`${group.category}|${group.name}`} className="divide-y divide-slate-100 border-t border-slate-200">
+              <tr className="bg-slate-50/80">
+                <th scope="rowgroup" colSpan={9} className="px-3 py-2 text-left">
+                  <span className="text-[15px] font-semibold text-slate-900">{group.name}</span>
+                  <span className="ml-2 text-xs font-normal text-slate-500">
+                    {group.category || "Sans catégorie"} · {group.rows.length} variante{group.rows.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
+                    {shown ? ` dont ${shown} au showroom` : ""}
+                  </span>
+                </th>
+              </tr>
+              {group.rows.map((article) =>
+                editing === article.id ? (
+                  <tr key={article.id}>
+                    <td colSpan={9} className="p-0">
+                      <ArticleForm article={article} categories={categories} suppliers={suppliers} onClose={() => onEdit(null)} />
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={article.id} className="hover:bg-slate-50/70">
+                    <td className="py-1.5 pl-6 pr-3">
+                      <div className="flex items-center gap-1">
+                        <span className="whitespace-nowrap text-slate-900" title={article.reference || undefined}>{article.dimensions || "Standard"}</span>
+                        <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                          <Pencil size={13} />
+                        </button>
+                        {article.orientation && article.orientation !== "AD" && article.orientation !== "AG" ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">côté à vérifier</span> : null}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{article.color || <span className="text-slate-300">—</span>}</td>
+                    <td className="px-3 py-1.5 text-slate-700">{article.supplier || <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">à renseigner</span>}</td>
+                    <td className={`tabular px-3 py-1.5 text-right ${article.showroom ? "text-slate-900" : "text-slate-300"}`}>{Math.min(article.showroom, article.stock) || "—"}</td>
+                    <td className={`tabular px-3 py-1.5 text-right ${article.stock - Math.min(article.showroom, article.stock) ? "text-slate-900" : "text-slate-300"}`}>{article.stock - Math.min(article.showroom, article.stock) || "—"}</td>
+                    <td className="tabular px-3 py-1">
+                      <div className="flex">
+                        <QuickEdit
+                          value={article.stock}
+                          label={`Quantité disponible de ${article.name} ${article.dimensions} ${article.color}`}
+                          done="Stock mis à jour"
+                          save={(next) => setStock(article.id, next)}
+                          display={article.stock === 0 ? <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">Épuisé</span> : <span className="text-base font-semibold text-slate-900">{article.stock}</span>}
+                        />
+                      </div>
+                    </td>
+                    <td className={`tabular px-3 py-1.5 text-right ${article.reserved ? "font-semibold text-slate-900" : "text-slate-300"}`}>{article.reserved || "—"}</td>
+                    <td className={`tabular px-3 py-1.5 text-right ${article.waiting ? "font-semibold text-amber-700" : "text-slate-300"}`}>{article.waiting || "—"}</td>
+                    <td className="px-3 py-1">
+                      <StockEntry article={article} />
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          );
+        })}
+      </table>
+    </div>
+  );
+}
+
 /** Tout le stock dans un seul grand tableau : recherche, filtres, tri, comptage, prix, ajout, import et export. */
 export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; costItems?: CostItem[] }) {
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
@@ -169,6 +360,8 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "category", desc: false });
   const [panel, setPanel] = useState<"" | "create" | "import">("");
   const [editing, setEditing] = useState<string | null>(null);
+  // « modele » : vue simple, regroupée par modèle, quantités seulement. « detail » : toutes les colonnes de prix et de coûts.
+  const [view, setView] = useState<"modele" | "detail">("modele");
 
   const categories = useMemo(() => [...new Set(rows.map((a) => a.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const suppliers = useMemo(() => [...new Set(rows.map((a) => a.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
@@ -180,7 +373,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
       .filter((a) => !supplier || a.supplier === supplier)
       .filter((a) => (only === "stock" ? a.stock > 0 : only === "rupture" ? a.stock === 0 : only === "attente" ? a.waiting > 0 : only === "prix" ? a.price === 0 : only === "achat" ? a.cost === 0 : true))
       .filter((a) => {
-        const text = normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier}`);
+        const text = normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier} ${a.fabric} ${a.colorCode} ${a.orientation}`);
         return words.every((w) => text.includes(w));
       });
     const byName = (a: StockRow, b: StockRow) => a.name.localeCompare(b.name, "fr") || a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr");
@@ -295,7 +488,19 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                 {label} <span className={`tabular ${only === key ? "text-white/70" : "text-slate-400"}`}>{count}</span>
               </button>
             ))}
-            <span className="tabular ml-auto text-xs text-slate-500">
+            <span className="ml-auto inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs font-medium" role="group" aria-label="Affichage du stock">
+              {(
+                [
+                  ["modele", "Par modèle"],
+                  ["detail", "Prix et coûts"],
+                ] as const
+              ).map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} className={`px-3 py-1.5 transition ${view === key ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
+                  {label}
+                </button>
+              ))}
+            </span>
+            <span className="tabular text-xs text-slate-500">
               {list.length} ligne{list.length > 1 ? "s" : ""} affichée{list.length > 1 ? "s" : ""}
             </span>
           </div>
@@ -305,6 +510,17 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
 
         {list.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
+        ) : view === "modele" ? (
+          <ModelView
+            list={list}
+            editing={editing}
+            onEdit={(id) => {
+              setEditing(id);
+              if (id) setPanel("");
+            }}
+            categories={categories}
+            suppliers={suppliers}
+          />
         ) : (
           <div className="max-h-[calc(100dvh-150px)] min-h-[420px] overflow-auto">
             <table className="w-full min-w-[1380px] border-collapse text-sm">
@@ -400,6 +616,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                             display={<span className={`text-base font-semibold ${article.stock === 0 ? "text-slate-400" : "text-slate-900"}`}>{article.stock}</span>}
                           />
                         </div>
+                        {article.showroom > 0 ? <div className="pr-2 text-right text-[11px] text-slate-500">dont {Math.min(article.showroom, article.stock)} au showroom</div> : null}
                       </td>
                       <td className={`tabular px-3 py-2.5 text-right text-base font-semibold ${article.reserved === 0 ? "text-slate-400" : "text-slate-900"}`}>{article.reserved}</td>
                       <td className={`tabular px-3 py-2.5 text-right text-base font-semibold ${article.waiting ? "text-amber-700" : "text-slate-400"}`}>{article.waiting}</td>

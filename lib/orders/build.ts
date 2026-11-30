@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DELIVERY_MODES, articleLabel, cleanTime, orderTotals, parisToday, slotOfTime, unitCost } from "./logic";
+import { DELIVERY_MODES, articleLabel, cleanTime, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
 import type { Article, Db, Order, OrderInput } from "./types";
 
@@ -41,14 +41,14 @@ export function parseQuantity(value: unknown): number {
 }
 
 /** Champs descriptifs d'un article, nettoyés. La référence, si elle est renseignée, doit être unique. */
-export function articleFields(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; category?: unknown; dimensions?: unknown; color?: unknown }, selfId?: string) {
+export function articleFields(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; category?: unknown; dimensions?: unknown; color?: unknown }, selfId?: string) {
   const name = clean(input.name, 120);
   if (!name) throw new UserError("Le nom de l'article est obligatoire.");
   const reference = clean(input.reference, 120);
   if (reference && db.articles.some((a) => a.id !== selfId && a.reference.toLowerCase() === reference.toLowerCase())) {
     throw new UserError(`La référence « ${reference} » est déjà utilisée par un autre article.`);
   }
-  return { name, reference, category: clean(input.category, 60), dimensions: clean(input.dimensions, 80), color: clean(input.color, 80), price: parsePrice(input.price, "Prix"), cost: parsePrice(input.cost ?? 0, "Prix d'achat"), transport: parsePrice(input.transport ?? 0, "Frais de transport"), supplier: clean(input.supplier, 80), ...costFields(input) };
+  return { name, reference, category: clean(input.category, 60), dimensions: clean(input.dimensions, 80), color: clean(input.color, 80), price: parsePrice(input.price, "Prix"), cost: parsePrice(input.cost ?? 0, "Prix d'achat"), transport: parsePrice(input.transport ?? 0, "Frais de transport"), supplier: clean(input.supplier, 80), fabric: clean(input.fabric, 40), colorCode: clean(input.colorCode, 20), orientation: clean(input.orientation, 12).toUpperCase(), showroom: Math.min(99999, Math.max(0, Math.floor(Number(input.showroom ?? 0) || 0))), ...costFields(input) };
 }
 
 /** Camion, douane et autres frais : montants positifs, 0 par défaut. */
@@ -75,7 +75,7 @@ export function costFields(input: { truckCost?: unknown; truckUnits?: unknown; t
   };
 }
 
-export function makeArticle(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; stock: unknown; category?: unknown; dimensions?: unknown; color?: unknown }): Article {
+export function makeArticle(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; stock: unknown; category?: unknown; dimensions?: unknown; color?: unknown }): Article {
   const fields = articleFields(db, input);
   const stock = Math.max(0, Math.floor(Number(input.stock) || 0));
   const article: Article = {
@@ -183,8 +183,17 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   const { total } = orderTotals(order);
   order.paid = Math.min(total, Math.max(0, round2(Number(input.paid) || 0)));
   if (order.paid > 0) order.payments.push({ at: now(), amount: order.paid, method: "", by: "magasin" });
+  const deposit = order.paid;
+  // Paiement en plusieurs fois avec Floa : le montant financé s'ajoute à l'acompte, sans dépasser le total.
+  const floaAmount = input.floa ? Math.min(round2(total - deposit), Math.max(0, round2(Number(input.floa.amount) || 0))) : 0;
+  if (floaAmount > 0) {
+    const times = cleanFloaTimes(input.floa?.times);
+    order.payments.push({ at: now(), amount: floaAmount, method: "floa", by: "magasin", times });
+    order.paid = round2(order.paid + floaAmount);
+  }
   log(order, "Bon de commande créé");
-  if (order.paid > 0) log(order, order.paid >= total ? "Commande réglée en totalité" : `Acompte de ${order.paid.toFixed(2).replace(".", ",")} € reçu`);
+  if (floaAmount > 0) log(order, `Paiement Floa en ${cleanFloaTimes(input.floa?.times)} fois : ${floaAmount.toFixed(2).replace(".", ",")} € financés`);
+  if (deposit > 0) log(order, order.paid >= total ? "Commande réglée en totalité" : `Acompte de ${deposit.toFixed(2).replace(".", ",")} € reçu`);
   const missing = lines.filter((l) => !l.reserved);
   if (missing.length) log(order, `En attente de stock : ${missing.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
   if (scheduledDate) log(order, `${mode === "retrait" ? "Retrait planifié" : "Livraison programmée"} le ${frDate(scheduledDate)}`);

@@ -7,7 +7,7 @@ import { UserError, clean, euros, frDate, id, isDate, now } from "@/lib/orders/b
 import { hourLabel } from "@/lib/orders/logic";
 import { refundOrder } from "@/app/commandes/actions";
 import { getSav } from "@/lib/sav/store";
-import { StoreError } from "@/lib/orders/store";
+import { StoreError, loadDb } from "@/lib/orders/store";
 import type { Result } from "@/lib/orders/types";
 import { cleanMoment, mutateSav } from "@/lib/sav/store";
 import { SAV_KINDS, type SavDb, type SavInput, type SavTicket } from "@/lib/sav/types";
@@ -129,9 +129,14 @@ export async function refundSavTicket(ticketId: string, amount: number, restock:
     const ticket = find(await getSav(), ticketId);
     if (ticket.refunded !== null) throw new UserError("Le remboursement de cette demande est déjà validé.");
     if (!ticket.orderNumber) throw new UserError("Reliez d'abord la demande à un bon de commande.");
-    const result = await refundOrder(ticket.orderNumber, amount, restock, ticket.number);
-    if (!result.ok) throw new UserError(result.error);
-    const value = Math.round(Number(amount) * 100) / 100;
+    // Si un essai précédent a remboursé la commande sans pouvoir terminer la demande, on ne rembourse pas deux fois :
+    // on termine simplement la demande.
+    const already = (await loadDb()).orders.find((o) => o.number === ticket.orderNumber)?.refund;
+    if (!(already && already.sav === ticket.number)) {
+      const result = await refundOrder(ticket.orderNumber, amount, restock, ticket.number);
+      if (!result.ok) throw new UserError(result.error);
+    }
+    const value = already && already.sav === ticket.number ? already.amount : Math.round(Number(amount) * 100) / 100;
     return mutateSav((db) => {
       const current = find(db, ticketId);
       current.refunded = value;
