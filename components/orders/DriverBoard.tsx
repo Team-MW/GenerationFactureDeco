@@ -1,13 +1,15 @@
 "use client";
 
-import { Banknote, Check, ChevronLeft, ChevronRight, Loader2, MapPin, Navigation, Phone, Plus, Route, Truck } from "lucide-react";
+import { Banknote, Check, ChevronLeft, ChevronRight, Loader2, MapPin, MessageSquareText, Navigation, Phone, Plus, Route, Truck, Undo2, Wrench } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { addExtra, collectPayment, completeOrder, locateAddress, locateDeliveries } from "@/app/commandes/actions";
+import { completeSavVisit, failSavVisit, locateSavVisits } from "@/app/sav/actions";
+import { SAV_KINDS, savAddress, type SavTicket } from "@/lib/sav/types";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, PAYMENT_METHODS, methodLabel, shopName, addDays, dayLabel, fullAddress, orderBalance, parisDate, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, PAYMENT_METHODS, methodLabel, shopName, addDays, dayLabel, fullAddress, hourLabel, orderBalance, parisDate, sortKey, timeLabel } from "@/lib/orders/logic";
 import { solveOpenPath, solveRoundTrip } from "@/lib/orders/tour";
 import type { Depot, Order, PaymentMethod } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -18,8 +20,15 @@ import type { MapPoint } from "./RouteMap";
 
 const RouteMap = dynamic(() => import("./RouteMap"), { ssr: false, loading: () => <div className="h-72 w-full animate-pulse bg-slate-100 md:h-full md:min-h-[520px]" /> });
 
+/** Un arrêt de la tournée : une livraison, ou un passage de SAV chez un client. */
+type TourStop = { id: string; geo: { lat: number; lon: number } | null; done: boolean; name: string; address: string; moment: string; key: string } & ({ kind: "order"; order: Order } | { kind: "sav"; ticket: SavTicket });
+
+const momentLabel = (moment: string) => (moment === "matin" ? "Matin" : moment === "apres-midi" ? "Après-midi" : moment ? hourLabel(moment) : "Journée");
+/** Lien Waze : en guidage direct avec les coordonnées quand l'adresse est placée sur la carte, sinon avec l'adresse écrite. */
+const wazeOf = (stop: Pick<TourStop, "geo" | "address">) => (stop.geo ? `https://waze.com/ul?ll=${stop.geo.lat}%2C${stop.geo.lon}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(stop.address)}&navigate=yes`);
+
 interface Trip {
-  /** Identifiants des commandes dans l'ordre de passage. */
+  /** Identifiants des arrêts dans l'ordre de passage. */
   order: string[];
   line: [number, number][];
   distanceKm: number;
@@ -36,7 +45,7 @@ const OSRM = "https://router.project-osrm.org";
  * 2. l'ordre de passage est calculé ici, de façon exacte jusqu'à 14 arrêts ;
  * 3. OSRM trace ensuite le trajet dans cet ordre, avec la distance et la durée.
  */
-async function computeTrip(depot: Depot | null, stops: Order[]): Promise<Trip | null> {
+async function computeTrip(depot: Depot | null, stops: TourStop[]): Promise<Trip | null> {
   const located = stops.filter((o) => o.geo);
   const points = [...(depot ? [{ id: "depot", lat: depot.lat, lon: depot.lon }] : []), ...located.map((o) => ({ id: o.id, lat: o.geo!.lat, lon: o.geo!.lon }))];
   if (points.length < 2) return null;
@@ -281,6 +290,106 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
   );
 }
 
+/** Passage de SAV dans la tournée : ce que le client signale, le commentaire du SAV, et le compte rendu du livreur. */
+function SavStop({ ticket, stop, index, next }: { ticket: SavTicket; stop: TourStop; index: number; next: boolean }) {
+  const { pending, run } = useAction();
+  const [mode, setMode] = useState<"" | "fait" | "echec">("");
+  const [text, setText] = useState("");
+  const done = ticket.status === "terminee";
+  const waze = wazeOf(stop);
+  return (
+    <Card className={`border-l-4 border-l-amber-500 p-4 ${done ? "opacity-70" : ""}`}>
+      <div className="flex items-start gap-3">
+        <span className={`tabular grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold text-white ${done ? "bg-emerald-600" : "bg-black"}`}>{done ? <Check size={18} strokeWidth={2.5} /> : index + 1}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="truncate text-base font-semibold text-slate-900">{ticket.customer.name}</div>
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              {next ? <span className="rounded-full bg-black px-2.5 py-1 text-xs font-semibold text-white">Prochain arrêt</span> : null}
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                <Wrench size={12} /> SAV
+              </span>
+            </span>
+          </div>
+          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${stop.address} dans Waze`} className="mt-1 flex items-start gap-1.5 rounded-lg text-sm font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 active:bg-slate-100">
+            <Navigation size={15} className="mt-0.5 shrink-0 text-sky-600" /> {stop.address}
+          </a>
+          <div className="tabular mt-0.5 text-xs text-slate-500">
+            {ticket.number} · {momentLabel(ticket.visitMoment)} · {SAV_KINDS[ticket.kind]}
+            {ticket.orderNumber ? ` · bon ${ticket.orderNumber}` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        {ticket.product ? <div className="font-semibold text-slate-900">{ticket.product}</div> : null}
+        <p className="whitespace-pre-wrap">{ticket.problem}</p>
+      </div>
+      {ticket.visitNote ? (
+        <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <MessageSquareText size={16} className="mt-0.5 shrink-0" />
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide">Commentaire du SAV</div>
+            <p className="whitespace-pre-wrap">{ticket.visitNote}</p>
+          </div>
+        </div>
+      ) : null}
+      {ticket.technician ? <p className="mt-2 text-xs text-slate-500">Prévu pour : {ticket.technician}</p> : null}
+      {!ticket.geo ? <p className="mt-2 text-xs text-amber-800">Adresse non localisée sur la carte : vérifiez-la dans la demande de SAV.</p> : null}
+
+      {done ? (
+        <p className="mt-3 text-sm font-medium text-emerald-700">Intervention faite{ticket.report ? ` · ${ticket.report.split("\n").pop()}` : ""}</p>
+      ) : mode ? (
+        <div className="mt-3">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-700">{mode === "fait" ? "Ce qui a été fait (visible par le SAV)" : "Pourquoi l'intervention n'a pas pu être faite"}</span>
+            <textarea className={`${inputClass} min-h-[72px]`} placeholder={mode === "fait" ? "Ex. : pied remplacé, client satisfait" : "Ex. : client absent, pièce manquante"} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+          </label>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={pending || (mode === "echec" && !text.trim())}
+              onClick={() =>
+                run(async () => {
+                  const result = mode === "fait" ? await completeSavVisit(ticket.id, text) : await failSavVisit(ticket.id, text);
+                  if (result.ok) {
+                    setMode("");
+                    setText("");
+                  }
+                  return result;
+                }, mode === "fait" ? "Intervention enregistrée" : "Le SAV est prévenu : rendez-vous à refixer")
+              }
+              className={`${buttonPrimary} justify-center py-2.5`}
+            >
+              {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Confirmer
+            </button>
+            <button type="button" onClick={() => setMode("")} className={`${buttonSecondary} justify-center`}>
+              Annuler
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {ticket.customer.phone ? (
+            <a href={`tel:${ticket.customer.phone.replace(/\s/g, "")}`} className={`${buttonSecondary} justify-center`}>
+              <Phone size={16} /> Appeler
+            </a>
+          ) : null}
+          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir l'itinéraire vers ${ticket.customer.name} dans Waze`} className={`${buttonSecondary} justify-center`}>
+            <Navigation size={16} /> Waze
+          </a>
+          <button type="button" onClick={() => setMode("echec")} className={`${buttonSecondary} justify-center`}>
+            <Undo2 size={16} /> Pas pu faire
+          </button>
+          <button type="button" onClick={() => setMode("fait")} className={`${buttonPrimary} justify-center py-2.5`}>
+            <Check size={16} /> SAV fait
+          </button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 /**
  * Choix du point de départ de la tournée : le dépôt DECOSHOP (par défaut) ou une adresse saisie à la main.
  * L'adresse manuelle ne vaut que pour cette tournée : le dépôt enregistré ne change pas.
@@ -339,7 +448,7 @@ function StartPicker({ companyName, depotAddress, depotLocated, manual, onManual
   );
 }
 
-export default function DriverBoard({ date, today, orders, depot: storedDepot, depotAddress, companyName }: { date: string; today: string; orders: Order[]; depot: Depot | null; depotAddress: string; companyName: string }) {
+export default function DriverBoard({ date, today, orders, visits = [], depot: storedDepot, depotAddress, companyName }: { date: string; today: string; orders: Order[]; visits?: SavTicket[]; depot: Depot | null; depotAddress: string; companyName: string }) {
   // Tant que la nouvelle adresse de départ n'est pas placée sur la carte, on n'utilise pas l'ancienne.
   const shop = storedDepot?.address === depotAddress ? storedDepot : null;
   // Départ choisi à la main pour cette tournée (conservé tant que l'onglet reste ouvert).
@@ -371,10 +480,11 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
   // Coordonnées manquantes : recherchées une fois à l'ouverture de la journée.
   const depotLocated = shop !== null;
   const missing = orders.some((o) => !o.geo && !o.geoFailed && fullAddress(o)) || !depotLocated;
+  const missingVisits = visits.some((t) => !t.geo && !t.geoFailed);
   useEffect(() => {
-    if (!missing) return;
+    if (!missing && !missingVisits) return;
     let cancelled = false;
-    locateDeliveries(date).then(() => !cancelled && router.refresh());
+    Promise.all([missing ? locateDeliveries(date) : null, missingVisits ? locateSavVisits(date) : null]).then(() => !cancelled && router.refresh());
     return () => {
       cancelled = true;
     };
@@ -383,20 +493,28 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
 
   useEffect(() => setTrip(null), [date, depotAddress]);
 
+  // Livraisons et passages de SAV forment une seule tournée.
+  const stops = useMemo<TourStop[]>(
+    () => [
+      ...orders.map((order): TourStop => ({ kind: "order", order, id: order.id, geo: order.geo, done: order.status !== "active", name: order.customer.name, address: fullAddress(order), moment: timeLabel(order), key: `${sortKey(order)} ${order.customer.postalCode}` })),
+      ...visits.map((ticket): TourStop => ({ kind: "sav", ticket, id: ticket.id, geo: ticket.geo, done: ticket.status !== "planifiee", name: ticket.customer.name, address: savAddress(ticket.customer), moment: momentLabel(ticket.visitMoment), key: `${ticket.visitMoment === "matin" ? "08:00" : ticket.visitMoment === "apres-midi" ? "13:00" : ticket.visitMoment || "12:29"} ${ticket.customer.postalCode}` })),
+    ],
+    [orders, visits],
+  );
   const sorted = useMemo(() => {
     if (trip) {
       const rank = new Map(trip.order.map((id, i) => [id, i]));
-      return [...orders].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
+      return [...stops].sort((a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999));
     }
-    return [...orders].sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.customer.postalCode.localeCompare(b.customer.postalCode));
-  }, [orders, trip]);
+    return [...stops].sort((a, b) => a.key.localeCompare(b.key));
+  }, [stops, trip]);
 
-  const nextStop = sorted.find((o) => o.status === "active") ?? null;
+  const nextStop = sorted.find((stop) => !stop.done) ?? null;
 
   const points: MapPoint[] = useMemo(
     () => [
       ...(depot ? [{ lat: depot.lat, lon: depot.lon, label: "D", title: manualStart ? `Départ : ${depot.address}` : `Départ : ${companyName}`, depot: true }] : []),
-      ...sorted.flatMap((o, i) => (o.geo ? [{ lat: o.geo.lat, lon: o.geo.lon, label: String(i + 1), title: `${i + 1}. ${o.customer.name}`, done: o.status === "done" }] : [])),
+      ...sorted.flatMap((stop, i) => (stop.geo ? [{ lat: stop.geo.lat, lon: stop.geo.lon, label: String(i + 1), title: `${i + 1}. ${stop.kind === "sav" ? "SAV · " : ""}${stop.name}`, done: stop.done }] : [])),
     ],
     [sorted, depot],
   );
@@ -405,7 +523,7 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
     if (!depot) return void toast("Le point de départ n'est pas encore placé sur la carte. Réessayez dans un instant.", "info");
     setBusy(true);
     try {
-      const result = await computeTrip(depot, orders.filter((o) => o.status === "active"));
+      const result = await computeTrip(depot, stops.filter((stop) => !stop.done));
       if (result) {
         setTrip(result);
         toast(`${result.exact ? "Trajet le plus rapide" : "Tournée optimisée"} depuis ${manualStart ? manualStart.address : companyName}`);
@@ -440,7 +558,7 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
   }, [orders, date]);
 
   const go = (target: string) => router.push(`/livreur?date=${target}`);
-  const remaining = orders.filter((o) => o.status === "active").length;
+  const remaining = stops.filter((stop) => !stop.done).length;
 
   return (
     <>
@@ -452,7 +570,8 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
           <div className="min-w-0 flex-1 px-2">
             <div className="truncate text-base font-semibold text-slate-900">{dayLabel(date, today)}</div>
             <div className="text-xs text-slate-500">
-              {orders.length === 0 ? "Aucune livraison" : `${remaining} à livrer sur ${orders.length}`}
+              {stops.length === 0 ? "Aucun arrêt" : `${remaining} arrêt${remaining > 1 ? "s" : ""} à faire sur ${stops.length}`}
+              {visits.length ? ` · dont ${visits.length} SAV` : ""}
               {trip ? ` · ${trip.distanceKm.toFixed(0)} km · environ ${Math.floor(trip.minutes / 60)} h ${String(trip.minutes % 60).padStart(2, "0")} de route` : ""}
             </div>
           </div>
@@ -465,7 +584,7 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
             Aujourd&apos;hui
           </button>
         ) : null}
-        <button type="button" onClick={optimize} disabled={busy || orders.length === 0} className={buttonPrimary}>
+        <button type="button" onClick={optimize} disabled={busy || stops.length === 0} className={buttonPrimary}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Route size={16} />} Optimiser la tournée
         </button>
       </div>
@@ -474,7 +593,7 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
 
       {nextStop ? (
         <a
-          href={wazeUrl(nextStop)}
+          href={wazeOf(nextStop)}
           target="_blank"
           rel="noreferrer"
           className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-black px-4 py-4 text-white shadow-sm transition active:scale-[0.99] md:px-5"
@@ -484,15 +603,16 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-medium uppercase tracking-wide text-neutral-400">
-              Prochain arrêt · {sorted.findIndex((o) => o.id === nextStop.id) + 1} sur {sorted.length} · {timeLabel(nextStop)}
+              Prochain arrêt · {sorted.findIndex((stop) => stop.id === nextStop.id) + 1} sur {sorted.length} · {nextStop.moment}
+              {nextStop.kind === "sav" ? " · SAV" : ""}
             </span>
-            <span className="block truncate text-lg font-semibold leading-tight">{nextStop.customer.name}</span>
-            <span className="block text-sm leading-snug text-neutral-300">{fullAddress(nextStop) || "Adresse non renseignée"}</span>
+            <span className="block truncate text-lg font-semibold leading-tight">{nextStop.name}</span>
+            <span className="block text-sm leading-snug text-neutral-300">{nextStop.address || "Adresse non renseignée"}</span>
           </span>
           <span className="w-full rounded-lg bg-white px-3 py-2.5 text-center text-sm font-semibold text-black sm:w-auto">Ouvrir Waze</span>
         </a>
-      ) : orders.length > 0 ? (
-        <p className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">Toutes les livraisons du jour sont faites.</p>
+      ) : stops.length > 0 ? (
+        <p className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">Tous les arrêts du jour sont faits.</p>
       ) : null}
 
       {orders.length > 0 ? (
@@ -512,9 +632,9 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
         </Card>
       ) : null}
 
-      {orders.length === 0 ? (
+      {stops.length === 0 ? (
         <Card>
-          <EmptyState icon={<Truck size={26} strokeWidth={1.6} />} title="Aucune livraison ce jour-là" text="Les livraisons programmées dans l'espace livraison apparaissent ici automatiquement." />
+          <EmptyState icon={<Truck size={26} strokeWidth={1.6} />} title="Aucun arrêt ce jour-là" text="Les livraisons programmées et les passages de SAV fixés chez un client apparaissent ici automatiquement." />
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -522,9 +642,9 @@ export default function DriverBoard({ date, today, orders, depot: storedDepot, d
             <RouteMap points={points} route={trip?.line ?? null} />
           </Card>
           <div className="flex flex-col gap-3 md:order-1">
-            {sorted.map((order, index) => (
-              <Stop key={order.id} order={order} index={index} next={order.id === nextStop?.id} />
-            ))}
+            {sorted.map((stop, index) =>
+              stop.kind === "sav" ? <SavStop key={stop.id} ticket={stop.ticket} stop={stop} index={index} next={stop.id === nextStop?.id} /> : <Stop key={stop.id} order={stop.order} index={index} next={stop.id === nextStop?.id} />,
+            )}
           </div>
         </div>
       )}

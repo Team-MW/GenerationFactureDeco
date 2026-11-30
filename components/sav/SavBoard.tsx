@@ -1,6 +1,7 @@
 "use client";
 
-import { Ban, Banknote, CalendarClock, Check, ChevronDown, ChevronRight, Loader2, MapPin, PencilLine, Phone, Plus, Save, Search, Trash2, Undo2, Wrench, X } from "lucide-react";
+import { Ban, Banknote, CalendarClock, Store, Truck, Check, ChevronDown, ChevronRight, Loader2, MapPin, PencilLine, Phone, Plus, Save, Search, Trash2, Undo2, Wrench, X } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { cancelSavTicket, closeSavTicket, deleteSavTicket, refundSavTicket, reopenSavTicket, saveSavTicket, scheduleSavVisit } from "@/app/sav/actions";
 import { dateFr, eur } from "@/lib/format";
@@ -14,7 +15,14 @@ import { Card, buttonPrimary, buttonSecondary } from "../ui";
 
 /** Bon de commande proposé pour pré-remplir une demande. */
 export interface SavOrder {
+  /** Identifiant de la commande, pour ouvrir sa fiche. */
+  id: string;
   number: string;
+  /** Jour de la commande (AAAA-MM-JJ) et où elle en est (« Livrée », « En cours »…). */
+  createdOn: string;
+  state: string;
+  /** Articles de la commande, avec les quantités. */
+  lines: string[];
   customer: SavCustomer;
   products: string[];
   /** Jour où la commande a été livrée ou retirée (AAAA-MM-JJ), null si pas encore. */
@@ -69,11 +77,11 @@ function StatusBadge({ status }: { status: SavStatus }) {
 }
 
 /** Formulaire d'une demande : client, produit, problème. Un bon de commande existant peut pré-remplir le client. */
-function TicketForm({ ticket, orders, today, onClose }: { ticket?: SavTicket; orders: SavOrder[]; today: string; onClose: () => void }) {
+function TicketForm({ ticket, orders, today, startFrom, onClose }: { ticket?: SavTicket; orders: SavOrder[]; today: string; startFrom?: SavOrder; onClose: () => void }) {
   const { pending, run } = useAction();
-  const [customer, setCustomer] = useState<SavCustomer>(ticket ? { ...ticket.customer, phone: formatPhone(ticket.customer.phone) } : EMPTY_CUSTOMER);
-  const [orderNumber, setOrderNumber] = useState(ticket?.orderNumber ?? "");
-  const [product, setProduct] = useState(ticket?.product ?? "");
+  const [customer, setCustomer] = useState<SavCustomer>(ticket ? { ...ticket.customer, phone: formatPhone(ticket.customer.phone) } : startFrom ? { ...startFrom.customer, phone: formatPhone(startFrom.customer.phone) } : EMPTY_CUSTOMER);
+  const [orderNumber, setOrderNumber] = useState(ticket?.orderNumber ?? startFrom?.number ?? "");
+  const [product, setProduct] = useState(ticket?.product ?? (startFrom?.products.length === 1 ? startFrom.products[0] : ""));
   const [kind, setKind] = useState<SavKind>(ticket?.kind ?? "reparation");
   const [problem, setProblem] = useState(ticket?.problem ?? "");
   const [search, setSearch] = useState("");
@@ -82,7 +90,7 @@ function TicketForm({ ticket, orders, today, onClose }: { ticket?: SavTicket; or
   const matches = useMemo(() => {
     const words = normalize(search.trim()).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
-    return orders.filter((order) => words.every((word) => normalize(`${order.number} ${order.customer.name} ${order.customer.phone} ${order.customer.city}`).includes(word))).slice(0, 6);
+    return orders.filter((order) => words.every((word) => normalize(`${order.number} ${order.customer.name} ${order.customer.phone} ${order.customer.phone.replace(/\s/g, "")} ${order.customer.city} ${order.customer.address} ${order.products.join(" ")} ${order.createdOn.split("-").reverse().join("/")}`).includes(word))).slice(0, 8);
   }, [search, orders]);
   const linked = orders.find((order) => order.number === orderNumber);
 
@@ -114,10 +122,10 @@ function TicketForm({ ticket, orders, today, onClose }: { ticket?: SavTicket; or
 
       {orders.length > 0 ? (
         <div>
-          <span className={labelClass}>Retrouver le client dans les bons de commande (facultatif)</span>
+          <span className={labelClass}>Retrouver la commande du client, même ancienne (facultatif)</span>
           <div className="relative">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input className={`${inputClass} pl-9`} aria-label="Chercher un bon de commande" placeholder="Nom, téléphone ou numéro de bon" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className={`${inputClass} pl-9`} aria-label="Chercher un bon de commande" placeholder="Nom, téléphone, ville, produit ou numéro de bon" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           {matches.length > 0 ? (
             <ul className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -125,7 +133,10 @@ function TicketForm({ ticket, orders, today, onClose }: { ticket?: SavTicket; or
                 <li key={order.number}>
                   <button type="button" onClick={() => pick(order)} className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm hover:bg-slate-50">
                     <span className="font-medium text-slate-900">{order.customer.name}</span>
-                    <span className="text-xs text-slate-500">{order.number}</span>
+                    <span className="text-xs text-slate-500">
+                      {order.number} · {dateFr(order.createdOn)} · {order.state}
+                      {order.customer.city ? ` · ${order.customer.city}` : ""}
+                    </span>
                     <span className="w-full truncate text-xs text-slate-500">{order.products.join(", ")}</span>
                   </button>
                 </li>
@@ -213,11 +224,31 @@ function VisitForm({ ticket, today }: { ticket: SavTicket; today: string }) {
   const [moment, setMoment] = useState(ticket.visitMoment);
   const [technician, setTechnician] = useState(ticket.technician);
   const [note, setNote] = useState(ticket.visitNote);
-  const changed = date !== (ticket.visitDate ?? "") || moment !== ticket.visitMoment || technician !== ticket.technician || note !== ticket.visitNote;
+  // Tant qu'aucun rendez-vous n'est fixé : une rétractation se fait au magasin, le reste chez le client.
+  const [atShop, setAtShop] = useState(ticket.visitDate ? ticket.atShop : ticket.kind === "retractation");
+  const changed = date !== (ticket.visitDate ?? "") || moment !== ticket.visitMoment || technician !== ticket.technician || note !== ticket.visitNote || atShop !== ticket.atShop;
+  const noAddress = !atShop && !savAddress(ticket.customer);
+  const choice = "flex flex-1 items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition";
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-3">
       <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        <CalendarClock size={14} /> {ticket.kind === "retractation" ? "Rendez-vous au magasin (le client rapporte l'article)" : "Rendez-vous chez le client"}
+        <CalendarClock size={14} /> Rendez-vous
+      </div>
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row" role="radiogroup" aria-label="Lieu du rendez-vous">
+        <button type="button" role="radio" aria-checked={!atShop} onClick={() => setAtShop(false)} className={`${choice} ${!atShop ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}>
+          <Truck size={16} className="mt-0.5 shrink-0" />
+          <span>
+            <span className="block font-semibold">Envoyer le livreur chez le client</span>
+            <span className={`block text-xs ${!atShop ? "text-neutral-300" : "text-slate-500"}`}>Le passage s&apos;ajoute à sa tournée ce jour-là, avec votre commentaire</span>
+          </span>
+        </button>
+        <button type="button" role="radio" aria-checked={atShop} onClick={() => setAtShop(true)} className={`${choice} ${atShop ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}>
+          <Store size={16} className="mt-0.5 shrink-0" />
+          <span>
+            <span className="block font-semibold">Le client vient au magasin</span>
+            <span className={`block text-xs ${atShop ? "text-neutral-300" : "text-slate-500"}`}>Il rapporte l&apos;article ou vient chercher une pièce</span>
+          </span>
+        </button>
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label>
@@ -228,19 +259,29 @@ function VisitForm({ ticket, today }: { ticket: SavTicket; today: string }) {
           <span className={labelClass}>Heure</span>
           <MomentSelect value={moment} onChange={setMoment} />
         </label>
-        <label>
-          <span className={labelClass}>{ticket.kind === "retractation" ? "Qui le reçoit (facultatif)" : "Qui y va (facultatif)"}</span>
-          <input className={inputClass} placeholder="Nom de l'intervenant" value={technician} onChange={(e) => setTechnician(e.target.value)} />
-        </label>
-        <label>
-          <span className={labelClass}>À prévoir (facultatif)</span>
-          <input className={inputClass} placeholder="Pièce, outil, digicode…" value={note} onChange={(e) => setNote(e.target.value)} />
+        <label className="sm:col-span-2">
+          <span className={labelClass}>{atShop ? "Qui le reçoit (facultatif)" : "Qui y va (facultatif)"}</span>
+          <input className={inputClass} placeholder={atShop ? "Nom du vendeur" : "Nom du livreur"} value={technician} onChange={(e) => setTechnician(e.target.value)} />
         </label>
       </div>
+      <label className="mt-2 block">
+        <span className={labelClass}>{atShop ? "À prévoir (facultatif)" : "Commentaire pour le livreur : ce qu'il doit faire et emporter"}</span>
+        <textarea className={`${inputClass} min-h-[64px]`} placeholder={atShop ? "Pièce à préparer, document…" : "Ex. : remplacer le pied avant gauche, prendre la pièce en réserve, digicode 1234"} value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+      {noAddress ? <p className="mt-2 text-xs text-amber-800">L&apos;adresse du client n&apos;est pas renseignée : complétez-la avec « Modifier » pour envoyer le livreur.</p> : null}
+      {ticket.status === "planifiee" && ticket.visitDate && !ticket.atShop ? (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
+          <Truck size={13} /> Dans la tournée du livreur du {dateFr(ticket.visitDate)}
+          {ticket.geo ? "" : " · adresse pas encore placée sur la carte"} ·
+          <Link href={`/livreur?date=${ticket.visitDate}`} className="font-medium text-slate-900 underline underline-offset-2">
+            voir la tournée
+          </Link>
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" disabled={pending || !date || !changed} onClick={() => run(() => scheduleSavVisit(ticket.id, date, moment, technician, note), ticket.visitDate ? "Rendez-vous modifié" : "Rendez-vous fixé")} className={buttonPrimary}>
-          {pending ? <Loader2 size={16} className="animate-spin" /> : <CalendarClock size={16} />}
-          {ticket.visitDate ? "Modifier le rendez-vous" : "Fixer le rendez-vous"}
+        <button type="button" disabled={pending || !date || !changed || noAddress} onClick={() => run(() => scheduleSavVisit(ticket.id, date, moment, technician, note, atShop), ticket.visitDate ? "Rendez-vous modifié" : atShop ? "Rendez-vous fixé" : "Passage ajouté à la tournée du livreur")} className={buttonPrimary}>
+          {pending ? <Loader2 size={16} className="animate-spin" /> : atShop ? <CalendarClock size={16} /> : <Truck size={16} />}
+          {ticket.visitDate ? "Modifier le rendez-vous" : atShop ? "Fixer le rendez-vous" : "Envoyer le livreur ce jour-là"}
         </button>
         {ticket.visitDate ? (
           <button
@@ -342,7 +383,7 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
           </span>
           <span className="mt-0.5 block text-xs text-slate-500">
             {ticket.status === "planifiee" && ticket.visitDate
-              ? `Rendez-vous : ${dayLabel(ticket.visitDate, today)} · ${momentLabel(ticket.visitMoment)}${ticket.technician ? ` · ${ticket.technician}` : ""}`
+              ? `${ticket.atShop ? "Au magasin" : "Livreur chez le client"} : ${dayLabel(ticket.visitDate, today)} · ${momentLabel(ticket.visitMoment)}${ticket.technician ? ` · ${ticket.technician}` : ""}`
               : `Demande du ${dateFr(ticket.createdAt.slice(0, 10))}${ticket.customer.city ? ` · ${ticket.customer.city}` : ""}`}
           </span>
         </span>
@@ -374,7 +415,27 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
                   </div>
                 )}
                 {ticket.customer.email ? <div className="pl-[22px] text-slate-600">{ticket.customer.email}</div> : null}
-                {ticket.orderNumber ? <div className="pl-[22px] text-xs text-slate-500">Bon de commande {ticket.orderNumber}</div> : null}
+                {ticket.orderNumber && !order ? <div className="pl-[22px] text-xs text-slate-500">Bon de commande {ticket.orderNumber} (introuvable dans le logiciel)</div> : null}
+                {order ? (
+                  <div className="ml-[22px] mt-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <Link href={`/commandes/${order.id}`} className="text-sm font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4">
+                        Commande {order.number}
+                      </Link>
+                      <span>du {dateFr(order.createdOn)}</span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{order.state}</span>
+                      {order.deliveredOn ? <span>le {dateFr(order.deliveredOn)}</span> : null}
+                    </div>
+                    <ul className="mt-1 list-inside list-disc">
+                      {order.lines.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                    <div className="tabular mt-1">
+                      Total {eur(order.total)} · réglé {eur(order.paid)}
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <div>
                 <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{ticket.kind === "retractation" ? "Demande du client" : "Problème signalé"}</div>
@@ -391,7 +452,7 @@ function TicketCard({ ticket, orders, today, open, onToggle }: { ticket: SavTick
               </div>
             ) : null}
 
-            {closed ? null : <VisitForm key={`${ticket.visitDate}-${ticket.visitMoment}`} ticket={ticket} today={today} />}
+            {closed ? null : <VisitForm key={`${ticket.visitDate}-${ticket.visitMoment}-${ticket.atShop}`} ticket={ticket} today={today} />}
 
             {refunding && order ? (
               <RefundForm ticket={ticket} order={order} onClose={() => setRefunding(false)} />
@@ -492,8 +553,10 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 /** Tableau du SAV : les chiffres du moment, les prochains rendez-vous, puis toutes les demandes. */
-export default function SavBoard({ tickets, orders, today }: { tickets: SavTicket[]; orders: SavOrder[]; today: string }) {
-  const [creating, setCreating] = useState(false);
+export default function SavBoard({ tickets, orders, today, startFrom = "" }: { tickets: SavTicket[]; orders: SavOrder[]; today: string; startFrom?: string }) {
+  // Arrivée depuis la fiche d'une commande (« Ouvrir un SAV ») : le formulaire s'ouvre déjà rempli.
+  const startOrder = startFrom ? orders.find((order) => order.number === startFrom) : undefined;
+  const [creating, setCreating] = useState(Boolean(startOrder));
   const [filter, setFilter] = useState<Filter>("en-cours");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -544,6 +607,9 @@ export default function SavBoard({ tickets, orders, today }: { tickets: SavTicke
                     {dayLabel(ticket.visitDate!, today)} · {momentLabel(ticket.visitMoment)}
                   </span>
                   <span className="text-slate-900">{ticket.customer.name}</span>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${ticket.atShop ? "bg-slate-100 text-slate-700" : "bg-amber-100 text-amber-900"}`}>
+                    {ticket.atShop ? <Store size={12} /> : <Truck size={12} />} {ticket.atShop ? "Au magasin" : "Tournée du livreur"}
+                  </span>
                   <span className="text-slate-500">{[ticket.customer.city, ticket.product, ticket.technician].filter(Boolean).join(" · ")}</span>
                 </button>
               </li>
@@ -572,7 +638,7 @@ export default function SavBoard({ tickets, orders, today }: { tickets: SavTicke
           </button>
         </div>
 
-        {creating ? <TicketForm orders={orders} today={today} onClose={() => setCreating(false)} /> : null}
+        {creating ? <TicketForm orders={orders} today={today} startFrom={startOrder} onClose={() => setCreating(false)} /> : null}
 
         {list.length === 0 ? (
           creating ? null : (

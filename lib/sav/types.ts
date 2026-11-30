@@ -46,6 +46,12 @@ export interface SavTicket {
   visitMoment: string;
   technician: string;
   visitNote: string;
+  /** true = le client vient au magasin ; false = on se déplace chez lui, le rendez-vous entre dans la tournée du livreur. */
+  atShop: boolean;
+  /** Position de l'adresse du client sur la carte (pour la tournée), null tant qu'elle n'a pas été trouvée. */
+  geo: { lat: number; lon: number } | null;
+  /** L'adresse n'a pas pu être placée sur la carte : inutile de réessayer à chaque ouverture. */
+  geoFailed: boolean;
   /** Compte rendu saisi à la clôture. */
   report: string;
   doneAt: string | null;
@@ -81,5 +87,8 @@ export const RETRACTION_RULES = [
   "Article abîmé : on peut déduire la perte de valeur du remboursement, pas le refuser en bloc.",
   "Pas de rétractation pour un article fabriqué sur mesure ou personnalisé.",
 ];
+
+/** true si la demande est un passage du livreur ce jour-là : à faire, ou déjà fait pendant cette tournée. */
+export const inTour = (ticket: SavTicket, date: string) => !ticket.atShop && ticket.visitDate === date && (ticket.status === "planifiee" || ticket.status === "terminee");
 
 export const savAddress = (customer: SavCustomer) => [customer.address, [customer.postalCode, customer.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");

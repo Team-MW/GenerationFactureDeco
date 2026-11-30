@@ -45,6 +45,9 @@ export function cleanSav(input: unknown): SavDb {
       visitMoment: cleanMoment(t.visitMoment),
       technician: text(t.technician, 80),
       visitNote: text(t.visitNote, 500),
+      atShop: Boolean(t.atShop),
+      geo: t.geo && Number.isFinite(Number(t.geo.lat)) && Number.isFinite(Number(t.geo.lon)) ? { lat: Number(t.geo.lat), lon: Number(t.geo.lon) } : null,
+      geoFailed: Boolean(t.geoFailed),
       report: text(t.report, 2000),
       doneAt: t.doneAt ? text(t.doneAt, 40) : null,
       refunded: typeof t.refunded === "number" && t.refunded >= 0 ? Math.round(t.refunded * 100) / 100 : null,
@@ -65,7 +68,8 @@ interface SavRow {
   created_at: string;
   status: string;
   kind: string;
-  customer: SavTicket["customer"];
+  /** Coordonnées du client, plus le lieu du rendez-vous et sa position sur la carte (aucune colonne à ajouter pour eux). */
+  customer: SavTicket["customer"] & { atShop?: boolean; geo?: SavTicket["geo"]; geoFailed?: boolean };
   order_number: string;
   product: string;
   problem: string;
@@ -79,8 +83,8 @@ interface SavRow {
   history: SavTicket["history"];
 }
 
-const fromRow = (r: SavRow) => ({ id: r.id, number: r.number, createdAt: r.created_at, status: r.status, kind: r.kind, customer: r.customer, orderNumber: r.order_number, product: r.product, problem: r.problem, visitDate: r.visit_date, visitMoment: r.visit_moment, technician: r.technician, visitNote: r.visit_note, report: r.report, doneAt: r.done_at, refunded: r.refunded === null || r.refunded === undefined ? null : Number(r.refunded), history: r.history });
-const toRow = (t: SavTicket): SavRow => ({ id: t.id, number: t.number, created_at: t.createdAt, status: t.status, kind: t.kind, customer: t.customer, order_number: t.orderNumber, product: t.product, problem: t.problem, visit_date: t.visitDate, visit_moment: t.visitMoment, technician: t.technician, visit_note: t.visitNote, report: t.report, done_at: t.doneAt, refunded: t.refunded, history: t.history });
+const fromRow = (r: SavRow) => ({ id: r.id, number: r.number, createdAt: r.created_at, status: r.status, kind: r.kind, customer: r.customer, orderNumber: r.order_number, product: r.product, problem: r.problem, visitDate: r.visit_date, visitMoment: r.visit_moment, technician: r.technician, visitNote: r.visit_note, atShop: Boolean(r.customer?.atShop), geo: r.customer?.geo ?? null, geoFailed: Boolean(r.customer?.geoFailed), report: r.report, doneAt: r.done_at, refunded: r.refunded === null || r.refunded === undefined ? null : Number(r.refunded), history: r.history });
+const toRow = (t: SavTicket): SavRow => ({ id: t.id, number: t.number, created_at: t.createdAt, status: t.status, kind: t.kind, customer: { ...t.customer, atShop: t.atShop, geo: t.geo, geoFailed: t.geoFailed }, order_number: t.orderNumber, product: t.product, problem: t.problem, visit_date: t.visitDate, visit_moment: t.visitMoment, technician: t.technician, visit_note: t.visitNote, report: t.report, done_at: t.doneAt, refunded: t.refunded, history: t.history });
 
 // La table n'existe pas encore : on ne repose pas la question à la base à chaque page, seulement une fois par minute.
 const tableState = globalThis as unknown as { __savTableMissingAt?: number };

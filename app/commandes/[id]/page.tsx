@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PenLine, Phone } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PenLine, Phone, Wrench } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
@@ -53,6 +53,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         </div>
         <div className="flex flex-wrap gap-2">
           <PrintButton href={`/api/commandes/${order.id}/bl`} label="Imprimer le bon" />
+          <Link href={`/sav?bon=${encodeURIComponent(order.number)}`} className={buttonSecondary}>
+            <Wrench size={16} /> Ouvrir un SAV
+          </Link>
           <a href={`/api/commandes/${order.id}/bl?telecharger`} className={buttonSecondary}>
             <Download size={16} /> Télécharger
           </a>

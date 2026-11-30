@@ -5,12 +5,13 @@ import { revalidatePath } from "next/cache";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { UserError, clean, euros, frDate, id, isDate, now } from "@/lib/orders/build";
 import { hourLabel } from "@/lib/orders/logic";
+import { geocode } from "@/lib/orders/geocode";
 import { refundOrder } from "@/app/commandes/actions";
 import { getSav } from "@/lib/sav/store";
 import { StoreError, loadDb } from "@/lib/orders/store";
 import type { Result } from "@/lib/orders/types";
 import { cleanMoment, mutateSav } from "@/lib/sav/store";
-import { SAV_KINDS, type SavDb, type SavInput, type SavTicket } from "@/lib/sav/types";
+import { SAV_KINDS, inTour, savAddress, type SavDb, type SavInput, type SavTicket } from "@/lib/sav/types";
 
 /** Exécute une action et renvoie toujours un résultat lisible par l'interface. */
 async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
@@ -21,7 +22,8 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
       return { ok: false, error: "Session expirée : reconnectez-vous." };
     }
     const data = await work();
-    revalidatePath("/sav");
+    // Le SAV apparaît aussi dans la tournée du livreur : toutes les pages sont rafraîchies.
+    revalidatePath("/", "layout");
     return { ok: true, data };
   } catch (error) {
     if (error instanceof UserError || error instanceof StoreError) return { ok: false, error: error.message };
@@ -57,6 +59,11 @@ export async function saveSavTicket(input: SavInput) {
     return mutateSav((db) => {
       if (input.id) {
         const ticket = find(db, input.id);
+        // Adresse changée : sa position sur la carte est à rechercher de nouveau.
+        if (savAddress(ticket.customer) !== savAddress(customer)) {
+          ticket.geo = null;
+          ticket.geoFailed = false;
+        }
         Object.assign(ticket, fields);
         log(ticket, "Demande modifiée");
         return ticket.number;
@@ -72,6 +79,9 @@ export async function saveSavTicket(input: SavInput) {
         visitMoment: "",
         technician: "",
         visitNote: "",
+        atShop: fields.kind === "retractation",
+        geo: null,
+        geoFailed: false,
         report: "",
         doneAt: null,
         refunded: null,
@@ -83,11 +93,41 @@ export async function saveSavTicket(input: SavInput) {
   });
 }
 
-/** Fixe (ou retire, avec date = null) le rendez-vous chez le client. */
-export async function scheduleSavVisit(ticketId: string, date: string | null, moment: string, technician: string, note: string) {
+/** Cherche la position d'une adresse de SAV sur la carte. Un échec ne bloque jamais le rendez-vous. */
+async function locateTicket(ticketId: string) {
+  try {
+    const current = (await getSav()).tickets.find((t) => t.id === ticketId);
+    if (!current || current.geo || current.geoFailed || current.atShop || !savAddress(current.customer)) return;
+    const geo = await geocode(savAddress(current.customer));
+    await mutateSav((db) => {
+      const ticket = db.tickets.find((t) => t.id === ticketId);
+      if (!ticket) return;
+      if (geo) ticket.geo = geo;
+      else ticket.geoFailed = true;
+    });
+  } catch (error) {
+    console.error("[sav] géolocalisation :", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Place sur la carte les rendez-vous SAV de la tournée d'un jour qui ne le sont pas encore. */
+export async function locateSavVisits(date: string) {
+  return run(async () => {
+    if (!isDate(date)) return;
+    const missing = (await getSav()).tickets.filter((t) => inTour(t, date) && !t.geo && !t.geoFailed && savAddress(t.customer));
+    for (const ticket of missing.slice(0, 12)) await locateTicket(ticket.id);
+  });
+}
+
+/**
+ * Fixe (ou retire, avec date = null) le rendez-vous.
+ * `atShop` = false : on se déplace chez le client, le rendez-vous entre dans la tournée du livreur ce jour-là,
+ * avec `note` comme commentaire. `atShop` = true : le client vient au magasin.
+ */
+export async function scheduleSavVisit(ticketId: string, date: string | null, moment: string, technician: string, note: string, atShop = false) {
   return run(async () => {
     if (date !== null && !isDate(date)) throw new UserError("Choisissez une date de rendez-vous.");
-    return mutateSav((db) => {
+    await mutateSav((db) => {
       const ticket = find(db, ticketId);
       if (ticket.status === "terminee" || ticket.status === "annulee") throw new UserError("Cette demande est close : rouvrez-la pour fixer un rendez-vous.");
       if (date === null) {
@@ -101,8 +141,43 @@ export async function scheduleSavVisit(ticketId: string, date: string | null, mo
       ticket.visitMoment = cleanMoment(moment);
       ticket.technician = clean(technician, 80);
       ticket.visitNote = clean(note, 500);
+      ticket.atShop = Boolean(atShop);
       ticket.status = "planifiee";
-      log(ticket, `Rendez-vous fixé le ${frDate(date)} ${momentText(ticket.visitMoment)}${ticket.technician ? ` · ${ticket.technician}` : ""}`);
+      if (!ticket.atShop && !savAddress(ticket.customer)) throw new UserError("Renseignez l'adresse du client (bouton Modifier) : le livreur en a besoin pour sa tournée.");
+      log(ticket, `${ticket.atShop ? "Rendez-vous au magasin" : "Passage du livreur"} fixé le ${frDate(date)} ${momentText(ticket.visitMoment)}${ticket.technician ? ` · ${ticket.technician}` : ""}`);
+    });
+    if (date !== null && !atShop) await locateTicket(ticketId);
+  });
+}
+
+/** Le livreur a fait l'intervention : la demande est terminée, avec ce qu'il a constaté. */
+export async function completeSavVisit(ticketId: string, report: string) {
+  return run(async () =>
+    mutateSav((db) => {
+      const ticket = find(db, ticketId);
+      if (ticket.status !== "planifiee") throw new UserError("Ce rendez-vous n'est plus à faire.");
+      const note = clean(report, 1000);
+      ticket.status = "terminee";
+      ticket.doneAt = now();
+      if (note) ticket.report = ticket.report ? `${ticket.report}\nLivreur : ${note}` : `Livreur : ${note}`;
+      log(ticket, `Intervention faite par le livreur${note ? ` : ${note.slice(0, 200)}` : ""}`);
+    }),
+  );
+}
+
+/** Le livreur n'a pas pu faire l'intervention : le rendez-vous est retiré, la demande revient « à fixer » avec la raison. */
+export async function failSavVisit(ticketId: string, reason: string) {
+  return run(async () => {
+    const why = clean(reason, 300);
+    if (!why) throw new UserError("Indiquez pourquoi l'intervention n'a pas pu être faite.");
+    return mutateSav((db) => {
+      const ticket = find(db, ticketId);
+      if (ticket.status !== "planifiee") throw new UserError("Ce rendez-vous n'est plus à faire.");
+      const day = ticket.visitDate ? frDate(ticket.visitDate) : "";
+      ticket.status = "nouvelle";
+      ticket.visitDate = null;
+      ticket.visitMoment = "";
+      log(ticket, `Passage du livreur${day ? ` du ${day}` : ""} non abouti : ${why}`);
     });
   });
 }
