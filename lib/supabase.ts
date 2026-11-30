@@ -13,6 +13,8 @@ const SECRET = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_R
 export const USES_SUPABASE = Boolean(URL_BASE && SECRET);
 
 export class StoreError extends Error {}
+/** La base ne connaît pas (encore) la table ou la fonction demandée : un script de DB/ reste à lancer. */
+export class MissingError extends StoreError {}
 
 /** Traduit une erreur technique en message compréhensible. */
 export function explain(message: string): StoreError {
@@ -20,7 +22,7 @@ export function explain(message: string): StoreError {
     return new StoreError("Accès à la base refusé : la clé SUPABASE_SECRET_KEY n'est pas celle de ce projet Supabase.");
   }
   if (/schema cache|does not exist|could not find/i.test(message)) {
-    return new StoreError("Base de données non à jour : relancez DB/00_installation_complete.sql dans Supabase.");
+    return new MissingError("Base de données non à jour : relancez DB/00_installation_complete.sql dans Supabase.");
   }
   return new StoreError("La base de données ne répond pas. Réessayez dans un instant.");
 }
@@ -30,7 +32,7 @@ export function explain(message: string): StoreError {
  * résultat une ou deux fois. Les enregistrements de commandes (gestion_save, lenbox_save) n'en font pas partie :
  * rejoués à l'aveugle, ils pourraient créer un bon en double.
  */
-const SAFE_RPC = new Set(["gestion_load", "lenbox_load", "lenbox_version"]);
+const SAFE_RPC = new Set(["gestion_load", "lenbox_load", "lenbox_version", "sav_load"]);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function request<T>(path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<T> {

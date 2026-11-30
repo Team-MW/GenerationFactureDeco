@@ -30,7 +30,49 @@ interface ArticleRow {
   price: number;
   stock: number;
   created_at: string;
+  // Fiche du produit en colonnes (script DB/07). Absentes tant que le script n'a pas été lancé :
+  // la fiche vient alors du bloc « gestion_fiches ».
+  supplier?: string | null;
+  fabric?: string | null;
+  color_code?: string | null;
+  orientation?: string | null;
+  showroom?: number | null;
+  cost?: number | null;
+  transport?: number | null;
+  truck_cost?: number | null;
+  truck_units?: number | null;
+  truck_id?: string | null;
+  truck_qty?: number | null;
+  customs_rate?: number | null;
+  customs_fixed?: number | null;
+  fees?: number | null;
+  extras?: Record<string, number> | null;
 }
+
+/** true quand la base range la fiche du produit dans ses propres colonnes (script DB/07 lancé). */
+const hasSheetColumns = (row: ArticleRow | undefined) => typeof row?.supplier === "string";
+
+/** La fiche d'un article lue dans les colonnes de sa ligne. */
+const sheetFromColumns = (r: ArticleRow): Partial<Sheet> => ({
+  category: r.category ?? "",
+  dimensions: r.dimensions ?? "",
+  color: r.color ?? "",
+  supplier: r.supplier ?? "",
+  fabric: r.fabric ?? "",
+  colorCode: r.color_code ?? "",
+  orientation: r.orientation ?? "",
+  showroom: Number(r.showroom ?? 0),
+  cost: Number(r.cost ?? 0),
+  transport: Number(r.transport ?? 0),
+  truckCost: Number(r.truck_cost ?? 0),
+  truckUnits: Number(r.truck_units ?? 0),
+  truckId: r.truck_id ?? "",
+  truckQty: Number(r.truck_qty ?? 0),
+  customsRate: Number(r.customs_rate ?? 0),
+  customsFixed: Number(r.customs_fixed ?? 0),
+  fees: Number(r.fees ?? 0),
+  extras: r.extras && typeof r.extras === "object" ? r.extras : {},
+});
 
 interface OrderRow {
   id: string;
@@ -102,6 +144,22 @@ const articleToRow = (a: Article): ArticleRow => ({
   price: a.price,
   stock: a.stock,
   created_at: a.createdAt,
+  // Toujours envoyée : la base l'écrit dans ses colonnes si elles existent, sinon elle l'ignore.
+  supplier: a.supplier,
+  fabric: a.fabric,
+  color_code: a.colorCode,
+  orientation: a.orientation,
+  showroom: Math.min(a.showroom, 2_000_000_000),
+  cost: a.cost,
+  transport: a.transport,
+  truck_cost: a.truckCost,
+  truck_units: a.truckUnits,
+  truck_id: a.truckId,
+  truck_qty: a.truckQty,
+  customs_rate: a.customsRate,
+  customs_fixed: a.customsFixed,
+  fees: a.fees,
+  extras: a.extras,
 });
 
 /** Une commande réglée avant l'existence du détail des encaissements reçoit une ligne unique équivalente. */
@@ -162,17 +220,20 @@ const orderToRow = (o: Order): OrderRow => ({
   extra: { shop: o.shop, observations: o.observations, paid: o.paid, time: o.time, payments: o.payments, extras: o.extras, geoFailed: o.geoFailed ?? false, emails: o.emails, signToken: o.signToken, signature: o.signature, refund: o.refund ?? null },
 });
 
-async function loadRemote(): Promise<{ db: Db; version: number }> {
+async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean }> {
   const [loaded, storedSheets] = await Promise.all([
     rpc<{ version?: number; counters?: Db["counters"]; depot?: Db["depot"]; articles?: ArticleRow[]; orders?: OrderRow[] } | null>("gestion_load"),
     readValue<Sheets>(SHEETS_KEY),
   ]);
   const raw = loaded ?? {};
   const sheets = storedSheets ?? {};
+  // Script DB/07 lancé : la fiche est dans les colonnes de l'article, le bloc « gestion_fiches » n'est plus utilisé.
+  const columns = hasSheetColumns(raw.articles?.[0]);
   return {
     version: Number(raw.version ?? 0),
+    columns,
     db: {
-      articles: (raw.articles ?? []).map((row) => articleFromRow(row, sheets[row.id])),
+      articles: (raw.articles ?? []).map((row) => articleFromRow(row, columns ? sheetFromColumns(row) : sheets[row.id])),
       orders: (raw.orders ?? []).map(orderFromRow),
       counters: raw.counters ?? {},
       depot: raw.depot ?? null,
@@ -186,7 +247,7 @@ const remoteCache = createCache("gestion", loadRemote, 4000, 20000);
 
 async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { db, version } = await loadRemote();
+    const { db, version, columns } = await loadRemote();
     const before = new Map<string, string>();
     const sheetsBefore = new Map<string, string>();
     for (const a of db.articles) {
@@ -203,7 +264,8 @@ async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
     // Les fiches modifiées sont écrites d'abord : si l'enregistrement qui suit échoue, il sera rejoué ;
     // dans l'ordre inverse, un produit pourrait être créé sans sa fiche.
     const changedSheets = changedArticles.filter((a) => sheetsBefore.get(a.id) !== JSON.stringify(sheetOf(a)));
-    if (changedSheets.length > 0) {
+    // Avec les colonnes (script DB/07), la fiche part avec l'article dans gestion_save : une seule transaction.
+    if (!columns && changedSheets.length > 0) {
       const sheets = (await readValue<Sheets>(SHEETS_KEY)) ?? {};
       for (const article of changedSheets) sheets[article.id] = sheetOf(article);
       await writeValue(SHEETS_KEY, sheets);
@@ -217,7 +279,7 @@ async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
     });
     if (saved === true) {
       // La page qui se recharge après l'action retrouve ces données sans nouvel appel à la base.
-      remoteCache.set({ db: structuredClone(db), version: version + 1 });
+      remoteCache.set({ db: structuredClone(db), version: version + 1, columns });
       return result;
     }
     // Conflit : quelqu'un d'autre vient d'enregistrer. On repart des données fraîches.
@@ -399,6 +461,15 @@ export async function resetTestData(): Promise<void> {
 }
 
 /* ───────────────────────── Interface commune ───────────────────────── */
+
+/** Où et comment les vraies données sont rangées (page « État de la base »). */
+export async function storageInfo(): Promise<{ database: boolean; sheetColumns: boolean }> {
+  if (!USES_SUPABASE) return { database: false, sheetColumns: false };
+  const fresh = await loadRemote();
+  remoteCache.set(fresh);
+  return { database: true, sheetColumns: fresh.columns };
+}
+
 
 export async function loadDb(): Promise<Db> {
   if ((await currentScope()) === "test") return structuredClone((await testCache.read()).db);

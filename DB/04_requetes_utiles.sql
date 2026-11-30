@@ -60,3 +60,35 @@ select to_char(t.date, 'YYYY-MM') as mois,
 
 -- Sauvegarde complète en un seul JSON (à copier dans un fichier).
 -- select public.gestion_load();
+
+-- ───────────── Après le script 07 (fiches produits en colonnes, table du SAV) ─────────────
+
+-- Stock par fournisseur : nombre de produits, pièces disponibles, dont showroom.
+select coalesce(nullif(a.supplier, ''), '(à renseigner)') as fournisseur,
+       count(*)                                          as produits,
+       sum(a.stock)                                      as pieces_disponibles,
+       sum(least(a.showroom, a.stock))                   as dont_showroom
+  from public.deco_articles a
+ group by 1
+ order by pieces_disponibles desc;
+
+-- Détail du stock d'un modèle, variante par variante (remplacer Teddy).
+select a.name as modele, a.dimensions as configuration, a.fabric as tissu, a.color_code as code_couleur,
+       a.orientation as cote, a.supplier as fournisseur, least(a.showroom, a.stock) as showroom, a.stock as disponible
+  from public.deco_articles a
+ where a.name ilike 'Teddy%'
+ order by a.dimensions, a.color;
+
+-- Fiches à compléter : sans fournisseur, sans prix de vente ou sans prix d'achat.
+select a.name, a.dimensions, a.color, a.supplier = '' as sans_fournisseur, a.price = 0 as sans_prix_vente, a.cost = 0 as sans_prix_achat
+  from public.deco_articles a
+ where a.supplier = '' or a.price = 0 or a.cost = 0
+ order by a.name;
+
+-- Demandes de SAV en cours et rendez-vous à venir.
+select s.number, s.status, s.kind, s.customer->>'name' as client, s.customer->>'phone' as telephone,
+       s.order_number as bon, s.visit_date as rendez_vous, s.visit_moment as heure, s.technician as intervenant
+  from public.deco_sav s
+ where s.scope = 'real' and s.status in ('nouvelle', 'planifiee')
+ order by s.visit_date nulls first, s.created_at;
+
