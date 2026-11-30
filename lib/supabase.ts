@@ -81,6 +81,12 @@ export function rpc<T>(name: string, args: Record<string, unknown> = {}): Promis
   return request<T>(`rpc/${name}`, { method: "POST", body: JSON.stringify(args) });
 }
 
+/** Lit une valeur de la table deco_settings avec la date de sa dernière écriture (null si absente). */
+export async function readEntry<T>(key: string): Promise<{ value: T; updatedAt: string } | null> {
+  const rows = await request<{ value: T; updated_at: string }[]>(`deco_settings?select=value,updated_at&key=eq.${encodeURIComponent(key)}`, { method: "GET" });
+  return rows?.[0] ? { value: rows[0].value, updatedAt: rows[0].updated_at } : null;
+}
+
 /** Lit une valeur de la table deco_settings (null si absente). */
 export async function readValue<T>(key: string): Promise<T | null> {
   const rows = await request<{ value: T }[]>(`deco_settings?select=value&key=eq.${encodeURIComponent(key)}`, { method: "GET" });

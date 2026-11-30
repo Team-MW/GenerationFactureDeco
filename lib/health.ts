@@ -1,7 +1,7 @@
 import { getPricing } from "./orders/charges";
 import { orderTotals } from "./orders/logic";
-import { loadScope, storageInfo } from "./orders/store";
-import { realSav } from "./sav/store";
+import { loadScope, sheetDrift, storageInfo } from "./orders/store";
+import { realSav, savDrift } from "./sav/store";
 
 /**
  * Contrôle des vraies données : où elles sont rangées, et tout ce qui serait incohérent
@@ -28,11 +28,18 @@ export interface HealthReport {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function healthReport(): Promise<HealthReport> {
-  const [storage, db, sav, pricing] = await Promise.all([storageInfo(), loadScope("real", true), realSav(), getPricing()]);
+  const [storage, db, sav, pricing, drift, lostTickets] = await Promise.all([storageInfo(), loadScope("real", true), realSav(), getPricing(), sheetDrift(), savDrift()]);
   const checks: HealthCheck[] = [];
   const add = (group: string, label: string, level: "alerte" | "info", items: string[], help?: string) =>
     checks.push({ group, label, level: items.length ? level : "ok", count: items.length, examples: items.slice(0, 6), help });
   const label = (a: { name: string; dimensions?: string; color?: string }) => [a.name, a.dimensions, a.color].filter(Boolean).join(" · ");
+
+  /* ───── Mise à niveau ───── */
+  if (storage.sheetColumns || sav.storage === "table") {
+    const when = drift.since ? new Date(drift.since).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" }) : "";
+    add("Mise à niveau de la base", `Fiches modifiées par l'ancienne version du site après la mise à niveau${when ? ` (dernière écriture le ${when})` : ""}`, "alerte", drift.articles, "Ces modifications sont dans l'ancien bloc, que la nouvelle version ne lit plus. Juste après la mise en ligne de la nouvelle version, lancez DB/08_resynchronisation.sql dans Supabase pour les reprendre.");
+    add("Mise à niveau de la base", "Demandes de SAV enregistrées par l'ancienne version du site après la mise à niveau", "alerte", lostTickets, "Elles sont dans l'ancien bloc. DB/08_resynchronisation.sql les recopie dans la table.");
+  }
 
   /* ───── Produits et stock ───── */
   const { articles, orders } = db;

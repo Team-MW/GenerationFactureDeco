@@ -125,6 +125,18 @@ export async function realSav(): Promise<{ db: SavDb; storage: "table" | "bloc" 
   }
 }
 
+/**
+ * Demandes écrites dans l'ancien bloc « gestion_sav » par une ancienne version du site après la mise à niveau :
+ * elles ne sont pas dans la table deco_sav, donc invisibles pour la nouvelle version.
+ */
+export async function savDrift(): Promise<string[]> {
+  if (!USES_SUPABASE) return [];
+  const table = await loadTable("real");
+  if (!table) return [];
+  const known = new Set(table.tickets.map((ticket) => ticket.id));
+  return cleanSav(await readValue<SavDb>("gestion_sav")).tickets.filter((ticket) => !known.has(ticket.id)).map((ticket) => `${ticket.number} · ${ticket.customer.name}`);
+}
+
 /** Lit les demandes, applique la modification et enregistre ce qui a changé. */
 export async function mutateSav<T>(change: (db: SavDb) => T): Promise<T> {
   const name = await key();

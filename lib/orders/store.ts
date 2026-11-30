@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, writeValue } from "../supabase";
 import { demoDb } from "./demo";
 import { createCache } from "../swr";
+import { readEntry } from "../supabase";
 import type { Article, Db, Extra, Order, Payment, Refund, ShopId, Signature } from "./types";
 
 /**
@@ -461,6 +462,24 @@ export async function resetTestData(): Promise<void> {
 }
 
 /* ───────────────────────── Interface commune ───────────────────────── */
+
+/**
+ * Après le script DB/07, une ancienne version du site encore en ligne continue d'écrire les fiches dans l'ancien bloc
+ * « gestion_fiches », que la nouvelle version ne lit plus. Renvoie la date de la dernière écriture de ce bloc si elle
+ * est postérieure à la mise à niveau, et les produits dont la fiche du bloc diffère des colonnes.
+ */
+export async function sheetDrift(): Promise<{ since: string | null; articles: string[] }> {
+  if (!USES_SUPABASE) return { since: null, articles: [] };
+  const [marker, block, fresh] = await Promise.all([readEntry<string>("migration_07_fiches"), readEntry<Sheets>(SHEETS_KEY), loadRemote()]);
+  if (!marker || !block || !fresh.columns || Date.parse(block.updatedAt) <= Date.parse(marker.updatedAt) + 1000) return { since: null, articles: [] };
+  const differs = (article: Article) => {
+    const old = block.value[article.id];
+    if (!old) return false;
+    const current = sheetOf(article) as unknown as Record<string, unknown>;
+    return Object.entries(old).some(([field, value]) => JSON.stringify(value ?? "") !== JSON.stringify(current[field] ?? ""));
+  };
+  return { since: block.updatedAt, articles: fresh.db.articles.filter(differs).map((a) => [a.name, a.dimensions, a.color].filter(Boolean).join(" · ")) };
+}
 
 /** Où et comment les vraies données sont rangées (page « État de la base »). */
 export async function storageInfo(): Promise<{ database: boolean; sheetColumns: boolean }> {
