@@ -206,6 +206,20 @@ function wazeUrl(order: Order): string {
   return order.geo ? `https://waze.com/ul?ll=${order.geo.lat}%2C${order.geo.lon}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(fullAddress(order))}&navigate=yes`;
 }
 
+/** Appel du client en un geste : gros bouton avec son numéro. Sans numéro, on le dit clairement. */
+function CallButton({ name, phone }: { name: string; phone: string }) {
+  if (!phone.trim()) return <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-center text-xs text-slate-500">Pas de numéro de téléphone pour ce client</p>;
+  return (
+    <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Appeler ${name} au ${phone}`} className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
+      <Phone size={18} className="shrink-0" />
+      <span className="whitespace-nowrap">
+        Appeler<span className="hidden sm:inline"> le client</span>
+      </span>
+      <span className="tabular whitespace-nowrap font-normal text-emerald-50">· {phone}</span>
+    </a>
+  );
+}
+
 function Stop({ order, index, next }: { order: Order; index: number; next: boolean }) {
   const { pending, run } = useAction();
   const done = order.status === "done";
@@ -261,12 +275,9 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
       {done ? (
         <p className="mt-3 text-sm font-medium text-emerald-700">Livrée</p>
       ) : (
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {order.customer.phone ? (
-            <a href={`tel:${order.customer.phone.replace(/\s/g, "")}`} className={`${buttonSecondary} justify-center`}>
-              <Phone size={16} /> Appeler
-            </a>
-          ) : null}
+        <>
+        <CallButton name={order.customer.name} phone={order.customer.phone} />
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir l'itinéraire vers ${order.customer.name} dans Waze`} className={`${buttonSecondary} justify-center`}>
             <Navigation size={16} /> Waze
           </a>
@@ -280,11 +291,12 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
                 confirmLabel: "Oui, livrée",
               }).then((ok) => ok && run(() => completeOrder(order.id), "Livraison confirmée"));
             }}
-            className={`${buttonPrimary} col-span-2 justify-center py-2.5 sm:col-span-1`}
+            className={`${buttonPrimary} justify-center py-2.5`}
           >
             {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Livrée
           </button>
         </div>
+        </>
       )}
     </Card>
   );
@@ -369,22 +381,20 @@ function SavStop({ ticket, stop, index, next }: { ticket: SavTicket; stop: TourS
           </div>
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {ticket.customer.phone ? (
-            <a href={`tel:${ticket.customer.phone.replace(/\s/g, "")}`} className={`${buttonSecondary} justify-center`}>
-              <Phone size={16} /> Appeler
-            </a>
-          ) : null}
+        <>
+        <CallButton name={ticket.customer.name} phone={ticket.customer.phone} />
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir l'itinéraire vers ${ticket.customer.name} dans Waze`} className={`${buttonSecondary} justify-center`}>
             <Navigation size={16} /> Waze
           </a>
           <button type="button" onClick={() => setMode("echec")} className={`${buttonSecondary} justify-center`}>
             <Undo2 size={16} /> Pas pu faire
           </button>
-          <button type="button" onClick={() => setMode("fait")} className={`${buttonPrimary} justify-center py-2.5`}>
+          <button type="button" onClick={() => setMode("fait")} className={`${buttonPrimary} col-span-2 justify-center py-2.5`}>
             <Check size={16} /> SAV fait
           </button>
         </div>
+        </>
       )}
     </Card>
   );

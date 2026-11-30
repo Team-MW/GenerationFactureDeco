@@ -1,4 +1,4 @@
-import { ArrowUpRight, Boxes, CreditCard, Package, PackageCheck, Phone, Truck, Wrench } from "lucide-react";
+import { ArrowUpRight, Boxes, CreditCard, Package, PackageCheck, Phone, Truck, Users, Wrench } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -17,6 +17,12 @@ const SPACES = [
     title: "Gestion commandes",
     description: "Bons de commande, planning des livraisons, stock et tableau des ventes.",
     icon: Package,
+  },
+  {
+    href: "/clients",
+    title: "Clients",
+    description: "Chaque client et tout son historique : commandes, paiements et demandes de SAV.",
+    icon: Users,
   },
   {
     href: "/stock",

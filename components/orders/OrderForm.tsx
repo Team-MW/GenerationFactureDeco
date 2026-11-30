@@ -1,6 +1,8 @@
 "use client";
 
-import { AddressInput, PhoneInput } from "../ContactInputs";
+import { AddressInput, PhoneInput, formatPhone } from "../ContactInputs";
+import { emailKey, phoneKey, type KnownCustomer } from "@/lib/customers";
+import Link from "next/link";
 import { CalendarClock, Check, Gift, Hourglass, Loader2, Minus, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -47,10 +49,33 @@ function Field({ label, className = "", children }: { label: string; className?:
   );
 }
 
-export default function OrderForm({ articles, agenda, today, mailReady, testMode }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean }) {
+export default function OrderForm({ articles, agenda, today, mailReady, testMode, customers = [], initialCustomer }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean; customers?: KnownCustomer[]; initialCustomer?: KnownCustomer }) {
   const [sendEmail, setSendEmail] = useState(true);
   const router = useRouter();
-  const [customer, setCustomer] = useState({ name: "", phone: "", email: "", address: "", postalCode: "", city: "", notes: "" });
+  const fromKnown = (known: KnownCustomer) => ({ name: known.name, phone: formatPhone(known.phone), email: known.email, address: known.address, postalCode: known.postalCode, city: known.city, notes: known.notes });
+  const [customer, setCustomer] = useState(initialCustomer ? fromKnown(initialCustomer) : { name: "", phone: "", email: "", address: "", postalCode: "", city: "", notes: "" });
+  // Client déjà connu, choisi dans les propositions (ou arrivé depuis sa fiche).
+  const [picked, setPicked] = useState<KnownCustomer | null>(initialCustomer ?? null);
+  const [suggesting, setSuggesting] = useState(false);
+  const flat = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  // Propositions pendant la saisie du nom : par nom, téléphone, e-mail ou ville.
+  const suggestions = useMemo(() => {
+    const words = flat(customer.name.trim()).split(/\s+/).filter(Boolean);
+    if (picked || words.join("").length < 2) return [];
+    return customers.filter((c) => words.every((word) => flat(`${c.name} ${c.phone} ${c.phone.replace(/\D/g, "")} ${c.email} ${c.city}`).includes(word))).slice(0, 6);
+  }, [customers, customer.name, picked]);
+  // Sans avoir choisi de proposition : le téléphone ou l'e-mail saisi est celui d'un client déjà connu.
+  const recognised = useMemo(() => {
+    if (picked) return null;
+    const phone = phoneKey(customer.phone), email = emailKey(customer.email);
+    if (!phone && !email) return null;
+    return customers.find((c) => (phone && phoneKey(c.phone) === phone) || (email && emailKey(c.email) === email)) ?? null;
+  }, [customers, customer.phone, customer.email, picked]);
+  const pickCustomer = (known: KnownCustomer) => {
+    setCustomer(fromKnown(known));
+    setPicked(known);
+    setSuggesting(false);
+  };
   const [observations, setObservations] = useState("");
   const [deposit, setDeposit] = useState("");
   // Paiement en plusieurs fois avec Floa : activé, nombre de fois, montant financé (vide = tout le reste à payer).
@@ -159,9 +184,53 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
         <Card>
           <CardHeader title="Client" />
           <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-6 md:p-5">
-            <Field label="Nom et prénom" className="sm:col-span-6">
-              <input {...text("name")} required />
-            </Field>
+            <div className="sm:col-span-6">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-slate-700">Nom et prénom{customers.length ? " · tapez quelques lettres pour retrouver un client" : ""}</span>
+                <input
+                  {...text("name")}
+                  required
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setCustomer((c) => ({ ...c, name: e.target.value }));
+                    setPicked(null);
+                    setSuggesting(true);
+                  }}
+                  onFocus={() => setSuggesting(true)}
+                  onBlur={() => setTimeout(() => setSuggesting(false), 180)}
+                />
+              </label>
+              {suggesting && suggestions.length > 0 ? (
+                <ul className="mt-1 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg" aria-label="Clients déjà connus">
+                  {suggestions.map((known) => (
+                    <li key={known.key}>
+                      <button type="button" onMouseDown={(e) => { e.preventDefault(); pickCustomer(known); }} className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm hover:bg-slate-50">
+                        <span className="font-medium text-slate-900">{known.name}</span>
+                        <span className="tabular text-xs text-slate-500">{[known.phone, known.city].filter(Boolean).join(" · ")}</span>
+                        <span className="ml-auto text-xs text-slate-500">
+                          {known.orders} commande{known.orders > 1 ? "s" : ""} · dernière le {known.lastDate.split("-").reverse().join("/")}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {picked ? (
+                <p className="mt-2 flex flex-wrap items-center gap-x-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                  Client déjà connu : {picked.orders} commande{picked.orders > 1 ? "s" : ""}, la dernière le {picked.lastDate.split("-").reverse().join("/")}. Ses coordonnées sont reprises, vérifiez-les.
+                  <Link href={`/clients/${picked.key}`} target="_blank" className="font-medium underline underline-offset-2">
+                    Voir sa fiche
+                  </Link>
+                </p>
+              ) : recognised ? (
+                <p className="mt-2 flex flex-wrap items-center gap-x-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  Ce {phoneKey(customer.phone) && phoneKey(recognised.phone) === phoneKey(customer.phone) ? "téléphone" : "e-mail"} est celui de {recognised.name} ({recognised.orders} commande{recognised.orders > 1 ? "s" : ""}).
+                  <button type="button" onClick={() => pickCustomer(recognised)} className="font-medium underline underline-offset-2">
+                    Reprendre ses coordonnées
+                  </button>
+                </p>
+              ) : null}
+            </div>
             <Field label="Téléphone" className="sm:col-span-3">
               <PhoneInput className={inputClass} value={customer.phone} onChange={(phone) => setCustomer((c) => ({ ...c, phone }))} />
             </Field>

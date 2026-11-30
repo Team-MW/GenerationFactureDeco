@@ -18,6 +18,7 @@ import {
   Plus,
   Phone,
   Truck,
+  Users,
   Wrench,
   XCircle,
   type LucideIcon,
@@ -41,6 +42,7 @@ const ICONS: Record<string, LucideIcon> = {
   charges: Landmark,
   wrench: Wrench,
   phone: Phone,
+  users: Users,
 };
 
 export interface NavItem {
