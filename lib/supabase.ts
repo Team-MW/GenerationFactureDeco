@@ -76,6 +76,11 @@ async function request<T>(path: string, init: RequestInit & { headers?: Record<s
   return (text ? JSON.parse(text) : null) as T;
 }
 
+/** Lit ou écrit directement dans une table (chemin de l'API REST, ex. « deco_ca?scope=eq.real »). */
+export function table<T>(path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<T> {
+  return request<T>(path, init);
+}
+
 /** Appelle une fonction SQL et renvoie son résultat, ou lève une erreur lisible. */
 export function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   return request<T>(`rpc/${name}`, { method: "POST", body: JSON.stringify(args) });

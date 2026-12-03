@@ -4,7 +4,7 @@ import type { NextFetchEvent, NextRequest } from "next/server";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "./lib/access";
 import { ACCOUNT_PATH, CLERK_ON } from "./lib/clerk";
 
-const PUBLIC_FILES = new Set(["/icon.png", "/apple-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest", "/sw.js"]);
+const PUBLIC_FILES = new Set(["/icon.png", "/apple-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest", "/sw.js", "/chiffre-affaire/manifest.json", "/chiffre-affaire/logo.jpeg"]);
 
 /** Ce que tout le monde peut ouvrir sans compte ni code. */
 function isPublic(pathname: string): boolean {
