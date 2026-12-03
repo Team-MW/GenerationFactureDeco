@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
       { source: "/lenbox/parametres", destination: "/parametres", permanent: false },
     ];
   },
+  // Application « chiffre d'affaires » (fichiers tout prêts dans public/chiffre-affaire) : toutes ses adresses ouvrent sa page.
+  async rewrites() {
+    return [
+      { source: "/chiffre-affaire", destination: "/chiffre-affaire/index.html" },
+      { source: "/chiffre-affaire/:path*", destination: "/chiffre-affaire/index.html" },
+    ];
+  },
   // Les fichiers source et le logo doivent accompagner les fonctions serveur une fois déployé.
   outputFileTracingIncludes: { "/**": ["./data/**/*"] },
   // Les PDF déjà générés en local n'ont pas à être embarqués : ils sont recréés à la demande.
