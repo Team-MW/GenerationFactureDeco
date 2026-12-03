@@ -149,6 +149,8 @@ export interface OrderInvoice {
   /** Numéro de facture, ex. FA-2026-0001 (suite sans trou, par année). */
   number: string;
   at: string;
+  /** true = la réduction n'apparaît pas sur la facture : les prix des articles y sont montrés réduction déduite. */
+  hideDiscount?: boolean;
 }
 
 /** Remboursement validé : la commande passe à « annulée » et sort de tous les chiffres. */

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
 import InvoiceButton from "@/components/orders/InvoiceButton";
+import InvoiceOptions from "@/components/orders/InvoiceOptions";
 import PrintButton from "@/components/orders/PrintButton";
 import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
@@ -10,7 +11,7 @@ import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/or
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -269,6 +270,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </ul>
             ) : null}
           </Card>
+
+          {order.invoice ? (
+            <Card className="p-4 md:p-5">
+              <h2 className="mb-3 text-sm font-semibold text-slate-900">Facture {order.invoice.number}</h2>
+              <InvoiceOptions order={order} hasDiscount={totals.discount > 0} today={parisToday()} />
+            </Card>
+          ) : null}
 
           <Card className="p-4 md:p-5">
             <h2 className="text-sm font-semibold text-slate-900">Historique</h2>

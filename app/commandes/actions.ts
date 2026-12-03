@@ -515,6 +515,40 @@ export async function createInvoice(orderId: string) {
   });
 }
 
+/** Affiche ou masque la réduction sur la facture. Masquée, les prix des articles sont montrés réduction déduite : le total ne change pas. */
+export async function setInvoiceDiscountShown(orderId: string, shown: boolean) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (!order.invoice) throw new UserError("Générez d'abord la facture.");
+      if (Boolean(order.invoice.hideDiscount) === !shown) return undefined;
+      order.invoice.hideDiscount = !shown;
+      log(order, shown ? "Facture : la réduction est affichée" : "Facture : la réduction n'est plus affichée (prix montrés réduction déduite)");
+      return undefined;
+    }),
+  );
+}
+
+/** Corrige la date d'un règlement (celle qui s'imprime sur la facture). Le montant et le mode ne changent pas. */
+export async function setPaymentDate(orderId: string, index: number, date: string) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      const payment = order.payments[index];
+      if (!payment) throw new UserError("Règlement introuvable.");
+      if (!isDate(date)) throw new UserError("Date invalide.");
+      if (date > parisToday()) throw new UserError("La date d'un règlement ne peut pas être dans le futur.");
+      const previous = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(payment.at));
+      if (previous === date) return undefined;
+      // Midi : la date reste la même quel que soit le fuseau horaire où elle est relue.
+      const at = new Date(`${date}T12:00:00+01:00`).toISOString();
+      payment.at = at;
+      log(order, `Date du règlement de ${euros(payment.amount)} corrigée : ${frDate(previous)} → ${frDate(date)}`);
+      return undefined;
+    }),
+  );
+}
+
 /* ───────────────────────── E-mails au client ───────────────────────── */
 
 /** Envoie réellement un message et le consigne sur la commande. */

@@ -322,6 +322,17 @@ function InvoiceDocument({ order, settings }: { order: Order; settings: Settings
     settings.vatNumber && `TVA ${settings.vatNumber}`,
   ].filter(Boolean);
   const payments = order.payments.filter((p) => p.amount > 0);
+  // Réduction masquée : elle est répartie sur les articles, au prorata de leur montant. Le dernier article prend
+  // les centimes d'arrondi, pour que la somme des lignes reste exactement le total de la commande.
+  const hidden = Boolean(order.invoice?.hideDiscount) && totals.discount > 0 && totals.subtotal > 0;
+  let left = totals.discount;
+  const lineTotals = order.lines.map((l, index) => {
+    const gross = Math.round(l.unitPrice * l.quantity * 100) / 100;
+    if (!hidden) return gross;
+    const share = index === order.lines.length - 1 ? left : Math.min(left, Math.round(((totals.discount * gross) / totals.subtotal) * 100) / 100);
+    left = Math.round((left - share) * 100) / 100;
+    return Math.round((gross - share) * 100) / 100;
+  });
 
   const line = (key: string, qty: string, title: string, sub: string | null, ttcUnit: number | null, ttcTotal: string) => (
     <View key={key} style={s.row} wrap={false}>
@@ -397,8 +408,8 @@ function InvoiceDocument({ order, settings }: { order: Order; settings: Settings
           <View style={[s.rule, { right: 144, backgroundColor: accent }]} />
           <View style={[s.rule, { right: 92, backgroundColor: accent }]} />
 
-          {order.lines.map((l) => line(l.id, String(l.quantity), l.name, l.reference ? `Réf. ${l.reference}` : null, l.unitPrice, money(l.unitPrice * l.quantity)))}
-          {totals.discount > 0
+          {order.lines.map((l, index) => line(l.id, String(l.quantity), l.name, l.reference ? `Réf. ${l.reference}` : null, lineTotals[index] / Math.max(1, l.quantity), money(lineTotals[index])))}
+          {totals.discount > 0 && !hidden
             ? line("remise", " ", `Réduction${order.discount.type === "percent" ? ` ${String(order.discount.value).replace(".", ",")} %` : ""}`, null, null, `- ${money(totals.discount)}`)
             : null}
           {pickup
