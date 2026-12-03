@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
-import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
+import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
 import type { ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot } from "@/lib/orders/types";
@@ -14,7 +14,7 @@ import { landedCost, withTransports } from "@/lib/orders/pricing";
 import { matchInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { MAIL_CONFIGURED, MailError, isEmail, sendMail } from "@/lib/mail";
 import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orders/emails";
-import { renderDeliveryNote } from "@/lib/orders/pdf";
+import { renderDeliveryNote, renderInvoice } from "@/lib/orders/pdf";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 
 
@@ -479,7 +479,10 @@ export async function createOrder(input: OrderInput) {
     // Les postes de coût du magasin entrent dans le coût de revient figé sur chaque ligne du bon.
     const pricing = await getPricing().catch(() => null);
     const orderId = await mutate((db) => {
-      return insertOrder(db, input, scope === "test" ? "TEST" : "BL", pricing?.costItems ?? [], pricing?.transports ?? []).id;
+      const order = insertOrder(db, input, scope === "test" ? "TEST" : "BL", pricing?.costItems ?? [], pricing?.transports ?? []);
+      // Facture demandée en même temps que le bon : son numéro est pris dans le même enregistrement.
+      if (input.invoice) issueInvoice(db, order, invoicePrefix(scope));
+      return order.id;
     });
     await locate(orderId);
     // E-mails dès la création, si demandé : le bon de commande, et la date de livraison quand elle est déjà fixée.
@@ -499,6 +502,19 @@ export async function createOrder(input: OrderInput) {
   });
 }
 
+/* ───────────────────────── Facture ───────────────────────── */
+
+/** Les factures d'essai (mode test) ont leur propre suite de numéros : elles ne consomment aucun vrai numéro. */
+const invoicePrefix = (scope: string) => (scope === "test" ? "TESTFA" : "FA");
+
+/** Bouton « Générer la facture » de la fiche commande : attribue le numéro (une seule fois) et le renvoie. */
+export async function createInvoice(orderId: string) {
+  return run(async () => {
+    const scope = await currentScope();
+    return mutate((db) => issueInvoice(db, findOrder(db, orderId), invoicePrefix(scope)).number);
+  });
+}
+
 /* ───────────────────────── E-mails au client ───────────────────────── */
 
 /** Envoie réellement un message et le consigne sur la commande. */
@@ -514,6 +530,8 @@ async function deliverEmail(orderId: string, kind: EmailKind) {
   if (kind === "bon" && !order.signToken) order.signToken = await mutate((db) => (findOrder(db, orderId).signToken ||= signToken()));
   const mail = buildEmail(kind, order, settings, kind === "bon" ? await signUrl(order) : "");
   const attachments = kind === "bon" ? [{ filename: `Bon de commande ${order.number}.pdf`, content: await renderDeliveryNote(order, settings), contentType: "application/pdf" }] : undefined;
+  // La facture, quand elle existe, part avec le bon de commande.
+  if (attachments && order.invoice) attachments.push({ filename: `Facture ${order.invoice.number}.pdf`, content: await renderInvoice(order, settings), contentType: "application/pdf" });
   await sendMail({ to, ...mail, attachments });
   await mutate((db) => {
     const target = findOrder(db, orderId);

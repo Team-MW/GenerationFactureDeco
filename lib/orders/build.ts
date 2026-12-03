@@ -200,3 +200,18 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   db.orders.push(order);
   return order;
 }
+
+/**
+ * Attribue à une commande son numéro de facture (FA-2026-0001, suite sans trou par année), une seule fois :
+ * une commande déjà facturée garde son numéro et sa date.
+ */
+export function issueInvoice(db: Db, order: Order, prefix: string): NonNullable<Order["invoice"]> {
+  if (order.invoice) return order.invoice;
+  if (order.status === "cancelled") throw new UserError("Cette commande est annulée : pas de facture.");
+  const year = Number(parisToday().slice(0, 4));
+  const sequence = (db.counters[`${prefix}-${year}`] ?? 0) + 1;
+  db.counters[`${prefix}-${year}`] = sequence;
+  order.invoice = { number: `${prefix}-${year}-${String(sequence).padStart(4, "0")}`, at: now() };
+  log(order, `Facture ${order.invoice.number} générée`);
+  return order.invoice;
+}

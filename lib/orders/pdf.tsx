@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, orderBalance, orderTotals, parisDate, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, signatureMatches } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -280,4 +280,186 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
 
 export function renderDeliveryNote(order: Order, settings: Settings): Promise<Buffer> {
   return renderToBuffer(<OrderDocument order={order} settings={settings} />);
+}
+
+/* ───────────────────────── Facture ───────────────────────── */
+
+const f = StyleSheet.create({
+  legal: { fontSize: 8, color: "#374151", marginTop: 5, lineHeight: 1.35 },
+  ref: { fontSize: 8.5, textAlign: "right", marginBottom: 6 },
+  body: { borderWidth: 1.2, borderTopWidth: 0, minHeight: 300, position: "relative" },
+  cQty: { width: 60, textAlign: "center" },
+  cUnit: { width: 80, textAlign: "right", paddingRight: 8 },
+  cVat: { width: 52, textAlign: "center" },
+  cTotal: { width: 92, textAlign: "right", paddingRight: 8 },
+  payRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 3, fontSize: 9.5 },
+  note: { fontSize: 8, color: "#374151", marginTop: 8, lineHeight: 1.4 },
+});
+
+/**
+ * Facture d'une commande, dans le même habillage que le bon de commande. Les prix du magasin sont TTC :
+ * le total HT et la TVA sont calculés à partir du total TTC, pour que les trois montants tombent toujours juste.
+ */
+function InvoiceDocument({ order, settings }: { order: Order; settings: Settings }) {
+  const accent = settings.accentColor;
+  const blue = { color: accent };
+  const border = { borderColor: accent };
+  const totals = orderTotals(order);
+  const balance = orderBalance(order);
+  const mode = DELIVERY_MODES[order.delivery.mode];
+  const pickup = order.delivery.mode === "retrait";
+  const brand = settings.companyName.toUpperCase();
+  const invoice = order.invoice ?? { number: "", at: order.createdAt };
+  const rate = Math.max(0, settings.vatRate);
+  const exVat = (ttc: number) => Math.round((ttc / (1 + rate / 100)) * 100) / 100;
+  const totalHt = exVat(balance.total);
+  const vat = Math.round((balance.total - totalHt) * 100) / 100;
+  const rateLabel = `${String(rate).replace(".", ",")} %`;
+  const seller = [
+    [settings.legalForm, settings.capital && `au capital de ${settings.capital}`].filter(Boolean).join(" "),
+    settings.siret && `SIRET ${settings.siret}`,
+    settings.rcs && `RCS ${settings.rcs}`,
+    settings.vatNumber && `TVA ${settings.vatNumber}`,
+  ].filter(Boolean);
+  const payments = order.payments.filter((p) => p.amount > 0);
+
+  const line = (key: string, qty: string, title: string, sub: string | null, ttcUnit: number | null, ttcTotal: string) => (
+    <View key={key} style={s.row} wrap={false}>
+      <Text style={[f.cQty, s.bold]}>{qty}</Text>
+      <View style={s.cDesc}>
+        <Text style={s.bold}>{title}</Text>
+        {sub ? <Text style={s.sub}>{sub}</Text> : null}
+      </View>
+      <Text style={f.cUnit}>{ttcUnit === null ? " " : money(exVat(ttcUnit))}</Text>
+      <Text style={f.cVat}>{ttcUnit === null ? " " : rateLabel}</Text>
+      <Text style={[f.cTotal, s.bold]}>{ttcTotal}</Text>
+    </View>
+  );
+
+  return (
+    <Document title={`Facture ${invoice.number}`} author={settings.companyName}>
+      <Page size="A4" style={s.page}>
+        <View style={s.top}>
+          <View style={s.left}>
+            <Text style={[s.brand, blue]}>{brand}</Text>
+            <Text style={[s.tagline, blue]}>{TAGLINE}</Text>
+            <View style={s.docTitle}>
+              <Text style={[s.docName, blue]}>FACTURE</Text>
+              <Text style={s.docNumber}>N° {invoice.number}</Text>
+            </View>
+            <View style={[s.shop, { backgroundColor: accent }]}>
+              <View>
+                <Text style={s.shopText}>{SHOPS[order.shop].label}</Text>
+                <Text style={[s.shopText, { marginBottom: 0 }]}>{SHOPS[order.shop].address}</Text>
+              </View>
+            </View>
+            {seller.length ? <Text style={f.legal}>{seller.join("\n")}</Text> : null}
+          </View>
+
+          <View style={s.right}>
+            <View style={[s.date, { marginBottom: 3 }]}>
+              <Text style={[s.dateLabel, blue]}>DATE :</Text>
+              <Text style={{ fontSize: 12 }}>{dateFr(parisDate(invoice.at))}</Text>
+            </View>
+            <Text style={f.ref}>
+              <Text style={[s.bold, blue]}>BON DE COMMANDE </Text>
+              {order.number} du {dateFr(parisDate(order.createdAt))}
+            </Text>
+            <Text style={[s.clientTitle, blue]}>CLIENT</Text>
+            <View style={[s.clientBox, border]}>
+              {(
+                [
+                  ["NOM", order.customer.name],
+                  ["NUM PHONE", order.customer.phone],
+                  ["ADRESSE", fullAddress(order)],
+                  ["EMAIL", order.customer.email],
+                ] as const
+              ).map(([label, value]) => (
+                <View key={label} style={s.clientRow}>
+                  <Text style={[s.clientLabel, blue]}>{label}</Text>
+                  <Text style={s.clientValue}>{value || " "}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        <View style={[s.thead, { backgroundColor: accent }]}>
+          <Text style={[s.th, { width: 60 }]}>QTÉ</Text>
+          <Text style={[s.th, { flex: 1 }]}>DÉSIGNATION</Text>
+          <Text style={[s.th, { width: 80 }]}>P.U. HT</Text>
+          <Text style={[s.th, { width: 52 }]}>TVA</Text>
+          <Text style={[s.th, { width: 92 }]}>TOTAL TTC</Text>
+        </View>
+        <View style={[f.body, border]}>
+          <View style={[s.rule, { left: 60, backgroundColor: accent }]} />
+          <View style={[s.rule, { right: 224, backgroundColor: accent }]} />
+          <View style={[s.rule, { right: 144, backgroundColor: accent }]} />
+          <View style={[s.rule, { right: 92, backgroundColor: accent }]} />
+
+          {order.lines.map((l) => line(l.id, String(l.quantity), l.name, l.reference ? `Réf. ${l.reference}` : null, l.unitPrice, money(l.unitPrice * l.quantity)))}
+          {totals.discount > 0
+            ? line("remise", " ", `Réduction${order.discount.type === "percent" ? ` ${String(order.discount.value).replace(".", ",")} %` : ""}`, null, null, `- ${money(totals.discount)}`)
+            : null}
+          {pickup
+            ? line("livraison", "1", mode.label, null, null, " ")
+            : order.delivery.offered
+              ? line("livraison", "1", mode.label, "Offerte", null, "Offerte")
+              : line("livraison", "1", mode.label, null, totals.delivery, money(totals.delivery))}
+          {order.extras.map((extra) => line(extra.id, "1", extra.label, "Prestation ajoutée", extra.amount, money(extra.amount)))}
+
+          {balance.settled ? (
+            <View style={s.stamp}>
+              <Text style={s.stampText}>PAYÉ</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={s.bottom} wrap={false}>
+          <View style={[s.obs, border]}>
+            <Text style={[s.obsTitle, blue]}>RÈGLEMENTS :</Text>
+            {payments.length ? (
+              payments.map((p, index) => (
+                <View key={index} style={f.payRow}>
+                  <Text>
+                    {dateFr(parisDate(p.at))}
+                    {methodLabel(p) ? ` · ${methodLabel(p)}` : ""}
+                  </Text>
+                  <Text style={s.bold}>{money(p.amount)}</Text>
+                </View>
+              ))
+            ) : (
+              <Text>Aucun règlement reçu à ce jour.</Text>
+            )}
+            <Text style={f.note}>
+              {balance.settled ? "Facture acquittée." : `Reste à payer : ${money(balance.rest)}, à régler au plus tard à la ${pickup ? "remise" : "livraison"} de la commande.`}
+              {rate === 0 ? "\nTVA non applicable, article 293 B du Code général des impôts." : ""}
+            </Text>
+          </View>
+          <View style={[s.totals, border]}>
+            {(
+              [
+                ["TOTAL HT", money(totalHt)],
+                [rate === 0 ? "TVA" : `TVA ${rateLabel}`, money(vat)],
+                ["TOTAL TTC", money(balance.total)],
+                ["DÉJÀ RÉGLÉ", balance.paid > 0.004 ? money(balance.paid) : " "],
+                ["RESTE À PAYER", money(balance.rest)],
+              ] as const
+            ).map(([label, value], index) => (
+              <View key={label} style={[s.totalRow, { minHeight: 23 }, index ? { borderTopWidth: 1.2, borderTopColor: accent } : {}]}>
+                <Text style={[s.totalLabel, blue]}>{label}</Text>
+                <Text style={[s.totalValue, { borderLeftColor: accent, paddingTop: 6 }]}>{value}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <Footer settings={settings} accent={accent} />
+      </Page>
+    </Document>
+  );
+}
+
+export function renderInvoice(order: Order, settings: Settings): Promise<Buffer> {
+  return renderToBuffer(<InvoiceDocument order={order} settings={settings} />);
 }

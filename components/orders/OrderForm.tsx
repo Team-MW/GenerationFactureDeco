@@ -51,6 +51,8 @@ function Field({ label, className = "", children }: { label: string; className?:
 
 export default function OrderForm({ articles, agenda, today, mailReady, testMode, customers = [], initialCustomer }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean; customers?: KnownCustomer[]; initialCustomer?: KnownCustomer }) {
   const [sendEmail, setSendEmail] = useState(true);
+  // Facture générée en même temps que le bon de commande.
+  const [withInvoice, setWithInvoice] = useState(false);
   const router = useRouter();
   const fromKnown = (known: KnownCustomer) => ({ name: known.name, phone: formatPhone(known.phone), email: known.email, address: known.address, postalCode: known.postalCode, city: known.city, notes: known.notes });
   const [customer, setCustomer] = useState(initialCustomer ? fromKnown(initialCustomer) : { name: "", phone: "", email: "", address: "", postalCode: "", city: "", notes: "" });
@@ -159,6 +161,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       discount: { type: discountType, value: num(discountValue) },
       delivery: { mode, adjustment, offered },
       sendEmail: mailReady && sendEmail && Boolean(customer.email.trim()),
+      invoice: withInvoice,
       scheduledDate: date || null,
       slot: parseMoment(moment).slot,
       time: parseMoment(moment).time,
@@ -167,7 +170,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     const result = await createOrder(input);
     setSaving(false);
     if (!result.ok) return toast(result.error, "error");
-    toast("Bon de commande créé");
+    toast(withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé");
     router.push(`/commandes/${result.data}`);
   };
 
@@ -598,6 +601,13 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
               {waiting} article{waiting > 1 ? "s" : ""} hors stock pour l&apos;instant : la commande est enregistrée normalement et reste préparable et livrable.
             </p>
           ) : null}
+          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={withInvoice} onChange={(e) => setWithInvoice(e.target.checked)} />
+            <span>
+              <span className="font-medium text-slate-900">Générer aussi la facture</span>
+              <span className="block text-xs text-slate-500">Sinon, le bouton « Générer la facture » reste disponible sur la fiche de la commande.</span>
+            </span>
+          </label>
           <button type="submit" disabled={saving} className={`${buttonPrimary} mt-5 w-full justify-center py-2.5`}>
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
             Créer le bon de commande

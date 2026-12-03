@@ -35,3 +35,7 @@ data/contacts.json
 # Saisies du chiffre d affaires enregistrées en local (sans base de données)
 data/ca.json
 data/ca_test.json
+
+# Facture d exemple générée pour vérification
+Exemple facture.pdf
+IMG_*.PNG

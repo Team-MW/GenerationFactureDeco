@@ -6,7 +6,7 @@ import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, write
 import { demoDb } from "./demo";
 import { createCache } from "../swr";
 import { readEntry } from "../supabase";
-import type { Article, Db, Extra, Order, Payment, Refund, ShopId, Signature } from "./types";
+import type { Article, Db, Extra, Order, Payment, Refund, ShopId, Signature, OrderInvoice } from "./types";
 
 /**
  * Stockage des articles et des commandes.
@@ -93,7 +93,7 @@ interface OrderRow {
   geo: Order["geo"];
   history: Order["history"];
   /** Champs ajoutés après coup, regroupés pour éviter une migration à chaque évolution. */
-  extra: { shop?: ShopId; observations?: string; paid?: number; time?: string; payments?: Payment[]; extras?: Extra[]; geoFailed?: boolean; emails?: Order["emails"]; signToken?: string; signature?: Signature | null; refund?: Refund | null } | null;
+  extra: { shop?: ShopId; observations?: string; paid?: number; time?: string; payments?: Payment[]; extras?: Extra[]; geoFailed?: boolean; emails?: Order["emails"]; signToken?: string; signature?: Signature | null; refund?: Refund | null; invoice?: OrderInvoice | null } | null;
 }
 
 /**
@@ -199,6 +199,7 @@ const orderFromRow = (r: OrderRow): Order => withPayments({
   signToken: r.extra?.signToken ?? "",
   signature: r.extra?.signature ?? null,
   refund: r.extra?.refund ?? null,
+  invoice: r.extra?.invoice ?? null,
 });
 
 const orderToRow = (o: Order): OrderRow => ({
@@ -218,7 +219,7 @@ const orderToRow = (o: Order): OrderRow => ({
   done_at: o.doneAt,
   geo: o.geo,
   history: o.history,
-  extra: { shop: o.shop, observations: o.observations, paid: o.paid, time: o.time, payments: o.payments, extras: o.extras, geoFailed: o.geoFailed ?? false, emails: o.emails, signToken: o.signToken, signature: o.signature, refund: o.refund ?? null },
+  extra: { shop: o.shop, observations: o.observations, paid: o.paid, time: o.time, payments: o.payments, extras: o.extras, geoFailed: o.geoFailed ?? false, emails: o.emails, signToken: o.signToken, signature: o.signature, refund: o.refund ?? null, invoice: o.invoice ?? null },
 });
 
 async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean }> {

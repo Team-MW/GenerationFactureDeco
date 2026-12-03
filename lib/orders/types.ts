@@ -144,6 +144,13 @@ export interface Signature {
   snapshot: SignedOrder;
 }
 
+/** Facture émise pour une commande : son numéro et sa date ne changent plus une fois attribués. */
+export interface OrderInvoice {
+  /** Numéro de facture, ex. FA-2026-0001 (suite sans trou, par année). */
+  number: string;
+  at: string;
+}
+
 /** Remboursement validé : la commande passe à « annulée » et sort de tous les chiffres. */
 export interface Refund {
   at: string;
@@ -196,10 +203,12 @@ export interface Order {
   signature: Signature | null;
   /** Présent quand la commande a été remboursée au client. */
   refund?: Refund | null;
+  /** Présent quand une facture a été générée pour cette commande. */
+  invoice?: OrderInvoice | null;
 }
 
 /** Ce qui est figé au moment de la signature. */
-export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund">;
+export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice">;
 
 export interface Depot {
   address: string;
@@ -238,6 +247,8 @@ export interface OrderInput {
   time?: string;
   /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */
   floa?: { times: number; amount: number } | null;
+  /** Générer la facture en même temps que le bon de commande. */
+  invoice?: boolean;
   /** Envoyer le bon de commande par e-mail au client dès la création. */
   sendEmail?: boolean;
 }
