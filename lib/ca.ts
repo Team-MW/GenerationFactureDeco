@@ -43,6 +43,8 @@ export function cleanSale(input: unknown): Omit<CaSale, "id"> {
   const amount = Math.round(Number(raw.amount) * 100) / 100;
   const paymentMethod = raw.paymentMethod as CaMethod;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T12:00:00Z`).getTime())) throw new StoreError("Date invalide.");
+  // On peut rattraper un jour passé (oubli de la veille), jamais saisir un jour qui n'est pas encore arrivé.
+  if (date > new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date())) throw new StoreError("La date ne peut pas être dans le futur.");
   if (!Number.isFinite(amount) || amount < 0 || amount > 99_999_999) throw new StoreError("Montant invalide.");
   if (!CA_METHODS.includes(paymentMethod)) throw new StoreError("Mode de paiement inconnu.");
   return { date, amount, paymentMethod, clientName: text(raw.clientName, 120) || "Client", description: text(raw.description, 300) || (paymentMethod === "CA" ? "Chiffre d'Affaires" : "Vente"), orderNumber: text(raw.orderNumber, 40) };

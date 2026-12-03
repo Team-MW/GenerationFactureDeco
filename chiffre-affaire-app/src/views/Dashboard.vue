@@ -8,6 +8,7 @@ import { Line } from 'vue-chartjs'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js'
 import { Wallet, CreditCard, Banknote, Smartphone, Calendar, Search, Trash2, ArrowRight } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
+import { dayKey, dayLabel } from '@/lib/day'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler)
 
@@ -90,6 +91,8 @@ const chartData = computed(() => {
   }
 })
 
+const yesterdayLabel = computed(() => dayLabel(dayKey(-1)))
+
 const searchQuery = ref('')
 
 const filteredSales = computed(() => {
@@ -145,7 +148,7 @@ const formatCurrency = (amount: number) => {
 }
 
 const formatDate = (dateString: string) => {
-  return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(new Date(dateString))
+  return new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short' }).format(new Date(`${dateString.slice(0, 10)}T12:00:00`))
 }
 
 const handleDelete = async (id: string) => {
@@ -241,6 +244,30 @@ const handleDelete = async (id: string) => {
 
       </div>
     </div>
+
+    <!-- Hier : pour vérifier la veille et rattraper un oubli -->
+    <Card data-bloc="hier" class="shadow-sm border-slate-200/60" :class="!store.isLoading && store.yesterdayCA === 0 ? 'border-amber-300 bg-amber-50/60' : ''">
+      <CardContent class="p-4 md:p-5 flex flex-col md:flex-row md:items-center gap-3 md:gap-6">
+        <div class="md:w-56 shrink-0">
+          <div class="text-sm font-bold text-slate-800">Hier <span class="font-medium text-slate-500 capitalize">· {{ yesterdayLabel }}</span></div>
+          <div v-if="!store.isLoading && store.yesterdayCA === 0" class="text-xs font-medium text-amber-700 mt-0.5">Aucun CA saisi pour hier. Un oubli ?</div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 flex-1">
+          <div>
+            <div class="text-[11px] font-medium text-slate-500">CA d'hier</div>
+            <div class="text-lg font-bold text-red-600 truncate">{{ formatCurrency(store.yesterdayCA) }}</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-medium text-slate-500">Encaissé hier</div>
+            <div class="text-lg font-bold text-blue-600 truncate">{{ formatCurrency(store.yesterdayEncaissementTotal) }}</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 md:w-80 shrink-0">
+          <button type="button" class="h-10 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-2 transition-colors" @click="router.push({ name: 'add-ca', query: { jour: 'hier' } })">+ CA d'hier</button>
+          <button type="button" class="h-10 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-2 transition-colors" @click="router.push({ name: 'add-sale', query: { jour: 'hier' } })">+ Encaissement d'hier</button>
+        </div>
+      </CardContent>
+    </Card>
 
     <!-- Détails du jour (Full width) -->
     <div class="space-y-4">

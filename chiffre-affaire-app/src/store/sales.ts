@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { dayKey } from '@/lib/day'
 
 // Les saisies sont lues et enregistrées par le logiciel de gestion (table deco_ca), plus par une base séparée.
 const API = '/api/chiffre-affaire'
@@ -62,10 +63,12 @@ export const useSalesStore = defineStore('sales', () => {
     const { data, error } = await call<Sale>(API, { method: 'POST', body: JSON.stringify(payload) })
       
     if (!error && data) {
-      sales.value.unshift(data)
-    } else {
-      console.error('Error adding sale:', error)
+      // Une saisie datée d'hier se range à sa place dans la liste (la plus récente en premier), pas tout en haut.
+      sales.value = [data, ...sales.value].sort((a, b) => b.date.slice(0, 10).localeCompare(a.date.slice(0, 10)))
+      return true
     }
+    console.error('Error adding sale:', error)
+    return false
   }
 
   const deleteSale = async (id: string) => {
@@ -183,6 +186,11 @@ export const useSalesStore = defineStore('sales', () => {
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
+  // === Hier (pour rattraper un oubli de la veille) ===
+  const onDay = (list: Sale[], key: string) => list.filter(sale => sale.date.slice(0, 10) === key).reduce((sum, sale) => sum + sale.amount, 0)
+  const yesterdayCA = computed(() => onDay(caSales.value, dayKey(-1)))
+  const yesterdayEncaissementTotal = computed(() => onDay(encaissementSales.value, dayKey(-1)))
+
   // === Anciens getters pour ne pas casser AddSale/Dashboard s'ils les utilisent (on va les nettoyer ou les adapter) ===
   const totalRevenue = computed(() => sales.value.reduce((sum, sale) => sum + sale.amount, 0))
   const todayRevenue = computed(() => todayEncaissementTotal.value)
@@ -208,6 +216,8 @@ export const useSalesStore = defineStore('sales', () => {
     todayEncaissementTotal,
     thisWeekEncaissementTotal,
     thisMonthEncaissementTotal,
+    yesterdayCA,
+    yesterdayEncaissementTotal,
     // Keep for compatibility during transition
     totalRevenue,
     todayRevenue,
