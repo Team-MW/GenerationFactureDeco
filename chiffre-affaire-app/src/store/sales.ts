@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { dayKey } from '@/lib/day'
 import { sessionToken } from '@/lib/session'
 
 // Les saisies sont lues et enregistrées par le logiciel de gestion (table deco_ca), plus par une base séparée.
@@ -27,6 +26,9 @@ async function call<T>(url: string, init?: RequestInit): Promise<{ data: T | nul
     return { data: null, error: error instanceof Error ? error.message : 'Réseau indisponible' }
   }
 }
+
+// Le jour d'une saisie, lu à midi heure de l'appareil : il reste le bon jour quel que soit le fuseau horaire.
+const saleDay = (sale: { date: string }) => new Date(`${sale.date.slice(0, 10)}T12:00:00`)
 
 export interface Sale {
   id: string
@@ -103,7 +105,7 @@ export const useSalesStore = defineStore('sales', () => {
   const todayCA = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return caSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today)
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
@@ -116,7 +118,7 @@ export const useSalesStore = defineStore('sales', () => {
     startOfWeek.setHours(0, 0, 0, 0)
 
     return caSales.value
-      .filter(sale => new Date(sale.date) >= startOfWeek)
+      .filter(sale => saleDay(sale) >= startOfWeek)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
@@ -125,7 +127,7 @@ export const useSalesStore = defineStore('sales', () => {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
     return caSales.value
-      .filter(sale => new Date(sale.date) >= startOfMonth)
+      .filter(sale => saleDay(sale) >= startOfMonth)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
@@ -133,35 +135,35 @@ export const useSalesStore = defineStore('sales', () => {
   const todayRevenueCB = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return encaissementSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'CB')
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'CB')
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
   const todayRevenueEspece = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return encaissementSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'ESPECE')
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'ESPECE')
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
   const todayRevenueFloa = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return encaissementSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'FLOA')
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'FLOA')
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
   const todayRevenueVirement = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return encaissementSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'VIREMENT')
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today && sale.paymentMethod === 'VIREMENT')
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
   const todayEncaissementTotal = computed(() => {
     const today = new Date().toLocaleDateString('fr-FR')
     return encaissementSales.value
-      .filter(sale => new Date(sale.date).toLocaleDateString('fr-FR') === today)
+      .filter(sale => saleDay(sale).toLocaleDateString('fr-FR') === today)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
@@ -174,7 +176,7 @@ export const useSalesStore = defineStore('sales', () => {
     startOfWeek.setHours(0, 0, 0, 0)
 
     return encaissementSales.value
-      .filter(sale => new Date(sale.date) >= startOfWeek)
+      .filter(sale => saleDay(sale) >= startOfWeek)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
 
@@ -183,14 +185,9 @@ export const useSalesStore = defineStore('sales', () => {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
     return encaissementSales.value
-      .filter(sale => new Date(sale.date) >= startOfMonth)
+      .filter(sale => saleDay(sale) >= startOfMonth)
       .reduce((sum, sale) => sum + sale.amount, 0)
   })
-
-  // === Hier (pour rattraper un oubli de la veille) ===
-  const onDay = (list: Sale[], key: string) => list.filter(sale => sale.date.slice(0, 10) === key).reduce((sum, sale) => sum + sale.amount, 0)
-  const yesterdayCA = computed(() => onDay(caSales.value, dayKey(-1)))
-  const yesterdayEncaissementTotal = computed(() => onDay(encaissementSales.value, dayKey(-1)))
 
   // === Anciens getters pour ne pas casser AddSale/Dashboard s'ils les utilisent (on va les nettoyer ou les adapter) ===
   const totalRevenue = computed(() => sales.value.reduce((sum, sale) => sum + sale.amount, 0))
@@ -217,8 +214,6 @@ export const useSalesStore = defineStore('sales', () => {
     todayEncaissementTotal,
     thisWeekEncaissementTotal,
     thisMonthEncaissementTotal,
-    yesterdayCA,
-    yesterdayEncaissementTotal,
     // Keep for compatibility during transition
     totalRevenue,
     todayRevenue,

@@ -1,20 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useSalesStore } from '@/store/sales'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import DayPicker from '@/components/DayPicker.vue'
-import { dayKey, dayName, startDay } from '@/lib/day'
+import { dayKey } from '@/lib/day'
 import { Loader2, ArrowLeft, CheckCircle2 } from 'lucide-vue-next'
 
 const router = useRouter()
 const store = useSalesStore()
 
 const formData = ref({
-  date: startDay(useRoute().query.jour),
+  date: dayKey(0),
   amount: ''
 })
 
@@ -45,7 +44,7 @@ const handleSubmit = async () => {
   
   setTimeout(() => {
     router.push({ name: 'home' })
-  }, formData.value.date === dayKey(0) ? 800 : 1800)
+  }, 800)
 }
 </script>
 
@@ -69,8 +68,7 @@ const handleSubmit = async () => {
           <CheckCircle2 class="w-8 h-8 text-emerald-600" />
         </div>
         <h3 class="text-xl font-bold text-slate-900">CA ajouté !</h3>
-        <p class="text-slate-700 mt-2 text-sm font-medium px-6 text-center">Compté {{ dayName(formData.date) }}</p>
-        <p class="text-slate-500 mt-1 text-sm">Redirection en cours...</p>
+        <p class="text-slate-500 mt-2 text-sm">Redirection en cours...</p>
       </div>
 
       <CardHeader class="border-b border-red-100 bg-red-50/50 pb-6">
@@ -80,7 +78,17 @@ const handleSubmit = async () => {
       
       <form @submit.prevent="handleSubmit">
         <CardContent class="space-y-5 pt-6">
-          <DayPicker v-model="formData.date" label="Date du CA" accent="red" />
+          <div class="space-y-2.5">
+            <Label for="date" class="text-slate-600">Date du CA</Label>
+            <Input 
+              id="date" 
+              type="date" 
+              v-model="formData.date" 
+              :max="dayKey(0)"
+              class="h-11 shadow-sm focus-visible:ring-red-500 transition-all"
+              required 
+            />
+          </div>
 
           <div class="space-y-2.5">
             <Label for="amount" class="text-slate-600">Montant (€)</Label>
