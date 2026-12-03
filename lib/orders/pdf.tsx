@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, signatureMatches } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -96,6 +96,8 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
   const pickup = order.delivery.mode === "retrait";
   const brand = settings.companyName.toUpperCase();
   const address = fullAddress(order);
+  // Réduction masquée sur le bon : les articles sont montrés réduction déduite.
+  const printed = printedLines(order, Boolean(order.hideDiscount));
   // La signature n'apparaît que sur le bon que le client a réellement signé.
   const signature = order.signature && signatureMatches(order) ? order.signature : null;
 
@@ -155,19 +157,19 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
           <View style={[s.rule, { right: 182, backgroundColor: accent }]} />
           <View style={[s.rule, { right: 96, backgroundColor: accent }]} />
 
-          {order.lines.map((line) => (
+          {order.lines.map((line, index) => (
             <View key={line.id} style={s.row} wrap={false}>
               <Text style={[s.cQty, s.bold]}>{line.quantity}</Text>
               <View style={s.cDesc}>
                 <Text style={s.bold}>{line.name}</Text>
                 {line.reference ? <Text style={s.sub}>Réf. {line.reference}</Text> : null}
               </View>
-              <Text style={s.cUnit}>{money(line.unitPrice)}</Text>
-              <Text style={[s.cTotal, s.bold]}>{money(line.unitPrice * line.quantity)}</Text>
+              <Text style={s.cUnit}>{money(printed.totals[index] / Math.max(1, line.quantity))}</Text>
+              <Text style={[s.cTotal, s.bold]}>{money(printed.totals[index])}</Text>
             </View>
           ))}
 
-          {totals.discount > 0 ? (
+          {totals.discount > 0 && !printed.hidden ? (
             <View style={s.row} wrap={false}>
               <Text style={s.cQty}> </Text>
               <View style={s.cDesc}>
@@ -322,17 +324,8 @@ function InvoiceDocument({ order, settings }: { order: Order; settings: Settings
     settings.vatNumber && `TVA ${settings.vatNumber}`,
   ].filter(Boolean);
   const payments = order.payments.filter((p) => p.amount > 0);
-  // Réduction masquée : elle est répartie sur les articles, au prorata de leur montant. Le dernier article prend
-  // les centimes d'arrondi, pour que la somme des lignes reste exactement le total de la commande.
-  const hidden = Boolean(order.invoice?.hideDiscount) && totals.discount > 0 && totals.subtotal > 0;
-  let left = totals.discount;
-  const lineTotals = order.lines.map((l, index) => {
-    const gross = Math.round(l.unitPrice * l.quantity * 100) / 100;
-    if (!hidden) return gross;
-    const share = index === order.lines.length - 1 ? left : Math.min(left, Math.round(((totals.discount * gross) / totals.subtotal) * 100) / 100);
-    left = Math.round((left - share) * 100) / 100;
-    return Math.round((gross - share) * 100) / 100;
-  });
+  // Réduction masquée : les articles sont montrés réduction déduite.
+  const { hidden, totals: lineTotals } = printedLines(order, Boolean(order.invoice?.hideDiscount));
 
   const line = (key: string, qty: string, title: string, sub: string | null, ttcUnit: number | null, ttcTotal: string) => (
     <View key={key} style={s.row} wrap={false}>

@@ -53,6 +53,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [sendEmail, setSendEmail] = useState(true);
   // Facture générée en même temps que le bon de commande.
   const [withInvoice, setWithInvoice] = useState(false);
+  // Réduction accordée mais pas imprimée : le bon montre les prix réduction déduite.
+  const [hideDiscount, setHideDiscount] = useState(false);
   const router = useRouter();
   const fromKnown = (known: KnownCustomer) => ({ name: known.name, phone: formatPhone(known.phone), email: known.email, address: known.address, postalCode: known.postalCode, city: known.city, notes: known.notes });
   const [customer, setCustomer] = useState(initialCustomer ? fromKnown(initialCustomer) : { name: "", phone: "", email: "", address: "", postalCode: "", city: "", notes: "" });
@@ -162,6 +164,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       delivery: { mode, adjustment, offered },
       sendEmail: mailReady && sendEmail && Boolean(customer.email.trim()),
       invoice: withInvoice,
+      hideDiscount: hideDiscount && num(discountValue) > 0,
       scheduledDate: date || null,
       slot: parseMoment(moment).slot,
       time: parseMoment(moment).time,
@@ -383,6 +386,12 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                 <input className={inputClass} inputMode="decimal" placeholder="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} />
               </Field>
             </div>
+            {num(discountValue) > 0 ? (
+              <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-slate-600">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={hideDiscount} onChange={(e) => setHideDiscount(e.target.checked)} />
+                Ne pas afficher la réduction sur le bon de commande : les prix des articles y seront montrés réduction déduite, le total reste le même
+              </label>
+            ) : null}
           </div>
         </Card>
 

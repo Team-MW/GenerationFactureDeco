@@ -1,7 +1,7 @@
 import { CheckCircle2, Download, FileText } from "lucide-react";
 import SignaturePad from "@/components/orders/SignaturePad";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, isPickup, orderBalance, orderTotals, signatureMatches, signedCopy } from "@/lib/orders/logic";
+import { DELIVERY_MODES, isPickup, orderBalance, orderTotals, printedLines, signatureMatches, signedCopy } from "@/lib/orders/logic";
 import { findBySignToken } from "@/lib/orders/signature";
 import { getSettings } from "@/lib/settings";
 
@@ -43,6 +43,8 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
   const order = signed ? signedCopy(found.order) : found.order;
   const balance = orderBalance(order);
   const totals = orderTotals(order);
+  // Même présentation que le bon imprimé : réduction masquée = prix montrés réduction déduite.
+  const printed = printedLines(order, Boolean(order.hideDiscount));
   const pdf = `/api/signer/${token}/bl`;
 
   return frame(
@@ -70,15 +72,15 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
           </a>
         </div>
         <ul className="divide-y divide-slate-100 px-4">
-          {order.lines.map((line) => (
+          {order.lines.map((line, index) => (
             <li key={line.id} className="flex justify-between gap-3 py-2.5 text-sm">
               <span className="text-slate-700">
                 {line.quantity} × {line.name}
               </span>
-              <span className="tabular shrink-0 font-medium text-slate-900">{eur(line.unitPrice * line.quantity)}</span>
+              <span className="tabular shrink-0 font-medium text-slate-900">{eur(printed.totals[index])}</span>
             </li>
           ))}
-          {totals.discount > 0 ? (
+          {totals.discount > 0 && !printed.hidden ? (
             <li className="flex justify-between gap-3 py-2.5 text-sm">
               <span className="text-slate-700">Réduction</span>
               <span className="tabular shrink-0 font-medium text-slate-900">− {eur(totals.discount)}</span>

@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PenLine, P
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
+import DiscountToggle from "@/components/orders/DiscountToggle";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import InvoiceOptions from "@/components/orders/InvoiceOptions";
 import PrintButton from "@/components/orders/PrintButton";
@@ -57,7 +58,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         </div>
         <div className="flex flex-wrap gap-2">
           <PrintButton href={`/api/commandes/${order.id}/bl`} label="Imprimer le bon" />
-          <InvoiceButton orderId={order.id} number={order.invoice?.number ?? null} cancelled={order.status === "cancelled"} />
+          <InvoiceButton orderId={order.id} number={order.invoice?.number ?? null} customer={order.customer.name} cancelled={order.status === "cancelled"} />
           <Link href={`/clients/${order.id}`} className={buttonSecondary}>
             <Users size={16} /> Fiche client
           </Link>
@@ -270,6 +271,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               </ul>
             ) : null}
           </Card>
+
+          {totals.discount > 0 && order.status !== "cancelled" ? (
+            <Card className="p-4 md:p-5">
+              <h2 className="mb-3 text-sm font-semibold text-slate-900">Bon de commande</h2>
+              <DiscountToggle orderId={order.id} hidden={Boolean(order.hideDiscount)} />
+            </Card>
+          ) : null}
 
           {order.invoice ? (
             <Card className="p-4 md:p-5">

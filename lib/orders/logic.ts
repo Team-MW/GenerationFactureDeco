@@ -93,6 +93,25 @@ export function orderTotals(order: Pick<Order, "lines" | "discount" | "delivery"
   return { subtotal, discount, delivery, extras, total, vat: round2(total - total / 1.2) };
 }
 
+/**
+ * Montant de chaque ligne d'articles tel qu'il s'imprime. Réduction masquée : elle est répartie sur les articles au prorata
+ * de leur montant, et le dernier article prend les centimes d'arrondi, pour que la somme des lignes reste exactement
+ * le total de la commande.
+ */
+export function printedLines(order: Pick<Order, "lines" | "discount" | "delivery"> & { extras?: { amount: number }[] }, hideDiscount: boolean): { hidden: boolean; totals: number[] } {
+  const { subtotal, discount } = orderTotals(order);
+  const hidden = hideDiscount && discount > 0 && subtotal > 0;
+  let left = discount;
+  const totals = order.lines.map((line, index) => {
+    const gross = round2(line.unitPrice * line.quantity);
+    if (!hidden) return gross;
+    const share = index === order.lines.length - 1 ? left : Math.min(left, round2((discount * gross) / subtotal));
+    left = round2(left - share);
+    return round2(gross - share);
+  });
+  return { hidden, totals };
+}
+
 /** « Toulouse », « Paris » : nom court du magasin qui a pris la commande. */
 export function shopName(shop: ShopId): string {
   const city = SHOPS[shop].label.replace(/^\S+\s+/, "");
@@ -181,7 +200,7 @@ export function fullAddress(order: Pick<Order, "customer">): string {
 
 /** Copie de la commande à figer au moment où le client signe. */
 export function snapshotOf(order: Order): SignedOrder {
-  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, ...rest } = order;
+  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, invoice: _i, hideDiscount: _d, ...rest } = order;
   return structuredClone(rest);
 }
 

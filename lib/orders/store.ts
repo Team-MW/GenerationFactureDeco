@@ -93,7 +93,7 @@ interface OrderRow {
   geo: Order["geo"];
   history: Order["history"];
   /** Champs ajoutés après coup, regroupés pour éviter une migration à chaque évolution. */
-  extra: { shop?: ShopId; observations?: string; paid?: number; time?: string; payments?: Payment[]; extras?: Extra[]; geoFailed?: boolean; emails?: Order["emails"]; signToken?: string; signature?: Signature | null; refund?: Refund | null; invoice?: OrderInvoice | null } | null;
+  extra: { shop?: ShopId; observations?: string; paid?: number; time?: string; payments?: Payment[]; extras?: Extra[]; geoFailed?: boolean; emails?: Order["emails"]; signToken?: string; signature?: Signature | null; refund?: Refund | null; invoice?: OrderInvoice | null; hideDiscount?: boolean } | null;
 }
 
 /**
@@ -200,6 +200,7 @@ const orderFromRow = (r: OrderRow): Order => withPayments({
   signature: r.extra?.signature ?? null,
   refund: r.extra?.refund ?? null,
   invoice: r.extra?.invoice ?? null,
+  hideDiscount: r.extra?.hideDiscount ?? false,
 });
 
 const orderToRow = (o: Order): OrderRow => ({
@@ -219,7 +220,7 @@ const orderToRow = (o: Order): OrderRow => ({
   done_at: o.doneAt,
   geo: o.geo,
   history: o.history,
-  extra: { shop: o.shop, observations: o.observations, paid: o.paid, time: o.time, payments: o.payments, extras: o.extras, geoFailed: o.geoFailed ?? false, emails: o.emails, signToken: o.signToken, signature: o.signature, refund: o.refund ?? null, invoice: o.invoice ?? null },
+  extra: { shop: o.shop, observations: o.observations, paid: o.paid, time: o.time, payments: o.payments, extras: o.extras, geoFailed: o.geoFailed ?? false, emails: o.emails, signToken: o.signToken, signature: o.signature, refund: o.refund ?? null, invoice: o.invoice ?? null, hideDiscount: o.hideDiscount ?? false },
 });
 
 async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean }> {

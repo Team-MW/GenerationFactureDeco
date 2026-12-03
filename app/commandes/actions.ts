@@ -515,6 +515,19 @@ export async function createInvoice(orderId: string) {
   });
 }
 
+/** Affiche ou masque la réduction sur le bon de commande. Masquée, les prix des articles sont montrés réduction déduite : le total ne change pas. */
+export async function setBonDiscountShown(orderId: string, shown: boolean) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (Boolean(order.hideDiscount) === !shown) return undefined;
+      order.hideDiscount = !shown;
+      log(order, shown ? "Bon de commande : la réduction est affichée" : "Bon de commande : la réduction n'est plus affichée (prix montrés réduction déduite)");
+      return undefined;
+    }),
+  );
+}
+
 /** Affiche ou masque la réduction sur la facture. Masquée, les prix des articles sont montrés réduction déduite : le total ne change pas. */
 export async function setInvoiceDiscountShown(orderId: string, shown: boolean) {
   return run(() =>

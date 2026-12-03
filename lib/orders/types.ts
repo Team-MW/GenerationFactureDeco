@@ -205,12 +205,14 @@ export interface Order {
   signature: Signature | null;
   /** Présent quand la commande a été remboursée au client. */
   refund?: Refund | null;
+  /** true = la réduction n'apparaît pas sur le bon de commande : les prix des articles y sont montrés réduction déduite. */
+  hideDiscount?: boolean;
   /** Présent quand une facture a été générée pour cette commande. */
   invoice?: OrderInvoice | null;
 }
 
 /** Ce qui est figé au moment de la signature. */
-export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice">;
+export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice" | "hideDiscount">;
 
 export interface Depot {
   address: string;
@@ -249,6 +251,8 @@ export interface OrderInput {
   time?: string;
   /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */
   floa?: { times: number; amount: number } | null;
+  /** Ne pas afficher la réduction sur le bon de commande (ni sur la facture créée en même temps). */
+  hideDiscount?: boolean;
   /** Générer la facture en même temps que le bon de commande. */
   invoice?: boolean;
   /** Envoyer le bon de commande par e-mail au client dès la création. */

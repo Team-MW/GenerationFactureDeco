@@ -179,6 +179,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     history: [],
     signToken: signToken(),
     signature: null,
+    hideDiscount: Boolean(input.hideDiscount),
   };
   const { total } = orderTotals(order);
   order.paid = Math.min(total, Math.max(0, round2(Number(input.paid) || 0)));
@@ -211,7 +212,8 @@ export function issueInvoice(db: Db, order: Order, prefix: string): NonNullable<
   const year = Number(parisToday().slice(0, 4));
   const sequence = (db.counters[`${prefix}-${year}`] ?? 0) + 1;
   db.counters[`${prefix}-${year}`] = sequence;
-  order.invoice = { number: `${prefix}-${year}-${String(sequence).padStart(4, "0")}`, at: now() };
+  // La facture part avec le même choix que le bon pour la réduction ; il se change ensuite séparément.
+  order.invoice = { number: `${prefix}-${year}-${String(sequence).padStart(4, "0")}`, at: now(), hideDiscount: Boolean(order.hideDiscount) };
   log(order, `Facture ${order.invoice.number} générée`);
   return order.invoice;
 }
