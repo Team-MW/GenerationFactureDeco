@@ -13,7 +13,8 @@ async function answer(work: () => Promise<unknown>) {
   }
 }
 
-export const GET = () => answer(listSales);
+/** ?ping=1 : simple passage qui renouvelle la session, sans lire la base. */
+export const GET = (request: Request) => (new URL(request.url).searchParams.get("ping") ? Response.json({ ok: true }) : answer(listSales));
 
 export const POST = (request: Request) => answer(async () => addSale(await request.json()));
 

@@ -5,8 +5,15 @@ import { ref, computed } from 'vue'
 const API = '/api/chiffre-affaire'
 async function call<T>(url: string, init?: RequestInit): Promise<{ data: T | null; error: string | null }> {
   try {
-    const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
-    // Session expirée : retour à la page de connexion du logiciel.
+    const send = () => fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
+    let response = await send()
+    // La session du compte se renouvelle toute seule sur une simple lecture, pas sur un enregistrement :
+    // avant d'abandonner, on la réveille par une lecture puis on réessaie une fois, pour ne pas perdre la saisie.
+    if (response.status === 401 && init?.method && init.method !== 'GET') {
+      await fetch(API + '?ping=1').catch(() => null)
+      response = await send()
+    }
+    // Session vraiment expirée : retour à la page de connexion du logiciel.
     if (response.status === 401) {
       window.location.href = '/connexion?retour=' + encodeURIComponent(window.location.pathname)
       return { data: null, error: 'Session expirée' }
