@@ -22,6 +22,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Pas de zoom accidentel : zoomée, la page se met à glisser sur le côté.
+  maximumScale: 1,
   viewportFit: "cover",
   themeColor: "#ffffff",
 };

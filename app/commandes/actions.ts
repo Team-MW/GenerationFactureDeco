@@ -515,6 +515,32 @@ export async function createInvoice(orderId: string) {
   });
 }
 
+/** Corrige la date imprimée sur le bon de commande, ou sur la facture. Rien d'autre ne change (numéros, montants, statistiques). */
+export async function setDocumentDate(orderId: string, kind: "bon" | "facture", date: string) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (!isDate(date)) throw new UserError("Date invalide.");
+      if (date > parisToday()) throw new UserError("La date ne peut pas être dans le futur.");
+      const paris = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(iso));
+      if (kind === "facture") {
+        if (!order.invoice) throw new UserError("Générez d'abord la facture.");
+        const previous = paris(order.invoice.at);
+        if (previous === date) return undefined;
+        // Midi : la date reste la même quel que soit le fuseau horaire où elle est relue.
+        order.invoice.at = new Date(`${date}T12:00:00+01:00`).toISOString();
+        log(order, `Date de la facture corrigée : ${frDate(previous)} → ${frDate(date)}`);
+        return undefined;
+      }
+      const previous = order.bonDate || paris(order.createdAt);
+      if (previous === date) return undefined;
+      order.bonDate = date;
+      log(order, `Date du bon de commande corrigée : ${frDate(previous)} → ${frDate(date)}`);
+      return undefined;
+    }),
+  );
+}
+
 /** Affiche ou masque la réduction sur le bon de commande. Masquée, les prix des articles sont montrés réduction déduite : le total ne change pas. */
 export async function setBonDiscountShown(orderId: string, shown: boolean) {
   return run(() =>

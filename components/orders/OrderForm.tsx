@@ -92,9 +92,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [discountType, setDiscountType] = useState<"percent" | "amount">("percent");
   const [discountValue, setDiscountValue] = useState("");
   const [mode, setMode] = useState<DeliveryMode>("porte");
-  const [adjustKind, setAdjustKind] = useState<"plus" | "minus">("plus");
-  const [adjustValue, setAdjustValue] = useState("");
-  const [offered, setOffered] = useState(false);
+  // Livraison : un supplément éventuel (distance), puis une promotion au choix (gratuite, remise en € ou en %).
+  const [supplementValue, setSupplementValue] = useState("");
+  const [deliveryPromo, setDeliveryPromo] = useState<"none" | "free" | "amount" | "percent">("none");
+  const [deliveryPromoValue, setDeliveryPromoValue] = useState("");
   const [date, setDate] = useState("");
   const [moment, setMoment] = useState("");
   const [saving, setSaving] = useState(false);
@@ -125,11 +126,19 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const update = (key: number, patch: Partial<FormLine>) =>
     setLines((list) => list.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  const adjustment = mode === "retrait" ? 0 : num(adjustValue) * (adjustKind === "plus" ? 1 : -1);
+  const offered = mode !== "retrait" && deliveryPromo === "free";
+  const deliveryBase = DELIVERY_MODES[mode].price;
+  const supplement = mode === "retrait" ? 0 : Math.max(0, num(supplementValue));
+  // La remise ne peut pas dépasser le prix de la livraison (supplément compris).
+  const deliveryCut =
+    mode === "retrait" || offered || deliveryPromo === "none"
+      ? 0
+      : Math.min(deliveryBase + supplement, Math.round((deliveryPromo === "percent" ? ((deliveryBase + supplement) * Math.min(100, Math.max(0, num(deliveryPromoValue)))) / 100 : Math.max(0, num(deliveryPromoValue))) * 100) / 100);
+  const adjustment = Math.round((supplement - deliveryCut) * 100) / 100;
   const totals = orderTotals({
     lines: lines.map((l) => ({ id: "", articleId: "", name: "", reference: "", reserved: true, unitPrice: num(l.price), quantity: l.quantity })),
     discount: { type: discountType, value: num(discountValue) },
-    delivery: { mode, basePrice: DELIVERY_MODES[mode].price, adjustment, offered: mode !== "retrait" && offered },
+    delivery: { mode, basePrice: DELIVERY_MODES[mode].price, adjustment, offered },
   });
 
   /** Disponibilité d'une ligne au moment de la saisie. */
@@ -423,26 +432,51 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
             </div>
 
             {mode !== "retrait" ? (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <Field label="Ajuster le prix" className="sm:col-span-2">
-                  <select className={inputClass} value={adjustKind} onChange={(e) => setAdjustKind(e.target.value as "plus" | "minus")} disabled={offered}>
-                    <option value="plus">Supplément (plus loin…)</option>
-                    <option value="minus">Remise sur la livraison</option>
-                  </select>
-                </Field>
-                <Field label="Montant (€)">
-                  <input className={inputClass} inputMode="decimal" placeholder="0" value={adjustValue} onChange={(e) => setAdjustValue(e.target.value)} disabled={offered} />
-                </Field>
-                <button
-                  type="button"
-                  aria-pressed={offered}
-                  onClick={() => setOffered((v) => !v)}
-                  className={`col-span-2 mt-auto flex h-[42px] items-center justify-center gap-2 rounded-lg border text-sm font-medium transition sm:col-span-1 md:h-[38px] ${
-                    offered ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <Gift size={16} /> {offered ? "Livraison offerte" : "Offrir la livraison"}
-                </button>
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-slate-900">
+                  <Gift size={15} /> Promotion sur la livraison
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Promotion sur la livraison">
+                  {(
+                    [
+                      ["none", "Aucune"],
+                      ["free", "Livraison gratuite"],
+                      ["amount", "Remise en €"],
+                      ["percent", "Remise en %"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={deliveryPromo === key}
+                      onClick={() => setDeliveryPromo(key)}
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition ${
+                        deliveryPromo === key ? (key === "none" ? "border-black bg-black text-white" : "border-emerald-600 bg-emerald-50 text-emerald-800") : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
+                  {deliveryPromo === "amount" || deliveryPromo === "percent" ? (
+                    <Field label={deliveryPromo === "percent" ? "Remise (%)" : "Remise (€)"}>
+                      <input className={inputClass} inputMode="decimal" placeholder="0" aria-label="Remise sur la livraison" value={deliveryPromoValue} onChange={(e) => setDeliveryPromoValue(e.target.value)} />
+                    </Field>
+                  ) : null}
+                  {offered ? null : (
+                    <Field label="Supplément distance (€)">
+                      <input className={inputClass} inputMode="decimal" placeholder="0" aria-label="Supplément de livraison" value={supplementValue} onChange={(e) => setSupplementValue(e.target.value)} />
+                    </Field>
+                  )}
+                </div>
+                <p className="tabular mt-3 text-sm text-slate-600" data-livraison>
+                  Livraison facturée :{" "}
+                  {offered || totals.delivery !== deliveryBase ? <span className="mr-1.5 text-slate-400 line-through">{eur(deliveryBase)}</span> : null}
+                  <span className="font-semibold text-slate-900">{offered ? "Offerte" : eur(totals.delivery)}</span>
+                  {deliveryCut > 0 ? <span className="ml-1.5 text-emerald-700">(remise de {eur(deliveryCut)})</span> : null}
+                  {!offered && supplement > 0 ? <span className="ml-1.5 text-slate-500">(dont supplément {eur(supplement)})</span> : null}
+                </p>
               </div>
             ) : null}
           </div>

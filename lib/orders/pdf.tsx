@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, bonDate, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, signatureMatches } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -124,7 +124,7 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
           <View style={s.right}>
             <View style={s.date}>
               <Text style={[s.dateLabel, blue]}>DATE :</Text>
-              <Text style={{ fontSize: 12 }}>{dateFr(parisDate(order.createdAt))}</Text>
+              <Text style={{ fontSize: 12 }}>{dateFr(bonDate(order))}</Text>
             </View>
             <Text style={[s.clientTitle, blue]}>CLIENT</Text>
             <View style={[s.clientBox, border]}>
@@ -367,7 +367,7 @@ function InvoiceDocument({ order, settings }: { order: Order; settings: Settings
             </View>
             <Text style={f.ref}>
               <Text style={[s.bold, blue]}>BON DE COMMANDE </Text>
-              {order.number} du {dateFr(parisDate(order.createdAt))}
+              {order.number} du {dateFr(bonDate(order))}
             </Text>
             <Text style={[s.clientTitle, blue]}>CLIENT</Text>
             <View style={[s.clientBox, border]}>

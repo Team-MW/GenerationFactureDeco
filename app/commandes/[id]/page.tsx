@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PenLine, P
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
+import DocumentDate from "@/components/orders/DocumentDate";
 import DiscountToggle from "@/components/orders/DiscountToggle";
 import InvoiceButton from "@/components/orders/InvoiceButton";
 import InvoiceOptions from "@/components/orders/InvoiceOptions";
@@ -12,7 +13,7 @@ import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/or
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, bonDate, parisDate, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -272,16 +273,22 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             ) : null}
           </Card>
 
-          {totals.discount > 0 && order.status !== "cancelled" ? (
+          {order.status !== "cancelled" ? (
             <Card className="p-4 md:p-5">
               <h2 className="mb-3 text-sm font-semibold text-slate-900">Bon de commande</h2>
-              <DiscountToggle orderId={order.id} hidden={Boolean(order.hideDiscount)} />
+              <div className="flex flex-col gap-4">
+                <DocumentDate orderId={order.id} kind="bon" value={bonDate(order)} today={parisToday()} />
+                {totals.discount > 0 ? <DiscountToggle orderId={order.id} hidden={Boolean(order.hideDiscount)} /> : null}
+              </div>
             </Card>
           ) : null}
 
           {order.invoice ? (
             <Card className="p-4 md:p-5">
               <h2 className="mb-3 text-sm font-semibold text-slate-900">Facture {order.invoice.number}</h2>
+              <div className="mb-4">
+                <DocumentDate orderId={order.id} kind="facture" value={parisDate(order.invoice.at)} today={parisToday()} />
+              </div>
               <InvoiceOptions order={order} hasDiscount={totals.discount > 0} today={parisToday()} />
             </Card>
           ) : null}

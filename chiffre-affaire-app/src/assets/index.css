@@ -95,3 +95,25 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Téléphone : la page occupe toute la largeur et ne glisse jamais sur le côté. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+/* Un iPhone zoome tout seul sur un champ dont le texte fait moins de 16 px, puis laisse la page décalée : on l'évite. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+/* Les champs date et heure d'un iPhone ont une largeur imposée qui peut dépasser de leur case. */
+input[type="date"],
+input[type="time"] {
+  min-width: 0;
+  max-width: 100%;
+}

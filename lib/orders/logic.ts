@@ -196,11 +196,14 @@ export function fullAddress(order: Pick<Order, "customer">): string {
   return [c.address, [c.postalCode, c.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 }
 
+/** Date imprimée sur le bon de commande : celle qui a été corrigée à la main, sinon le jour de création. */
+export const bonDate = (order: Pick<Order, "createdAt" | "bonDate">) => order.bonDate || parisDate(order.createdAt);
+
 /* ───────────────────────── Signature du bon ───────────────────────── */
 
 /** Copie de la commande à figer au moment où le client signe. */
 export function snapshotOf(order: Order): SignedOrder {
-  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, invoice: _i, hideDiscount: _d, ...rest } = order;
+  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, invoice: _i, hideDiscount: _d, bonDate: _b, ...rest } = order;
   return structuredClone(rest);
 }
 

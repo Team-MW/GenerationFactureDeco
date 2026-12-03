@@ -207,12 +207,14 @@ export interface Order {
   refund?: Refund | null;
   /** true = la réduction n'apparaît pas sur le bon de commande : les prix des articles y sont montrés réduction déduite. */
   hideDiscount?: boolean;
+  /** Date imprimée sur le bon de commande (AAAA-MM-JJ) quand elle a été corrigée ; sinon c'est le jour de création. */
+  bonDate?: string;
   /** Présent quand une facture a été générée pour cette commande. */
   invoice?: OrderInvoice | null;
 }
 
 /** Ce qui est figé au moment de la signature. */
-export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice" | "hideDiscount">;
+export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice" | "hideDiscount" | "bonDate">;
 
 export interface Depot {
   address: string;
