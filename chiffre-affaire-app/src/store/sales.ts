@@ -1,20 +1,21 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { dayKey } from '@/lib/day'
+import { sessionToken } from '@/lib/session'
 
 // Les saisies sont lues et enregistrées par le logiciel de gestion (table deco_ca), plus par une base séparée.
 const API = '/api/chiffre-affaire'
 async function call<T>(url: string, init?: RequestInit): Promise<{ data: T | null; error: string | null }> {
   try {
-    const send = () => fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
-    let response = await send()
-    // La session du compte se renouvelle toute seule sur une simple lecture, pas sur un enregistrement :
-    // avant d'abandonner, on la réveille par une lecture puis on réessaie une fois, pour ne pas perdre la saisie.
-    if (response.status === 401 && init?.method && init.method !== 'GET') {
-      await fetch(API + '?ping=1').catch(() => null)
-      response = await send()
+    // Chaque appel porte un jeton de session à jour : la session ne peut plus expirer pendant une saisie.
+    const send = async (fresh = false) => {
+      const token = await sessionToken(fresh)
+      return fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
     }
-    // Session vraiment expirée : retour à la page de connexion du logiciel.
+    let response = await send()
+    // Refus malgré tout : on redemande un jeton tout neuf et on réessaie une fois, pour ne pas perdre la saisie.
+    if (response.status === 401) response = await send(true)
+    // Vraiment déconnecté : retour à la page de connexion du logiciel.
     if (response.status === 401) {
       window.location.href = '/connexion?retour=' + encodeURIComponent(window.location.pathname)
       return { data: null, error: 'Session expirée' }
