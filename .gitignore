@@ -48,3 +48,4 @@ Import proforma*.csv
 *PROFORMA*.pdf
 Import prix*.csv
 PHOTO-*.jpg
+A coller dans Supabase*.sql
