@@ -3,7 +3,7 @@
 import { Check, Copy, PackageCheck, Pencil, Share2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { adjustStock, cancelSupplierOrder, orderFromSupplier, receiveTransport, setArticleTransport } from "@/app/commandes/actions";
+import { adjustStock, cancelSupplierOrder, orderFromSupplier, receiveTransport, setArrivalItem } from "@/app/commandes/actions";
 import type { Transport } from "@/lib/orders/pricing";
 import { toast } from "@/lib/client";
 import { toOrder, type StockRow, type Waiter } from "@/lib/orders/stock";
@@ -55,8 +55,12 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
 
   const todo = rows.filter((row) => toOrder(row) > 0);
   const ordered = rows.filter((row) => row.onOrder > 0);
-  const incoming = rows.filter((row) => row.incoming > 0 && row.arrival);
-  const incomingArrivals = arrivals.filter((t) => incoming.some((row) => row.arrival?.id === t.id));
+  // Arrivages à venir, du plus proche au plus lointain, avec leurs produits (un produit peut être dans plusieurs camions).
+  const incomingArrivals = arrivals
+    .map((transport) => ({ transport, list: (transport.items ?? []).flatMap((item) => rows.filter((row) => row.id === item.articleId).map((row) => ({ row, qty: item.qty }))) }))
+    .filter((entry) => entry.list.length > 0)
+    .sort((a, b) => (a.transport.date || "9999").localeCompare(b.transport.date || "9999"));
+  const incoming = incomingArrivals;
   const suppliers = [...new Set(todo.map((row) => row.supplier))].sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b, "fr")));
 
   const copy = async (text: string) => {
@@ -195,18 +199,17 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
         );
       })}
 
-      {incomingArrivals.map((transport) => {
-        const list = incoming.filter((row) => row.arrival?.id === transport.id);
-        const pieces = list.reduce((total, row) => total + row.incoming, 0);
+      {incomingArrivals.map(({ transport, list }) => {
+        const pieces = list.reduce((total, line) => total + line.qty, 0);
         return (
           <Card key={transport.id} className="overflow-hidden">
             <CardHeader title={`Arrivage ${transport.number.replace(/^Arrivage\s+/i, "")}`} hint={`${transport.date ? `Prévu le ${frDate(transport.date)}` : "Date non renseignée"} · ${pieces} pièce${pieces > 1 ? "s" : ""}${transport.cost > 0 ? "" : " · prix du camion à renseigner dans Transports"}`} />
             <ul className="divide-y divide-slate-100" data-arrivage={transport.number}>
-              {list.map((row) => (
+              {list.map(({ row, qty }) => (
                 <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3" data-article={row.name}>
                   <div className="min-w-0 flex-1 basis-64">
                     <p className="font-medium text-slate-900">
-                      <span className="tabular">{row.incoming} ×</span> {row.name}
+                      <span className="tabular">{qty} ×</span> {row.name}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-600">{[row.supplier || "Fournisseur non renseigné", ...specs(row).map(([label, value]) => `${label} ${value}`)].join(" · ")}</p>
                     {(waiters[row.id] ?? []).length ? <p className="mt-0.5 text-xs text-slate-500">Pour {(waiters[row.id] ?? []).map((waiter) => waiter.customer).join(", ")}</p> : null}
@@ -215,7 +218,7 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
                     type="button"
                     disabled={pending}
                     onClick={async () => {
-                      if (await confirmDialog({ title: "Retirer de cet arrivage ?", message: `${row.name} reviendra dans la liste « à commander » si des clients l'attendent encore.`, confirmLabel: "Retirer" })) run(() => setArticleTransport(row.id, "", 0), "Retiré de l'arrivage");
+                      if (await confirmDialog({ title: "Retirer de cet arrivage ?", message: `${row.name} reviendra dans la liste « à commander » si des clients l'attendent encore.`, confirmLabel: "Retirer" })) run(() => setArrivalItem(transport.id, row.id, 0), "Retiré de l'arrivage");
                     }}
                     className={buttonSecondary}
                   >
@@ -226,7 +229,7 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3">
               <p className="min-w-0 flex-1 text-xs text-slate-600">Pour ajouter d&apos;autres produits à ce camion ou saisir son prix : Stock › Transports.</p>
-              <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Local d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
+              <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Dépôt d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
                 <option value="">Arrive à…</option>
                 <option value="portet">Portet</option>
                 <option value="mirail">Mirail</option>

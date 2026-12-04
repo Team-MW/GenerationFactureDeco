@@ -200,8 +200,8 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
         </select>
       </label>
       <label>
-        <span className="mb-1 block text-xs font-medium text-slate-700">Local de stockage</span>
-        <select className={inputClass} aria-label="Local de stockage" value={location} onChange={(e) => setLocation(e.target.value)}>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Dépôt</span>
+        <select className={inputClass} aria-label="Dépôt" value={location} onChange={(e) => setLocation(e.target.value)}>
           <option value="">Non renseigné</option>
           {Object.entries(LOCATIONS).map(([key, label]) => (
             <option key={key} value={key}>

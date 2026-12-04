@@ -6,9 +6,8 @@ export interface StockRow extends Article {
   reserved: number;
   /** Quantité commandée par des clients mais pas encore en stock. */
   waiting: number;
-  /** Pièces attendues dans un arrivage pas encore arrivé (0 sans arrivage), et cet arrivage. */
+  /** Pièces attendues dans les arrivages pas encore arrivés (0 s'il n'y en a pas). */
   incoming: number;
-  arrival: Transport | null;
 }
 
 /** Chaque article avec ce qui est réservé et ce qui est attendu par les commandes en cours. */
@@ -16,10 +15,12 @@ export interface StockRow extends Article {
  * `transports` : quand ils sont fournis, le coût de chaque camion est réparti sur ses articles.
  */
 export function stockRows({ articles, orders }: Pick<Db, "articles" | "orders">, transports: Transport[] = []): StockRow[] {
-  const rows: StockRow[] = withTransports(articles, transports).map((article) => {
-    const arrival = (article.truckId && transports.find((t) => t.id === article.truckId && t.expected)) || null;
-    return { ...article, reserved: 0, waiting: 0, incoming: arrival ? Math.max(1, article.truckQty || 1) : 0, arrival };
-  });
+  const rows: StockRow[] = withTransports(articles, transports).map((article) => ({
+    ...article,
+    reserved: 0,
+    waiting: 0,
+    incoming: transports.reduce((total, t) => total + (t.expected ? (t.items ?? []).filter((item) => item.articleId === article.id).reduce((sum, item) => sum + item.qty, 0) : 0), 0),
+  }));
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const order of orders) {
     if (order.status !== "active") continue;

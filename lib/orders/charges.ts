@@ -46,7 +46,15 @@ export function cleanPricing(input: unknown): PricingSettings {
       date: /^\d{4}-\d{2}-\d{2}$/.test(String(t?.date ?? "")) ? String(t.date) : "",
       cost: number(t?.cost, 10_000_000),
       note: String(t?.note ?? "").trim().slice(0, 200),
-      ...(t?.expected === true ? { expected: true } : {}),
+      ...(t?.expected === true
+        ? {
+            expected: true,
+            items: (Array.isArray(t.items) ? t.items : [])
+              .slice(0, 500)
+              .filter((item) => item && typeof item.articleId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(item.articleId))
+              .map((item) => ({ articleId: item.articleId, qty: Math.min(999999, Math.max(1, Math.floor(Number(item.qty) || 1))) })),
+          }
+        : {}),
     }))
     .filter((t) => t.number !== "");
   return {

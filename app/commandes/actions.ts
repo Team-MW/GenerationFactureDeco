@@ -114,35 +114,43 @@ function received(article: Article, quantity: number) {
 export async function orderFromSupplier(items: { articleId: string; quantity: number }[], arrival?: { transportId?: string; date?: string; name?: string; cost?: number }) {
   return run(async () => {
     if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new UserError("Aucun article à commander.");
-    let truckId = "";
+    const db = await loadDb();
+    const wanted = items.map((item) => {
+      const article = db.articles.find((a) => a.id === item.articleId);
+      if (!article) throw new UserError("Article introuvable.");
+      const quantity = Math.trunc(Number(item.quantity));
+      if (!Number.isFinite(quantity) || quantity < 1 || quantity > 9999) throw new UserError(`Quantité invalide pour ${article.name}.`);
+      return { articleId: article.id, quantity };
+    });
     if (arrival) {
       const pricing = await getPricing();
-      const existing = arrival.transportId ? pricing.transports.find((t) => t.id === arrival.transportId && t.expected) : undefined;
-      if (arrival.transportId && !existing) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
-      if (existing) truckId = existing.id;
-      else {
+      let target = arrival.transportId ? pricing.transports.find((t) => t.id === arrival.transportId && t.expected) : undefined;
+      if (arrival.transportId && !target) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
+      if (!target) {
         if (!isDate(arrival.date)) throw new UserError("Indiquez la date prévue de l'arrivage.");
         const number = clean(arrival.name, 40) || `Arrivage ${frDate(arrival.date)}`;
         // Même nom = même arrivage : on complète celui qui est déjà prévu plutôt que d'en créer un deuxième.
         const same = pricing.transports.find((t) => t.number.toLowerCase() === number.toLowerCase());
         if (same && !same.expected) throw new UserError(`« ${number} » est déjà arrivé : donnez un autre nom à cet arrivage.`);
-        truckId = same?.id ?? `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
-        if (!same) await savePricing({ ...pricing, transports: [...pricing.transports, { id: truckId, number, date: arrival.date, cost: parsePrice(arrival.cost ?? 0, "Coût du transport"), note: "", expected: true }] });
+        target = same ?? { id: `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, number, date: arrival.date, cost: parsePrice(arrival.cost ?? 0, "Coût du transport"), note: "", expected: true, items: [] };
       }
+      // Les pièces s'ajoutent à celles déjà prévues dans ce camion pour le même produit.
+      const list = [...(target.items ?? [])];
+      for (const item of wanted) {
+        const line = list.find((l) => l.articleId === item.articleId);
+        if (line) line.qty += item.quantity;
+        else list.push({ articleId: item.articleId, qty: item.quantity });
+      }
+      const updated = { ...target, items: list };
+      await savePricing({ ...pricing, transports: [...pricing.transports.filter((t) => t.id !== updated.id), updated] });
+      return undefined;
     }
-    return mutate((db) => {
-      for (const item of items) {
-        const article = db.articles.find((a) => a.id === item.articleId);
-        if (!article) throw new UserError("Article introuvable.");
-        const quantity = Math.trunc(Number(item.quantity));
-        if (!Number.isFinite(quantity) || quantity < 1 || quantity > 9999) throw new UserError(`Quantité invalide pour ${article.name}.`);
-        if (truckId) {
-          article.truckQty = article.truckId === truckId ? (article.truckQty || 0) + quantity : quantity;
-          article.truckId = truckId;
-        } else {
-          article.onOrder = (article.onOrder || 0) + quantity;
-          article.onOrderAt = parisToday();
-        }
+    return mutate((live) => {
+      for (const item of wanted) {
+        const article = live.articles.find((a) => a.id === item.articleId);
+        if (!article) continue;
+        article.onOrder = (article.onOrder || 0) + item.quantity;
+        article.onOrderAt = parisToday();
       }
       return undefined;
     });
@@ -270,9 +278,12 @@ export async function saveTransport(input: TransportInput) {
     const id = input.id && pricing.transports.some((t) => t.id === input.id) ? input.id : `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
     if (pricing.transports.some((t) => t.id !== id && t.number.toLowerCase() === number.toLowerCase())) throw new UserError(`Le numéro « ${number} » est déjà utilisé par un autre transport.`);
     const expected = input.expected ?? pricing.transports.find((t) => t.id === id)?.expected ?? false;
-    const transport = { id, number, date: isDate(input.date) ? input.date : "", cost, note: clean(input.note, 200), ...(expected ? { expected: true } : {}) };
+    const wantedItems = (input.items ?? []).filter((item) => item && typeof item.articleId === "string").map((item) => ({ articleId: item.articleId, qty: Math.min(999999, Math.max(1, Math.floor(Number(item.qty) || 1))) }));
+    // Arrivage à venir : la liste des produits reste sur le transport (un produit peut être attendu dans plusieurs camions).
+    const kept = input.replace ? [] : (pricing.transports.find((t) => t.id === id)?.items ?? []).filter((item) => !wantedItems.some((w) => w.articleId === item.articleId));
+    const transport = { id, number, date: isDate(input.date) ? input.date : "", cost, note: clean(input.note, 200), ...(expected ? { expected: true, items: [...kept, ...wantedItems] } : {}) };
     await savePricing({ ...pricing, transports: [...pricing.transports.filter((t) => t.id !== id), transport] });
-    if (input.items) {
+    if (input.items && !expected) {
       const wanted = new Map(input.items.filter((item) => item && typeof item.articleId === "string").map((item) => [item.articleId, Math.min(999999, Math.max(1, Math.floor(Number(item.qty) || 1)))]));
       await mutate((db) => {
         for (const article of db.articles) {
@@ -302,13 +313,19 @@ export async function receiveTransport(transportId: string, location = "") {
     const transport = pricing.transports.find((t) => t.id === transportId);
     if (!transport) throw new UserError("Transport introuvable.");
     if (!transport.expected) throw new UserError("Cet arrivage a déjà été entré en stock.");
+    const items = transport.items ?? [];
+    if (items.length === 0) throw new UserError("Cet arrivage est vide : ajoutez d'abord ses produits.");
     const pieces = await mutate((db) => {
       let total = 0;
-      for (const article of db.articles) {
-        if (article.truckId !== transportId) continue;
-        const quantity = Math.max(1, article.truckQty || 1);
+      for (const item of items) {
+        const article = db.articles.find((a) => a.id === item.articleId);
+        if (!article) continue;
+        const quantity = Math.max(1, item.qty);
         article.stock += quantity;
         received(article, quantity);
+        // Le produit est maintenant rattaché à ce camion : c'est lui qui porte sa part de transport.
+        article.truckId = transportId;
+        article.truckQty = quantity;
         // Local d'arrivée : un produit déjà rangé dans l'autre local est maintenant présent dans les deux.
         if (location === "portet" || location === "mirail") article.location = !article.location || article.location === location ? location : "both";
         total += quantity;
@@ -341,7 +358,11 @@ export async function deleteTransport(transportId: string) {
 /** Rattache un produit à un transport (avec sa quantité), ou le détache (transportId vide). */
 export async function setArticleTransport(articleId: string, transportId: string, qty: number) {
   return run(async () => {
-    if (transportId && !(await getPricing()).transports.some((t) => t.id === transportId)) throw new UserError("Transport introuvable.");
+    const pricing = await getPricing();
+    const transport = transportId ? pricing.transports.find((t) => t.id === transportId) : undefined;
+    if (transportId && !transport) throw new UserError("Transport introuvable.");
+    // Arrivage à venir : le produit entre dans la liste du camion, sa fiche ne change pas avant la réception.
+    if (transport?.expected) return arrivalItem(pricing, transport.id, articleId, qty);
     return mutate((db) => {
       const article = db.articles.find((a) => a.id === articleId);
       if (!article) throw new UserError("Article introuvable.");
@@ -349,6 +370,26 @@ export async function setArticleTransport(articleId: string, transportId: string
       article.truckQty = transportId ? Math.min(999999, Math.max(1, Math.floor(Number(qty) || 1))) : 0;
       return undefined;
     });
+  });
+}
+
+/** Fixe le nombre de pièces d'un produit dans un arrivage à venir (0 = le retirer de la liste). */
+async function arrivalItem(pricing: Awaited<ReturnType<typeof getPricing>>, transportId: string, articleId: string, qty: number) {
+  if (!(await loadDb()).articles.some((a) => a.id === articleId)) throw new UserError("Article introuvable.");
+  const quantity = Math.min(999999, Math.max(0, Math.floor(Number(qty) || 0)));
+  await savePricing({
+    ...pricing,
+    transports: pricing.transports.map((t) => (t.id === transportId ? { ...t, items: [...(t.items ?? []).filter((item) => item.articleId !== articleId), ...(quantity > 0 ? [{ articleId, qty: quantity }] : [])] } : t)),
+  });
+  return undefined;
+}
+
+/** Ajoute, modifie ou retire (quantité 0) un produit dans un arrivage à venir. */
+export async function setArrivalItem(transportId: string, articleId: string, qty: number) {
+  return run(async () => {
+    const pricing = await getPricing();
+    if (!pricing.transports.some((t) => t.id === transportId && t.expected)) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
+    return arrivalItem(pricing, transportId, articleId, qty);
   });
 }
 

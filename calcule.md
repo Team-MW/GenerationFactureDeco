@@ -165,16 +165,17 @@ montant saisi resterait sans effet. Le camion se recalcule alors sur les article
 
 Un transport peut être créé **avant** l'arrivée de la marchandise (`expected: true`) : c'est un « arrivage à venir ».
 
-- **Aucune formule ne change** : son coût est réparti exactement comme celui d'un transport arrivé (section 4.1).
-- Les pièces rattachées (`truckQty`) ne sont **pas** dans le stock. `stockRows` les expose dans `incoming`, et la page
-  « À commander » les déduit de ce qu'il reste à commander (`toOrder = en attente − onOrder − incoming`).
-- `receiveTransport` (bouton « Arrivé ») ajoute `truckQty` au stock de chaque produit, sert les commandes clients en
-  attente, note le local d'arrivée, puis retire `expected` : le transport devient un transport arrivé.
-- Un produit n'a qu'un seul transport : le rattacher à un nouvel arrivage remplace la part de transport de l'ancien camion.
-
-Attention : les lignes produit reçues par les composants ont donc des `truckCost` / `truckUnits` **déjà
-remplacés** par ceux du transport. La fiche produit n'enregistre jamais ces valeurs comme une saisie manuelle
-quand un transport est choisi (voir `ProductSheet.tsx`, fonction `save`).
+- Son contenu est **sa propre liste** (`Transport.items` : produit + nombre de pièces), et non `truckId` / `truckQty`
+  des produits : le même produit peut ainsi être attendu dans plusieurs camions.
+- **Tant qu'il n'est pas reçu, il ne pèse sur le coût d'aucun produit** : `withTransports` l'ignore.
+  `transportTotals` calcule quand même sa part par pièce (coût ÷ pièces de la liste), pour l'afficher.
+- Ses pièces ne sont **pas** dans le stock. `stockRows` les additionne dans `incoming`, et la page « À commander »
+  les déduit de ce qu'il reste à commander (`toOrder = en attente − onOrder − incoming`).
+- `receiveTransport` (bouton « Arrivé ») ajoute chaque quantité au stock, sert les commandes clients en attente,
+  note le dépôt d'arrivée, **rattache alors les produits au camion** (`truckId`, `truckQty`) puis retire `expected`
+  et `items` : à partir de là, c'est un transport arrivé et la section 4.1 s'applique.
+- Un produit en stock n'a qu'un seul transport : une fois un nouveau camion reçu, sa part de transport devient
+  celle de ce camion, pour toutes ses pièces.
 
 ---
 

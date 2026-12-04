@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronRight, Loader2, PackageCheck, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { deleteTransport, receiveTransport, saveTransport, setArticleTransport } from "@/app/commandes/actions";
+import { deleteTransport, receiveTransport, saveTransport, setArrivalItem, setArticleTransport } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { dateFr, eur } from "@/lib/format";
 import { parseProducts } from "@/lib/orders/csv";
@@ -118,8 +118,9 @@ function AddProduct({ transport, rows, onClose }: { transport: Transport; rows: 
   const [qty, setQty] = useState("1");
   const matches = useMemo(() => {
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
-    return rows.filter((row) => row.truckId !== transport.id && words.every((w) => normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier} ${row.fabric} ${row.colorCode} ${row.orientation}`).includes(w))).slice(0, 8);
-  }, [rows, query, transport.id]);
+    const inside = new Set((transport.items ?? []).map((item) => item.articleId));
+    return rows.filter((row) => (transport.expected ? !inside.has(row.id) : row.truckId !== transport.id) && words.every((w) => normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier} ${row.fabric} ${row.colorCode} ${row.orientation}`).includes(w))).slice(0, 8);
+  }, [rows, query, transport]);
   return (
     <div className="border-t border-slate-100 bg-slate-50 px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +151,7 @@ function AddProduct({ transport, rows, onClose }: { transport: Transport; rows: 
                   <span className="font-medium text-slate-900">{row.name}</span>
                   <span className="ml-2 text-xs text-slate-500">{[row.category, row.dimensions, row.color].filter(Boolean).join(" · ")}</span>
                 </span>
-                <span className="shrink-0 text-xs text-slate-500">{row.truckId ? "déjà dans un autre transport : sera déplacé" : "ajouter"}</span>
+                <span className="shrink-0 text-xs text-slate-500">{row.truckId && !transport.expected ? "déjà dans un autre transport : sera déplacé" : "ajouter"}</span>
               </button>
             </li>
           ))}
@@ -219,7 +220,12 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
           <ul className="divide-y divide-slate-100">
             {transports.map((transport) => {
               const entry = totals.get(transport.id)!;
-              const items = rows.filter((row) => row.truckId === transport.id).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+              // Arrivage à venir : sa propre liste. Transport arrivé : les produits qui lui sont rattachés.
+              const items = (
+                transport.expected
+                  ? (transport.items ?? []).flatMap((item) => rows.filter((row) => row.id === item.articleId).map((row) => ({ row, qty: item.qty })))
+                  : rows.filter((row) => row.truckId === transport.id).map((row) => ({ row, qty: Math.max(1, row.truckQty) }))
+              ).sort((a, b) => a.row.name.localeCompare(b.row.name, "fr"));
               const expanded = !closed.has(transport.id);
               return (
                 <li key={transport.id}>
@@ -254,7 +260,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                       </dl>
                       <div className="flex flex-wrap gap-2">
                         {transport.expected ? (
-                          <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Local d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
+                          <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Dépôt d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
                             <option value="">Arrive à…</option>
                             <option value="portet">Portet</option>
                             <option value="mirail">Mirail</option>
@@ -313,8 +319,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {items.map((row) => {
-                                const qty = Math.max(1, row.truckQty);
+                              {items.map(({ row, qty }) => {
                                 return (
                                   <tr key={row.id}>
                                     <td className="px-4 py-2">
@@ -324,13 +329,13 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                                     <td className="px-3 py-2 text-slate-700">{row.supplier || <span className="text-slate-300">—</span>}</td>
                                     <td className="tabular px-3 py-1">
                                       <div className="flex">
-                                        <QuickEdit value={qty} label={`Pièces de ${row.name} dans ${transport.number}`} done="Quantité mise à jour" save={(next) => setArticleTransport(row.id, transport.id, next)} display={<span className="font-semibold text-slate-900">{qty}</span>} />
+                                        <QuickEdit value={qty} label={`Pièces de ${row.name} dans ${transport.number}`} done="Quantité mise à jour" save={(next) => (transport.expected ? setArrivalItem(transport.id, row.id, Math.max(1, next)) : setArticleTransport(row.id, transport.id, next))} display={<span className="font-semibold text-slate-900">{qty}</span>} />
                                       </div>
                                     </td>
                                     <td className="tabular whitespace-nowrap px-3 py-2 text-right text-slate-700">{eur(entry.perUnit)}</td>
                                     <td className="tabular whitespace-nowrap px-3 py-2 text-right font-medium text-slate-900">{eur(entry.perUnit * qty)}</td>
                                     <td className="px-2 py-1">
-                                      <button type="button" disabled={pending} aria-label={`Retirer ${row.name} de ${transport.number}`} title="Retirer du transport" onClick={() => run(() => setArticleTransport(row.id, "", 0), `${row.name} retiré de ${transport.number}`)} className="grid h-8 w-8 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+                                      <button type="button" disabled={pending} aria-label={`Retirer ${row.name} de ${transport.number}`} title="Retirer du transport" onClick={() => run(() => (transport.expected ? setArrivalItem(transport.id, row.id, 0) : setArticleTransport(row.id, "", 0)), `${row.name} retiré de ${transport.number}`)} className="grid h-8 w-8 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600">
                                         <X size={15} />
                                       </button>
                                     </td>

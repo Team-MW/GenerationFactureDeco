@@ -207,6 +207,11 @@ export interface Transport {
   note: string;
   /** true = arrivage commandé mais pas encore arrivé : ses pièces n'entrent en stock qu'à la réception. Absent = déjà arrivé. */
   expected?: boolean;
+  /**
+   * Contenu d'un arrivage à venir : produits et nombre de pièces. Il vit ici, et non sur les produits, parce qu'un même
+   * produit peut être attendu dans plusieurs camions. À la réception, il est reporté sur les produits (truckId / truckQty).
+   */
+  items?: { articleId: string; qty: number }[];
 }
 
 export interface TransportTotals {
@@ -221,9 +226,17 @@ export interface TransportTotals {
 /** Pour chaque transport : combien de produits et d'articles lui sont rattachés, et la part par article. */
 export function transportTotals(articles: { truckId?: string; truckQty?: number }[], transports: Transport[]): Map<string, TransportTotals> {
   const totals = new Map<string, TransportTotals>(transports.map((transport) => [transport.id, { transport, products: 0, units: 0, perUnit: 0 }]));
+  // Arrivage à venir : son contenu est sa propre liste, les produits n'y sont pas encore rattachés.
+  for (const entry of totals.values()) {
+    if (!entry.transport.expected) continue;
+    for (const item of entry.transport.items ?? []) {
+      entry.products += 1;
+      entry.units += Math.max(1, Math.floor(positive(item.qty)));
+    }
+  }
   for (const article of articles) {
     const entry = article.truckId ? totals.get(article.truckId) : undefined;
-    if (!entry) continue;
+    if (!entry || entry.transport.expected) continue;
     entry.products += 1;
     entry.units += Math.max(1, Math.floor(positive(article.truckQty)));
   }
@@ -241,7 +254,8 @@ export function withTransports<T extends { truckId?: string; truckQty?: number; 
   const totals = transportTotals(articles, transports);
   return articles.map((article) => {
     const entry = article.truckId ? totals.get(article.truckId) : undefined;
-    return entry && entry.units > 0 ? { ...article, truckCost: positive(entry.transport.cost), truckUnits: entry.units } : article;
+    // Un arrivage à venir ne pèse sur le coût d'aucun produit : sa part ne s'applique qu'une fois reçu.
+    return entry && !entry.transport.expected && entry.units > 0 ? { ...article, truckCost: positive(entry.transport.cost), truckUnits: entry.units } : article;
   });
 }
 

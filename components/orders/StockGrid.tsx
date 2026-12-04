@@ -368,7 +368,7 @@ const MISSING: [MissingKey, string][] = [
   ["fabric", "Sans tissu"],
   ["colorCode", "Sans code couleur"],
   ["reference", "Sans référence"],
-  ["location", "Sans local"],
+  ["location", "Sans dépôt"],
 ];
 
 export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
@@ -515,14 +515,14 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             </div>
           ) : null}
           <div className="w-full sm:w-44">
-            <select className={inputClass} aria-label="Filtrer par local" value={place} onChange={(e) => setPlace(e.target.value)}>
-              <option value="">Tous les locaux</option>
+            <select className={inputClass} aria-label="Filtrer par dépôt" value={place} onChange={(e) => setPlace(e.target.value)}>
+              <option value="">Tous les dépôts</option>
               {(["portet", "mirail"] as const).map((key) => (
                 <option key={key} value={key}>
                   {LOCATIONS[key]} ({rows.filter((a) => a.location === key || a.location === "both").length})
                 </option>
               ))}
-              <option value="aucun">Local non renseigné ({rows.filter((a) => !a.location).length})</option>
+              <option value="aucun">Dépôt non renseigné ({rows.filter((a) => !a.location).length})</option>
             </select>
           </div>
           <div className="w-full sm:w-52">
