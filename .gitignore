@@ -44,3 +44,5 @@ IMG_*.PNG
 Decoshop_Catalogue_Showroom*
 Import catalogue*.csv
 IMG_*.HEIC
+Import proforma*.csv
+*PROFORMA*.pdf
