@@ -8,7 +8,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
-import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type ChargeRate, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
+import { VAT_RATE, landedCost, margin as productMargin, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -19,7 +19,7 @@ import { inputClass } from "./bits";
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const num = (s: string) => Number(String(s).replace(/\s/g, "").replace(",", "."));
 
-type SortKey = "name" | "category" | "supplier" | "cost" | "transport" | "price" | "margin" | "stock" | "reserved" | "waiting";
+type SortKey = "name" | "category" | "supplier" | "cost" | "transport" | "auto" | "floor" | "price" | "margin" | "stock" | "reserved" | "waiting";
 type Only = "" | "stock" | "rupture" | "attente" | "prix" | "achat";
 
 const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
@@ -28,6 +28,8 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
   { key: "supplier", label: "Fournisseur" },
   { key: "cost", label: "Achat", numeric: true },
   { key: "transport", label: "Transport", numeric: true },
+  { key: "auto", label: "Prix auto", numeric: true },
+  { key: "floor", label: "Prix plancher", numeric: true },
   { key: "price", label: "Vente TTC", numeric: true },
   { key: "margin", label: "Bénéfice", numeric: true },
   { key: "stock", label: "Disponible", numeric: true },
@@ -88,6 +90,61 @@ export function QuickEdit({ value, label, display, save, done, decimal = false }
   );
 }
 
+type Proposals = Map<string, PriceProposal | null>;
+
+/**
+ * Un repère de prix calculé par le moteur (prix automatique ou prix plancher), avec un bouton pour en faire le prix
+ * de vente. `warn` : le repère est en rouge (prix automatique qui ne couvre pas les frais).
+ */
+function PriceMark({ id, name, value, apply = value, current, warn, note }: { id: string; name: string; value: number; apply?: number; current: number; warn?: boolean; note?: string }) {
+  const { pending, run } = useAction();
+  return (
+    <div className="text-right">
+      <div className={`font-medium ${warn ? "text-rose-700" : "text-slate-900"}`}>{eur(value)}</div>
+      {note ? <div className={`text-[11px] ${warn ? "text-rose-700" : "text-slate-500"}`}>{note}</div> : null}
+      {current !== apply ? (
+        <button type="button" disabled={pending} onClick={() => run(() => setArticlePrice(id, apply), `${name} : ${eur(apply)}`)} aria-label={`Mettre ${name} à ${eur(apply)}`} title={`Mettre le prix de vente à ${eur(apply)}`} className="text-[11px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900 disabled:opacity-50">
+          {pending ? "…" : "appliquer"}
+        </button>
+      ) : (
+        <div className="text-[11px] text-emerald-700">prix actuel</div>
+      )}
+    </div>
+  );
+}
+
+/** Les deux cases « prix automatique » et « prix plancher » d'une ligne du stock. */
+function PriceCells({ article, proposal, pad }: { article: StockRow; proposal: PriceProposal | null | undefined; pad: string }) {
+  const empty = <span className="text-slate-300">—</span>;
+  const label = [article.name, article.dimensions, article.color].filter(Boolean).join(" ");
+  return (
+    <>
+      <td data-prix-propose className={`tabular whitespace-nowrap ${pad} text-right`}>{proposal ? <PriceMark id={article.id} name={label} value={proposal.autoTtc} current={article.price} warn={!proposal.autoCovers} note={proposal.autoCovers ? undefined : "ne couvre pas les frais"} /> : empty}</td>
+      <td data-prix-plancher className={`tabular whitespace-nowrap ${pad} text-right`}>{proposal ? <PriceMark id={article.id} name={label} value={proposal.floorTtc} apply={proposal.floorRoundedTtc} current={article.price} /> : empty}</td>
+    </>
+  );
+}
+
+/** Prix de vente modifiable sur place, signalé en rouge quand il est sous le prix plancher. */
+function SalePrice({ article, proposal }: { article: StockRow; proposal: PriceProposal | null | undefined }) {
+  const below = !!proposal?.belowFloor;
+  return (
+    <>
+      <div className="flex">
+        <QuickEdit
+          decimal
+          value={article.price}
+          label={`Prix de ${article.name} ${article.dimensions} ${article.color}`.trim()}
+          done="Prix enregistré"
+          save={(next) => setArticlePrice(article.id, next)}
+          display={article.price > 0 ? <span className={`font-semibold ${below ? "text-rose-700" : "text-slate-900"}`}>{eur(article.price)}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">À définir</span>}
+        />
+      </div>
+      {below ? <div data-sous-plancher className="pr-2 text-right text-[11px] font-medium text-rose-700">sous le plancher : vente à perte</div> : null}
+    </>
+  );
+}
+
 /** Import d'un fichier de produits : aperçu de ce qui sera créé ou mis à jour, puis confirmation. */
 function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void }) {
   const { pending, run } = useAction();
@@ -124,7 +181,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
         <button type="button" onClick={() => input.current?.click()} className={buttonSecondary}>
           <Upload size={16} /> {file ? "Choisir un autre fichier" : "Choisir un fichier CSV"}
         </button>
-        <p className="min-w-0 flex-1 text-xs text-slate-500">Colonnes reconnues : reference ; nom ; categorie ; dimensions ; coloris ; prix ; stock. Un produit déjà présent (même référence) est mis à jour, jamais créé en double. Un inventaire fournisseur (Modèle, Référence, Couleur / Tissu, Type, Qté ShowRoom, Qté Stock, Fournisseur) est reconnu tout seul.</p>
+        <p className="min-w-0 flex-1 text-xs text-slate-500">Colonnes reconnues : reference ; nom ; categorie ; dimensions ; coloris ; prix ; fournisseur ; prix_achat ; stock ; depot (Portet ou Mirail). Un produit déjà présent (même référence) est mis à jour, jamais créé en double. Un inventaire fournisseur (Modèle, Référence, Couleur / Tissu, Type, Qté ShowRoom, Qté Stock, Fournisseur) est reconnu tout seul.</p>
       </div>
       {inventory ? (
         <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
@@ -221,6 +278,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
               {file.lines.length - updated} nouveau{file.lines.length - updated > 1 ? "x" : ""}, {updated} déjà présent{updated > 1 ? "s" : ""} (fiche mise à jour)
             </li>
             <li>{file.hasPrice ? `${file.lines.filter((l) => !l.price).length} sans prix : ils resteront « à définir »` : "Pas de colonne de prix : les prix existants sont conservés"}</li>
+            {file.lines.some((l) => l.location) ? <li data-depot-import>Dépôt lu dans le fichier : {[...new Set(file.lines.map((l) => locationLabel(l.location)).filter(Boolean))].join(", ")} ({file.lines.filter((l) => l.location).length} produit{file.lines.filter((l) => l.location).length > 1 ? "s" : ""})</li> : null}
             <li>{file.hasStock ? "Quantités lues dans le fichier : elles remplacent le stock disponible" : "Pas de colonne de stock : le stock des produits déjà présents n'est pas modifié"}</li>
           </ul>
           {!file.hasStock && file.lines.length - updated > 0 ? (
@@ -262,7 +320,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
  * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
  * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
  */
-function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine }: { engine?: PriceEngine; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
+function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals }: { engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
   const groups = useMemo(() => {
     const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
     for (const row of list) {
@@ -277,12 +335,16 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
   const head = "px-3 py-2 font-medium";
   return (
     <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
-      <table className="w-full min-w-[980px] border-collapse text-sm">
+      <table className="w-full min-w-[1400px] border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
             <th scope="col" className={head}>Variante</th>
             <th scope="col" className={head}>Tissu / couleur</th>
             <th scope="col" className={head}>Fournisseur</th>
+            <th scope="col" className={`${head} text-right`} title="Prix d'achat HT d'une pièce (prix fournisseur)">Achat</th>
+            <th scope="col" className={`${head} text-right`} title="Prix de vente proposé : prix d'achat × coefficient de vente">Prix auto{engine ? ` (× ${String(engine.pricing.saleCoefficient).replace(".", ",")})` : ""}</th>
+            <th scope="col" className={`${head} text-right`} title="En dessous de ce prix, la vente ne paie plus le produit, son transport et sa part des frais du magasin">Prix plancher</th>
+            <th scope="col" className={`${head} text-right`}>Vente TTC</th>
             <th scope="col" className={`${head} text-right`}>Showroom</th>
             <th scope="col" className={`${head} text-right`}>Réserve</th>
             <th scope="col" className={`${head} text-right`}>Disponible</th>
@@ -297,7 +359,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
           return (
             <tbody key={`${group.category}|${group.name}`} className="divide-y divide-slate-100 border-t border-slate-200">
               <tr className="bg-slate-50/80">
-                <th scope="rowgroup" colSpan={9} className="px-3 py-2 text-left">
+                <th scope="rowgroup" colSpan={13} className="px-3 py-2 text-left">
                   <span className="text-[15px] font-semibold text-slate-900">{group.name}</span>
                   <span className="ml-2 text-xs font-normal text-slate-500">
                     {group.category || "Sans catégorie"} · {group.rows.length} variante{group.rows.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
@@ -308,7 +370,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
               {group.rows.map((article) =>
                 editing === article.id ? (
                   <tr key={article.id}>
-                    <td colSpan={9} className="p-0">
+                    <td colSpan={13} className="p-0">
                       <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => onEdit(null)} />
                     </td>
                   </tr>
@@ -326,6 +388,15 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{article.color || <span className="text-slate-300">—</span>}</td>
                     <td className="px-3 py-1.5 text-slate-700">{article.supplier || <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">à renseigner</span>}</td>
+                    <td className="tabular whitespace-nowrap px-3 py-1">
+                      <div className="flex">
+                        <QuickEdit decimal value={article.cost} label={`Prix d'achat de ${article.name} ${article.dimensions} ${article.color}`} done="Prix d'achat enregistré" save={(next) => setArticleCost(article.id, "cost", next)} display={article.cost > 0 ? <span className="text-slate-900">{eur(article.cost)}</span> : <span className="text-slate-300">—</span>} />
+                      </div>
+                    </td>
+                    <PriceCells article={article} proposal={proposals.get(article.id)} pad="px-3 py-1" />
+                    <td className="tabular whitespace-nowrap px-3 py-1">
+                      <SalePrice article={article} proposal={proposals.get(article.id)} />
+                    </td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.showroom ? "text-slate-900" : "text-slate-300"}`}>{Math.min(article.showroom, article.stock) || "—"}</td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.stock - Math.min(article.showroom, article.stock) ? "text-slate-900" : "text-slate-300"}`}>{article.stock - Math.min(article.showroom, article.stock) || "—"}</td>
                     <td className="tabular px-3 py-1">
@@ -374,6 +445,8 @@ const MISSING: [MissingKey, string][] = [
 export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
   // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
   const engine = pricing && charges ? { pricing, charges } : undefined;
+  // Prix automatique et prix plancher de chaque produit, calculés une fois par le moteur.
+  const proposals: Proposals = useMemo(() => new Map(rows.map((row) => [row.id, pricing && charges ? proposePrice(row, charges, pricing) : null])), [rows, pricing, charges]);
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
   const unitCost = (article: StockRow) => landedCost(article, costItems);
   const [query, setQuery] = useState("");
@@ -415,11 +488,13 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
       if (sort.key === "category") return a.category.localeCompare(b.category, "fr") || byName(a, b);
       if (sort.key === "supplier") return a.supplier.localeCompare(b.supplier, "fr") || byName(a, b);
       // Bénéfice inconnu (prix manquant) : toujours en bas du classement.
+      if (sort.key === "auto") return (proposals.get(a.id)?.autoTtc ?? -Infinity) - (proposals.get(b.id)?.autoTtc ?? -Infinity) || byName(a, b);
+      if (sort.key === "floor") return (proposals.get(a.id)?.floorTtc ?? -Infinity) - (proposals.get(b.id)?.floorTtc ?? -Infinity) || byName(a, b);
       if (sort.key === "margin") return (articleMargin(a)?.amount ?? -Infinity) - (articleMargin(b)?.amount ?? -Infinity) || byName(a, b);
       return a[sort.key] - b[sort.key] || byName(a, b);
     };
     return filtered.sort((a, b) => (sort.desc ? -compare(a, b) : compare(a, b)));
-  }, [rows, query, category, supplier, fabric, missing, place, only, sort]);
+  }, [rows, query, category, supplier, fabric, missing, place, only, sort, proposals]);
 
   const units = rows.reduce((t, a) => t + a.stock, 0);
   const reserved = rows.reduce((t, a) => t + a.reserved, 0);
@@ -597,6 +672,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
         ) : view === "modele" ? (
           <ModelView
+            proposals={proposals}
             transports={transports}
             engine={engine}
             list={list}
@@ -610,13 +686,13 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
           />
         ) : (
           <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
-            <table className="w-full min-w-[1380px] border-collapse text-sm">
+            <table className="w-full min-w-[1600px] border-collapse text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
                 <tr>
                   {COLUMNS.map((column) => (
                     <th key={column.key} scope="col" aria-sort={sort.key === column.key ? (sort.desc ? "descending" : "ascending") : "none"} className={`px-3 py-2.5 font-medium ${column.numeric ? "text-right" : ""}`}>
                       <button type="button" onClick={() => toggleSort(column.key)} className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-900 ${sort.key === column.key ? "text-slate-900" : ""}`}>
-                        {column.label}
+                        {column.key === "auto" && pricing ? `Prix auto (× ${String(pricing.saleCoefficient).replace(".", ",")})` : column.label}
                         {sort.key === column.key ? sort.desc ? <ArrowDown size={12} /> : <ArrowUp size={12} /> : <ChevronsUpDown size={12} className="text-slate-300" />}
                       </button>
                     </th>
@@ -672,17 +748,9 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
                           </div>
                         </td>
                       ))}
+                      <PriceCells article={article} proposal={proposals.get(article.id)} pad="px-3 py-1.5" />
                       <td className="tabular whitespace-nowrap px-3 py-1.5">
-                        <div className="flex">
-                          <QuickEdit
-                            decimal
-                            value={article.price}
-                            label={`Prix de ${article.name}`}
-                            done="Prix enregistré"
-                            save={(next) => setArticlePrice(article.id, next)}
-                            display={article.price > 0 ? <span className="font-semibold text-slate-900">{eur(article.price)}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">À définir</span>}
-                          />
-                        </div>
+                        <SalePrice article={article} proposal={proposals.get(article.id)} />
                       </td>
                       <td className="tabular whitespace-nowrap px-3 py-2.5 text-right">
                         {margin ? (

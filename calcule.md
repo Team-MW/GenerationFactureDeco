@@ -383,6 +383,27 @@ Fonctions : `coefficientPrice(cost, coefficient)` et `priceAfterCost(price, oldC
 **Exemple** — coefficient 2 : achat 500 € → vente 1 000 €. L'achat passe à 600 € → vente 1 200 €. Le magasin fixe
 1 500 € à la main, puis l'achat passe à 700 € → le prix reste 1 500 €.
 
+**Les deux repères côte à côte** — fonction `proposePrice(article, charges, settings)`, `null` sans prix d'achat :
+
+| Champ | Sens |
+|---|---|
+| `autoTtc` | prix automatique : achat × coefficient de vente |
+| `floorTtc` | prix plancher de `recommend` (coût de revient, donc **transport du camion compris**, + part de charges + frais de vente) |
+| `floorRoundedTtc` | prix plancher arrondi au-dessus (réglage `rounding`) : c'est lui qu'applique le bouton « appliquer » du plancher |
+| `autoNet` | ce qu'il reste au prix automatique, tous frais payés (négatif = perte) |
+| `autoCovers` | le prix automatique est-il au moins égal au prix plancher ? |
+| `safeTtc` | prix sans perte : le prix automatique, ou `floorRoundedTtc` s'il est plus haut |
+| `belowFloor` | le prix de vente **actuel** est sous le prix plancher |
+
+Le prix automatique reste « achat × coefficient » même s'il est sous le plancher : il est alors affiché en rouge
+(« ne couvre pas les frais ») et c'est au magasin de choisir. Affiché dans l'onglet Stock (vues « Par modèle » et
+« Prix et coûts », colonnes « Prix auto » et « Prix plancher » avec un bouton « appliquer »), dans l'onglet PVC
+(colonne « Prix auto ») et dans la fiche du produit. Les frais de livraison chez le client ne sont comptés que
+s'ils figurent dans les charges du magasin (carburant, véhicule, chauffeur).
+
+**Exemple** — achat 500 €, coefficient 2, charges 46,24 % : prix automatique 1 000 €, plancher 1 116,07 €
+(arrondi 1 120 €), perte de 52 € au prix automatique. Avec 10 % de charges : plancher 666,67 €, il reste 250 €.
+
 ### 8.3 Simulateur
 
 Dans l'onglet PVC, le bénéfice visé et le chiffre d'affaires mensuel peuvent être modifiés **sans être

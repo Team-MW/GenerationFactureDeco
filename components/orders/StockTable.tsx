@@ -234,7 +234,16 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
               Prix plancher (minimum) : <strong className="tabular text-slate-900">{eur(advice.floorTtc)}</strong>
             </span>
           ) : null}
-          {advice && num(price) > 0 && num(price) < advice.floorTtc ? <span className="font-medium text-rose-700">Le prix de vente est sous le prix plancher.</span> : null}
+          {advice ? (
+            <span className="text-slate-500">
+              coût de revient {eur(advice.cost)} (achat + transport){engine && engine.charges.rate > 0 ? ` + ${Math.round(engine.charges.rate * 100)} % de frais du magasin` : ""}
+            </span>
+          ) : null}
+          {advice?.current ? (
+            <span data-reste className={`font-medium ${advice.current.net < 0 ? "text-rose-700" : "text-emerald-700"}`}>
+              {advice.current.net < 0 ? `À ce prix de vente : perte de ${eur(-advice.current.net)} par pièce, il est sous le prix plancher.` : `À ce prix de vente : il reste ${eur(advice.current.net)} par pièce, tous frais payés.`}
+            </span>
+          ) : null}
           {num(price) !== autoPrice ? (
             <button
               type="button"

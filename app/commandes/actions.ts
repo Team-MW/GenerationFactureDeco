@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
-import { DELIVERY_MODES, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
+import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
@@ -498,6 +498,8 @@ export interface ImportedArticle {
   transport?: number | null;
   supplier?: string;
   stock: number | null;
+  /** Dépôt (« portet », « mirail », « both ») ; vide ou absent = on ne touche pas au dépôt existant. */
+  location?: string;
 }
 
 /**
@@ -535,6 +537,9 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
           }
           if (transport !== null) existing.transport = transport;
           if (clean(row.supplier, 80)) existing.supplier = clean(row.supplier, 80);
+          // Dépôt lu dans le fichier (« Inventaire Portet ») : un produit déjà noté dans l'autre dépôt est dans les deux.
+          const place = LOCATIONS[String(row.location ?? "")] ? String(row.location) : "";
+          if (place) existing.location = existing.location && existing.location !== place ? "both" : place;
           if (row.stock !== null && row.stock !== undefined) {
             const next = quantity(row.stock);
             restocked ||= next > existing.stock;
@@ -542,7 +547,7 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
           }
           updated += 1;
         } else {
-          const article = makeArticle(db, { name, reference, category: row.category, dimensions: row.dimensions, color: row.color, price: price ?? 0, cost: cost ?? 0, transport: transport ?? 0, supplier: row.supplier, stock: row.stock === null || row.stock === undefined ? initial : quantity(row.stock) });
+          const article = makeArticle(db, { name, reference, category: row.category, dimensions: row.dimensions, color: row.color, price: price ?? 0, cost: cost ?? 0, transport: transport ?? 0, supplier: row.supplier, location: row.location, stock: row.stock === null || row.stock === undefined ? initial : quantity(row.stock) });
           article.price = priceAfterCost(article.price, 0, article.cost, saleCoefficient);
           if (reference) byReference.set(reference.toLowerCase(), article);
           restocked ||= article.stock > 0;

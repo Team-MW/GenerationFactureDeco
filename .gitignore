@@ -46,3 +46,5 @@ Import catalogue*.csv
 IMG_*.HEIC
 Import proforma*.csv
 *PROFORMA*.pdf
+Import prix*.csv
+PHOTO-*.jpg

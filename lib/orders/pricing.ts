@@ -387,6 +387,37 @@ export function recommend(article: CostInput & { price: number }, charges: Charg
   return { cost, floorHt, floorTtc, advisedHt, advisedTtc, salesRate, current, status };
 }
 
+export interface PriceProposal {
+  /** Prix de vente automatique TTC : prix d'achat × coefficient de vente. */
+  autoTtc: number;
+  /** Prix plancher TTC : en dessous, la vente ne paie plus le produit, son transport et sa part de charges. */
+  floorTtc: number;
+  /** Prix plancher arrondi au-dessus (réglage « arrondi ») : le plus petit prix rond qui ne perd pas d'argent. */
+  floorRoundedTtc: number;
+  /** Ce qu'il reste au prix automatique, une fois le coût de revient, les frais de vente et les charges payés. */
+  autoNet: number;
+  /** Le prix automatique couvre-t-il le prix plancher ? */
+  autoCovers: boolean;
+  /** Prix à proposer sans perte : le prix automatique, ou le prix plancher arrondi au-dessus s'il est plus haut. */
+  safeTtc: number;
+  /** Le prix de vente actuel est-il sous le prix plancher ? false sans prix de vente. */
+  belowFloor: boolean;
+}
+
+/**
+ * Les deux repères de prix d'un produit, côte à côte : le prix automatique (achat × coefficient) et le prix plancher.
+ * null tant que le prix d'achat n'est pas renseigné.
+ */
+export function proposePrice(article: CostInput & { price: number }, charges: ChargeRate, settings: Pick<PricingSettings, "targetMargin" | "rounding" | "saleCoefficient"> & { costItems?: CostItem[] }, vatRate = VAT_RATE): PriceProposal | null {
+  const autoTtc = coefficientPrice(positive(article.cost), settings.saleCoefficient);
+  const atAuto = recommend({ ...article, price: autoTtc }, charges, settings, vatRate);
+  if (!atAuto) return null;
+  const floorTtc = atAuto.floorTtc;
+  const floorRoundedTtc = roundUp(floorTtc, settings.rounding);
+  const autoCovers = autoTtc >= floorTtc;
+  return { autoTtc, floorTtc, floorRoundedTtc, autoNet: atAuto.current?.net ?? 0, autoCovers, safeTtc: autoCovers ? autoTtc : floorRoundedTtc, belowFloor: article.price > 0 && article.price < floorTtc };
+}
+
 export const STATUS_LABEL: Record<PriceStatus, string> = {
   "sans-cout": "Coût à renseigner",
   "sans-prix": "Prix à fixer",

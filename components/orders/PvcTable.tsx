@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { applyPrices, setArticlePrice } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
-import { STATUS_LABEL, chargeRate, recommend, transportTotals, type PriceStatus, type PricingSettings } from "@/lib/orders/pricing";
+import { STATUS_LABEL, chargeRate, proposePrice, recommend, transportTotals, type PriceStatus, type PricingSettings } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
@@ -68,7 +68,7 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
     () =>
       rows.map((row) => {
         const advice = recommend(row, charges, settings, vatRate);
-        return { row, advice, status: (advice?.status ?? "sans-cout") as PriceStatus, gap: advice && row.price > 0 ? row.price - advice.advisedTtc : null };
+        return { row, advice, proposal: proposePrice(row, charges, settings, vatRate), status: (advice?.status ?? "sans-cout") as PriceStatus, gap: advice && row.price > 0 ? row.price - advice.advisedTtc : null };
       }),
     [rows, charges, settings, vatRate],
   );
@@ -252,12 +252,13 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit. Ajoutez-les d'abord dans l'onglet Stock." : "Aucun produit ne correspond."}</p>
         ) : (
           <div className="max-h-[calc(100dvh-150px)] min-h-[420px] overflow-auto">
-            <table className="w-full min-w-[1320px] border-collapse text-sm">
+            <table className="w-full min-w-[1460px] border-collapse text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
                 <tr>
                   {header("name", "Produit", false)}
                   {header("cost", "Coût de revient")}
                   <th scope="col" className="px-2.5 py-2.5 text-right font-medium">Part de charges</th>
+                  <th scope="col" className="px-2.5 py-2.5 text-right font-medium" title="Prix d'achat × coefficient de vente">Prix auto (× {String(pricing.saleCoefficient).replace(".", ",")})</th>
                   {header("floor", "Prix plancher TTC")}
                   {header("advised", "Prix conseillé TTC")}
                   {header("price", "Prix actuel TTC")}
@@ -268,7 +269,7 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {list.map(({ row, advice, status: state, gap }) => (
+                {list.map(({ row, advice, proposal, status: state, gap }) => (
                   <tr key={row.id} className="hover:bg-slate-50/70">
                     <td className="px-2.5 py-2">
                       <button type="button" onClick={() => setOpenId(row.id)} aria-label={`Ouvrir la fiche de ${row.name}`} title="Ouvrir la fiche complète" className="text-left font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900">
@@ -278,6 +279,21 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
                     </td>
                     <td className="tabular whitespace-nowrap px-2.5 py-2 text-right text-slate-900">{advice ? eur(advice.cost) : dash}</td>
                     <td className="tabular whitespace-nowrap px-2.5 py-2 text-right text-slate-600">{advice?.current ? eur(advice.current.charges) : advice ? eur(advice.floorHt - advice.cost) : dash}</td>
+                    <td data-prix-propose className="tabular whitespace-nowrap px-2.5 py-2 text-right">
+                      {proposal ? (
+                        <>
+                          <div className={`font-medium ${proposal.autoCovers ? "text-slate-900" : "text-rose-700"}`}>{eur(proposal.autoTtc)}</div>
+                          <div className={`text-[11px] ${proposal.autoCovers ? "text-slate-500" : "text-rose-700"}`}>{proposal.autoCovers ? `reste ${eur(proposal.autoNet)}` : `perte de ${eur(-proposal.autoNet)}`}</div>
+                          {row.price !== proposal.autoTtc ? (
+                            <button type="button" disabled={pending} onClick={() => run(() => setArticlePrice(row.id, proposal.autoTtc), `${row.name} : ${eur(proposal.autoTtc)}`)} aria-label={`Mettre ${row.name} au prix automatique`} className="text-[11px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900 disabled:opacity-50">
+                              appliquer
+                            </button>
+                          ) : null}
+                        </>
+                      ) : (
+                        dash
+                      )}
+                    </td>
                     <td className="tabular whitespace-nowrap px-2.5 py-2 text-right">
                       {advice ? (
                         <>
