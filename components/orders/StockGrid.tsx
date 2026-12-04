@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
 import { isInventory, matchInventory, parseInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { toast } from "@/lib/client";
@@ -479,6 +479,16 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
   const unitCost = (article: StockRow) => landedCost(article, costItems);
   const [query, setQuery] = useState("");
+  // Haut de page réduit : il ne reste que la recherche. Le choix est gardé sur cet appareil.
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (window.localStorage.getItem("stock-haut-reduit") === "1") setCompact(true);
+  }, []);
+  const toggleCompact = () => {
+    const next = !compact;
+    setCompact(next);
+    window.localStorage.setItem("stock-haut-reduit", next ? "1" : "0");
+  };
   const [category, setCategory] = useState("");
   const [only, setOnly] = useState<Only>("");
   const [supplier, setSupplier] = useState("");
@@ -560,8 +570,12 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     URL.revokeObjectURL(url);
   };
 
+  // Filtres choisis qui ne se voient plus quand le haut est réduit.
+  const hidden = [category, supplier, fabric, missing, place, only].filter(Boolean).length;
+
   return (
     <>
+      {compact ? null : (
       <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-5">
         <Tile label="Produits" value={String(rows.length)} hint={`${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
         <Tile label="Pièces" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
@@ -573,6 +587,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
           hint={costed.length ? `${costedValue > 0 ? `${Math.round((profit / costedValue) * 100)} % de marge` : "aucune pièce chiffrée en magasin"}${noCost ? ` · ${noCost} produit${noCost > 1 ? "s" : ""} sans prix d'achat` : ""}` : "vente HT − coût de revient"}
         />
       </div>
+      )}
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-3 md:px-4">
@@ -580,6 +595,11 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : nom, catégorie, coloris, référence…" aria-label="Rechercher dans le stock" className={`${inputClass} pl-9`} />
           </div>
+          <button type="button" data-reduire onClick={toggleCompact} aria-expanded={!compact} className={buttonSecondary} title={compact ? "Afficher les chiffres, les filtres et les boutons" : "Ne garder que la barre de recherche"}>
+            {compact ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {compact ? `Afficher les filtres${hidden ? ` (${hidden} actif${hidden > 1 ? "s" : ""})` : ""}` : "Réduire"}
+          </button>
+          {compact ? null : (
+          <>
           {categories.length > 0 ? (
             <div className="w-full sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
@@ -639,6 +659,8 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
               ))}
             </select>
           </div>
+          </>
+          )}
           {category || supplier || fabric || missing || place || only || query ? (
             <button
               type="button"
@@ -656,6 +678,12 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
               <X size={16} /> Effacer les filtres
             </button>
           ) : null}
+          {compact ? (
+            <span className="tabular text-xs text-slate-500">
+              {list.length} ligne{list.length > 1 ? "s" : ""} affichée{list.length > 1 ? "s" : ""}
+            </span>
+          ) : (
+          <>
           <button type="button" onClick={() => togglePanel("create")} className={buttonPrimary}>
             {panel === "create" ? <X size={16} /> : <Plus size={16} />} {panel === "create" ? "Fermer" : "Ajouter un produit"}
           </button>
@@ -693,10 +721,12 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
               {list.length} ligne{list.length > 1 ? "s" : ""} affichée{list.length > 1 ? "s" : ""}
             </span>
           </div>
+          </>
+          )}
         </div>
         {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
-        {engine ? <FeesCoefficient engine={engine} /> : null}
+        {engine && !compact ? <FeesCoefficient engine={engine} /> : null}
 
         {list.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
