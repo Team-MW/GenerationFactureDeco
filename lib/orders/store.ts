@@ -106,6 +106,12 @@ interface OrderRow {
 type Sheet = Pick<Article, "category" | "dimensions" | "color" | "supplier" | "fabric" | "colorCode" | "orientation" | "showroom" | "cost" | "transport" | "truckCost" | "truckUnits" | "truckId" | "truckQty" | "customsRate" | "customsFixed" | "fees" | "extras">;
 type Sheets = Record<string, Partial<Sheet>>;
 const SHEETS_KEY = "gestion_fiches";
+/**
+ * Local de stockage de chaque produit (identifiant d'article → « portet », « mirail » ou « both »), enregistré dans la
+ * table des paramètres : aucune colonne à ajouter à la base.
+ */
+const LOCATIONS_KEY = "gestion_locaux";
+type Locations = Record<string, string>;
 const sheetOf = (a: Article): Sheet => ({ category: a.category, dimensions: a.dimensions, color: a.color, supplier: a.supplier, fabric: a.fabric, colorCode: a.colorCode, orientation: a.orientation, showroom: a.showroom, cost: a.cost, transport: a.transport, truckCost: a.truckCost, truckUnits: a.truckUnits, truckId: a.truckId, truckQty: a.truckQty, customsRate: a.customsRate, customsFixed: a.customsFixed, fees: a.fees, extras: a.extras });
 
 const articleFromRow = (r: ArticleRow, sheet: Partial<Sheet> | undefined): Article => ({
@@ -120,6 +126,7 @@ const articleFromRow = (r: ArticleRow, sheet: Partial<Sheet> | undefined): Artic
   colorCode: typeof sheet?.colorCode === "string" ? sheet.colorCode : "",
   orientation: typeof sheet?.orientation === "string" ? sheet.orientation : "",
   showroom: Math.max(0, Math.floor(Number(sheet?.showroom ?? 0) || 0)),
+  location: "",
   cost: Number(sheet?.cost ?? 0) || 0,
   transport: Number(sheet?.transport ?? 0) || 0,
   truckCost: Number(sheet?.truckCost ?? 0) || 0,
@@ -225,10 +232,12 @@ const orderToRow = (o: Order): OrderRow => ({
 });
 
 async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean }> {
-  const [loaded, storedSheets] = await Promise.all([
+  const [loaded, storedSheets, storedLocations] = await Promise.all([
     rpc<{ version?: number; counters?: Db["counters"]; depot?: Db["depot"]; articles?: ArticleRow[]; orders?: OrderRow[] } | null>("gestion_load"),
     readValue<Sheets>(SHEETS_KEY),
+    readValue<Locations>(LOCATIONS_KEY),
   ]);
+  const locations = storedLocations ?? {};
   const raw = loaded ?? {};
   const sheets = storedSheets ?? {};
   // Script DB/07 lancé : la fiche est dans les colonnes de l'article, le bloc « gestion_fiches » n'est plus utilisé.
@@ -237,7 +246,7 @@ async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean
     version: Number(raw.version ?? 0),
     columns,
     db: {
-      articles: (raw.articles ?? []).map((row) => articleFromRow(row, columns ? sheetFromColumns(row) : sheets[row.id])),
+      articles: (raw.articles ?? []).map((row) => ({ ...articleFromRow(row, columns ? sheetFromColumns(row) : sheets[row.id]), location: typeof locations[row.id] === "string" ? locations[row.id] : "" })),
       orders: (raw.orders ?? []).map(orderFromRow),
       counters: raw.counters ?? {},
       depot: raw.depot ?? null,
@@ -254,7 +263,9 @@ async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
     const { db, version, columns } = await loadRemote();
     const before = new Map<string, string>();
     const sheetsBefore = new Map<string, string>();
+    const locationsBefore = new Map<string, string>();
     for (const a of db.articles) {
+      locationsBefore.set(a.id, a.location);
       before.set(`a:${a.id}`, JSON.stringify(a));
       sheetsBefore.set(a.id, JSON.stringify(sheetOf(a)));
     }
@@ -273,6 +284,16 @@ async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
       const sheets = (await readValue<Sheets>(SHEETS_KEY)) ?? {};
       for (const article of changedSheets) sheets[article.id] = sheetOf(article);
       await writeValue(SHEETS_KEY, sheets);
+    }
+    // Local de stockage : écrit à part, seulement quand il a changé (un nouveau produit sans local n'écrit rien).
+    const moved = db.articles.filter((a) => (locationsBefore.get(a.id) ?? "") !== (a.location ?? ""));
+    if (moved.length > 0) {
+      const locations = (await readValue<Locations>(LOCATIONS_KEY)) ?? {};
+      for (const article of moved) {
+        if (article.location) locations[article.id] = article.location;
+        else delete locations[article.id];
+      }
+      await writeValue(LOCATIONS_KEY, locations);
     }
     const saved = await rpc<boolean>("gestion_save", {
       p_version: version,
@@ -406,6 +427,7 @@ function withArticleDefaults(article: Article): Article {
   article.colorCode ??= "";
   article.orientation ??= "";
   article.showroom ??= 0;
+  article.location ??= "";
   article.cost ??= 0;
   article.transport ??= 0;
   article.truckCost ??= 0;

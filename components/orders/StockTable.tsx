@@ -3,6 +3,7 @@
 import { Check, Loader2, Plus } from "lucide-react";
 import { useState } from "react";
 import { adjustStock, createArticle, updateArticle } from "@/app/commandes/actions";
+import { LOCATIONS } from "@/lib/orders/logic";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Article } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
@@ -28,14 +29,15 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
   const [colorCode, setColorCode] = useState(article?.colorCode ?? "");
   const [orientation, setOrientation] = useState(article?.orientation ?? "");
   const [showroom, setShowroom] = useState(article?.showroom ? String(article.showroom) : "");
+  const [location, setLocation] = useState(article?.location ?? "");
   const [stock, setStock] = useState("0");
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     run(
       async () => {
         const result = article
-          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)) })
-          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), stock: Math.floor(num(stock)) });
+          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location })
+          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location, stock: Math.floor(num(stock)) });
         if (result.ok) onClose();
         return result;
       },
@@ -44,6 +46,9 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
   };
   return (
     <form onSubmit={submit} className="grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50 p-4 sm:grid-cols-6">
+      <p className="col-span-2 text-xs text-slate-600 sm:col-span-6">
+        Seul le nom est obligatoire. Le reste peut être ajouté plus tard : cliquez sur le crayon à côté du produit, ou retrouvez les fiches incomplètes avec le filtre « Fiches à compléter ».
+      </p>
       <label className="col-span-2 sm:col-span-3">
         <span className="mb-1 block text-xs font-medium text-slate-700">Nom du produit</span>
         <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
@@ -97,6 +102,17 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
           <option value="AD">Angle droit (AD)</option>
           <option value="AG">Angle gauche (AG)</option>
           {orientation && orientation !== "AD" && orientation !== "AG" ? <option value={orientation}>{orientation} (à vérifier)</option> : null}
+        </select>
+      </label>
+      <label>
+        <span className="mb-1 block text-xs font-medium text-slate-700">Local de stockage</span>
+        <select className={inputClass} aria-label="Local de stockage" value={location} onChange={(e) => setLocation(e.target.value)}>
+          <option value="">Non renseigné</option>
+          {Object.entries(LOCATIONS).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       <label>

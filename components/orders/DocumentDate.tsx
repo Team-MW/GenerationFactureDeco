@@ -18,7 +18,7 @@ export default function DocumentDate({ orderId, kind, value, today }: { orderId:
         key={value}
         type="date"
         aria-label={label}
-        className={`${inputClass} w-44`}
+        className={inputClass}
         defaultValue={value}
         max={today}
         disabled={pending}

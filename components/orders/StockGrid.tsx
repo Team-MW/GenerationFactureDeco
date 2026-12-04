@@ -7,6 +7,7 @@ import { isInventory, matchInventory, parseInventory, type InventoryLine } from 
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
+import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
 import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type CostItem } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
@@ -316,6 +317,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers }: { list: Sto
                           <Pencil size={13} />
                         </button>
                         {article.orientation && article.orientation !== "AD" && article.orientation !== "AG" ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">côté à vérifier</span> : null}
+                        {article.location ? <span data-local className="whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">{locationLabel(article.location)}</span> : null}
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{article.color || <span className="text-slate-300">—</span>}</td>
@@ -350,6 +352,21 @@ function ModelView({ list, editing, onEdit, categories, suppliers }: { list: Sto
 }
 
 /** Tout le stock dans un seul grand tableau : recherche, filtres, tri, comptage, prix, ajout, import et export. */
+// Valeur du filtre « sans catégorie » / « sans fournisseur » (aucun vrai nom ne peut valoir ça).
+const NONE = "__aucun__";
+// Informations facultatives d'une fiche, qu'on peut laisser vides à la création puis retrouver ici pour les compléter.
+type MissingKey = "category" | "supplier" | "dimensions" | "color" | "fabric" | "colorCode" | "reference" | "location";
+const MISSING: [MissingKey, string][] = [
+  ["category", "Sans catégorie"],
+  ["supplier", "Sans fournisseur"],
+  ["dimensions", "Sans dimensions"],
+  ["color", "Sans coloris"],
+  ["fabric", "Sans tissu"],
+  ["colorCode", "Sans code couleur"],
+  ["reference", "Sans référence"],
+  ["location", "Sans local"],
+];
+
 export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; costItems?: CostItem[] }) {
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
   const unitCost = (article: StockRow) => landedCost(article, costItems);
@@ -357,6 +374,11 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
   const [category, setCategory] = useState("");
   const [only, setOnly] = useState<Only>("");
   const [supplier, setSupplier] = useState("");
+  // Local de stockage : « portet », « mirail », ou « aucun » pour les produits pas encore rangés.
+  const [place, setPlace] = useState("");
+  const [fabric, setFabric] = useState("");
+  // Information manquante recherchée (clé de MISSING), pour compléter les fiches plus tard.
+  const [missing, setMissing] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "category", desc: false });
   const [panel, setPanel] = useState<"" | "create" | "import">("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -365,15 +387,20 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
 
   const categories = useMemo(() => [...new Set(rows.map((a) => a.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const suppliers = useMemo(() => [...new Set(rows.map((a) => a.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
+  const fabrics = useMemo(() => [...new Set(rows.map((a) => a.fabric).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const list = useMemo(() => {
     // Chaque mot saisi doit se retrouver dans le nom, la catégorie, les dimensions, le coloris ou la référence.
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
     const filtered = rows
-      .filter((a) => !category || a.category === category)
-      .filter((a) => !supplier || a.supplier === supplier)
+      .filter((a) => !category || (category === NONE ? !a.category : a.category === category))
+      .filter((a) => !supplier || (supplier === NONE ? !a.supplier : a.supplier === supplier))
+      .filter((a) => !fabric || a.fabric === fabric)
+      .filter((a) => !missing || !a[missing as MissingKey])
+      // Un produit présent dans les deux locaux ressort dans l'un comme dans l'autre.
+      .filter((a) => (!place ? true : place === "aucun" ? !a.location : a.location === place || a.location === "both"))
       .filter((a) => (only === "stock" ? a.stock > 0 : only === "rupture" ? a.stock === 0 : only === "attente" ? a.waiting > 0 : only === "prix" ? a.price === 0 : only === "achat" ? a.cost === 0 : true))
       .filter((a) => {
-        const text = normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier} ${a.fabric} ${a.colorCode} ${a.orientation}`);
+        const text = normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier} ${a.fabric} ${a.colorCode} ${a.orientation} ${locationLabel(a.location)}`);
         return words.every((w) => text.includes(w));
       });
     const byName = (a: StockRow, b: StockRow) => a.name.localeCompare(b.name, "fr") || a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr");
@@ -386,7 +413,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
       return a[sort.key] - b[sort.key] || byName(a, b);
     };
     return filtered.sort((a, b) => (sort.desc ? -compare(a, b) : compare(a, b)));
-  }, [rows, query, category, supplier, only, sort]);
+  }, [rows, query, category, supplier, fabric, missing, place, only, sort]);
 
   const units = rows.reduce((t, a) => t + a.stock, 0);
   const reserved = rows.reduce((t, a) => t + a.reserved, 0);
@@ -444,7 +471,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : nom, catégorie, coloris, référence…" aria-label="Rechercher dans le stock" className={`${inputClass} pl-9`} />
           </div>
           {categories.length > 0 ? (
-            <div className="w-full sm:w-56">
+            <div className="w-full sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">Toutes les catégories</option>
                 {categories.map((c) => (
@@ -452,6 +479,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                     {c} ({rows.filter((a) => a.category === c).length})
                   </option>
                 ))}
+                {rows.some((a) => !a.category) ? <option value={NONE}>Sans catégorie ({rows.filter((a) => !a.category).length})</option> : null}
               </select>
             </div>
           ) : null}
@@ -464,8 +492,59 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                     {name} ({rows.filter((a) => a.supplier === name).length})
                   </option>
                 ))}
+                {rows.some((a) => !a.supplier) ? <option value={NONE}>Sans fournisseur ({rows.filter((a) => !a.supplier).length})</option> : null}
               </select>
             </div>
+          ) : null}
+          {fabrics.length > 0 ? (
+            <div className="w-full sm:w-44">
+              <select className={inputClass} aria-label="Filtrer par tissu" value={fabric} onChange={(e) => setFabric(e.target.value)}>
+                <option value="">Tous les tissus</option>
+                {fabrics.map((name) => (
+                  <option key={name} value={name}>
+                    {name} ({rows.filter((a) => a.fabric === name).length})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <div className="w-full sm:w-44">
+            <select className={inputClass} aria-label="Filtrer par local" value={place} onChange={(e) => setPlace(e.target.value)}>
+              <option value="">Tous les locaux</option>
+              {(["portet", "mirail"] as const).map((key) => (
+                <option key={key} value={key}>
+                  {LOCATIONS[key]} ({rows.filter((a) => a.location === key || a.location === "both").length})
+                </option>
+              ))}
+              <option value="aucun">Local non renseigné ({rows.filter((a) => !a.location).length})</option>
+            </select>
+          </div>
+          <div className="w-full sm:w-52">
+            <select className={inputClass} aria-label="Fiches à compléter" value={missing} onChange={(e) => setMissing(e.target.value)}>
+              <option value="">Fiches à compléter…</option>
+              {MISSING.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label} ({rows.filter((a) => !a[key]).length})
+                </option>
+              ))}
+            </select>
+          </div>
+          {category || supplier || fabric || missing || place || only || query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCategory("");
+                setSupplier("");
+                setFabric("");
+                setMissing("");
+                setPlace("");
+                setOnly("");
+                setQuery("");
+              }}
+              className={buttonSecondary}
+            >
+              <X size={16} /> Effacer les filtres
+            </button>
           ) : null}
           <button type="button" onClick={() => togglePanel("create")} className={buttonPrimary}>
             {panel === "create" ? <X size={16} /> : <Plus size={16} />} {panel === "create" ? "Fermer" : "Ajouter un produit"}
@@ -566,6 +645,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                           </button>
                         </div>
                         {article.dimensions || article.color ? <div className="text-xs text-slate-600">{[article.dimensions, article.color].filter(Boolean).join(" · ")}</div> : null}
+                        {article.location ? <div className="mt-0.5"><span data-local className="whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">{locationLabel(article.location)}</span></div> : null}
                         {article.reference ? <div className="tabular max-w-[340px] truncate text-[11px] text-slate-400">{article.reference}</div> : null}
                       </td>
                       <td className="px-3 py-2.5 text-slate-700">{article.category || <span className="text-slate-400">—</span>}</td>

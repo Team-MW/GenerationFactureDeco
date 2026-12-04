@@ -33,6 +33,11 @@ export const SHOPS: Record<ShopId, { label: string; address: string }> = {
   paris: { label: "DECOSHOP PARIS", address: "RUE JEAN PIERRE TIMBAUD 78520 LIMAY" },
 };
 
+/** Les locaux où le stock est rangé. « both » : le produit est présent dans les deux. */
+export const LOCATIONS: Record<string, string> = { portet: "Portet", mirail: "Mirail", both: "Portet et Mirail" };
+/** « Portet », « Mirail »… ou vide si le local n'est pas renseigné. */
+export const locationLabel = (location: string | undefined) => LOCATIONS[location ?? ""] ?? "";
+
 /** Formules de livraison et leur tarif de base (TTC). */
 export const DELIVERY_MODES: Record<DeliveryMode, { label: string; short: string; price: number; hint: string }> = {
   retrait: { label: "Retrait sur place", short: "Retrait", price: 0, hint: "Le client vient chercher sa commande" },

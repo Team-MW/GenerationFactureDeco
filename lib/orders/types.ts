@@ -42,6 +42,8 @@ export interface Article {
   orientation: string;
   /** Pièces exposées au showroom, comprises dans le stock disponible. */
   showroom: number;
+  /** Local où le produit est rangé : « portet », « mirail », « both » (les deux), ou vide si non renseigné. */
+  location: string;
   /** Quantité disponible (non réservée par une commande). */
   stock: number;
   createdAt: string;
@@ -68,6 +70,7 @@ export interface ArticleInput {
   colorCode?: string;
   orientation?: string;
   showroom?: number;
+  location?: string;
   category?: string;
   dimensions?: string;
   color?: string;

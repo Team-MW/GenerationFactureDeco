@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DELIVERY_MODES, articleLabel, cleanTime, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
+import { DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
 import type { Article, Db, Order, OrderInput } from "./types";
 
@@ -41,14 +41,14 @@ export function parseQuantity(value: unknown): number {
 }
 
 /** Champs descriptifs d'un article, nettoyés. La référence, si elle est renseignée, doit être unique. */
-export function articleFields(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; category?: unknown; dimensions?: unknown; color?: unknown }, selfId?: string) {
+export function articleFields(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; location?: unknown; category?: unknown; dimensions?: unknown; color?: unknown }, selfId?: string) {
   const name = clean(input.name, 120);
   if (!name) throw new UserError("Le nom de l'article est obligatoire.");
   const reference = clean(input.reference, 120);
   if (reference && db.articles.some((a) => a.id !== selfId && a.reference.toLowerCase() === reference.toLowerCase())) {
     throw new UserError(`La référence « ${reference} » est déjà utilisée par un autre article.`);
   }
-  return { name, reference, category: clean(input.category, 60), dimensions: clean(input.dimensions, 80), color: clean(input.color, 80), price: parsePrice(input.price, "Prix"), cost: parsePrice(input.cost ?? 0, "Prix d'achat"), transport: parsePrice(input.transport ?? 0, "Frais de transport"), supplier: clean(input.supplier, 80), fabric: clean(input.fabric, 40), colorCode: clean(input.colorCode, 20), orientation: clean(input.orientation, 12).toUpperCase(), showroom: Math.min(99999, Math.max(0, Math.floor(Number(input.showroom ?? 0) || 0))), ...costFields(input) };
+  return { name, reference, category: clean(input.category, 60), dimensions: clean(input.dimensions, 80), color: clean(input.color, 80), price: parsePrice(input.price, "Prix"), cost: parsePrice(input.cost ?? 0, "Prix d'achat"), transport: parsePrice(input.transport ?? 0, "Frais de transport"), supplier: clean(input.supplier, 80), fabric: clean(input.fabric, 40), colorCode: clean(input.colorCode, 20), orientation: clean(input.orientation, 12).toUpperCase(), showroom: Math.min(99999, Math.max(0, Math.floor(Number(input.showroom ?? 0) || 0))), location: LOCATIONS[String(input.location ?? "")] ? String(input.location) : "", ...costFields(input) };
 }
 
 /** Camion, douane et autres frais : montants positifs, 0 par défaut. */
@@ -75,7 +75,7 @@ export function costFields(input: { truckCost?: unknown; truckUnits?: unknown; t
   };
 }
 
-export function makeArticle(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; stock: unknown; category?: unknown; dimensions?: unknown; color?: unknown }): Article {
+export function makeArticle(db: Db, input: { name: unknown; reference: unknown; price: unknown; cost?: unknown; transport?: unknown; truckCost?: unknown; truckUnits?: unknown; truckId?: unknown; truckQty?: unknown; customsRate?: unknown; customsFixed?: unknown; fees?: unknown; extras?: unknown; supplier?: unknown; fabric?: unknown; colorCode?: unknown; orientation?: unknown; showroom?: unknown; location?: unknown; stock: unknown; category?: unknown; dimensions?: unknown; color?: unknown }): Article {
   const fields = articleFields(db, input);
   const stock = Math.max(0, Math.floor(Number(input.stock) || 0));
   const article: Article = {

@@ -35,13 +35,18 @@ export default function InvoiceOptions({ order, hasDiscount, today }: { order: O
           Date des règlements sur la facture {pending ? <Loader2 size={13} className="animate-spin" /> : null}
         </p>
         {payments.length ? (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col gap-3">
             {payments.map(({ payment, index }) => (
-              <li key={`${index}-${payment.at}`} className="flex items-center gap-2">
+              <li key={`${index}-${payment.at}`}>
+                {/* Le règlement sur une ligne, sa date en dessous : tout tient dans la carte, même étroite. */}
+                <div className="mb-1 flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-slate-600">{methodLabel(payment) || "Règlement"}</span>
+                  <span className="tabular shrink-0 font-medium text-slate-900">{eur(payment.amount)}</span>
+                </div>
                 <input
                   type="date"
                   aria-label={`Date du règlement de ${eur(payment.amount)}`}
-                  className={`${inputClass} w-40 shrink-0`}
+                  className={inputClass}
                   defaultValue={parisDate(payment.at)}
                   max={today}
                   disabled={pending}
@@ -51,8 +56,6 @@ export default function InvoiceOptions({ order, hasDiscount, today }: { order: O
                     if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today && date !== parisDate(payment.at)) run(() => setPaymentDate(order.id, index, date), "Date du règlement corrigée");
                   }}
                 />
-                <span className="min-w-0 flex-1 truncate text-slate-600">{methodLabel(payment) || "Règlement"}</span>
-                <span className="tabular font-medium text-slate-900">{eur(payment.amount)}</span>
               </li>
             ))}
           </ul>

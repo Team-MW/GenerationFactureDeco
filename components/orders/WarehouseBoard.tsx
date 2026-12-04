@@ -3,7 +3,7 @@
 import { Check, Hourglass, Loader2, PackageCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { setPrepared } from "@/app/commandes/actions";
-import { DELIVERY_MODES, dayLabel, isPickup, isStockComplete, shopName, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, dayLabel, locationLabel, isPickup, isStockComplete, shopName, timeLabel } from "@/lib/orders/logic";
 import type { Order } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
@@ -13,7 +13,7 @@ function when(iso: string) {
   return new Date(iso).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, places }: { order: Order; places: Record<string, string> }) {
   const { pending, run } = useAction();
   const complete = isStockComplete(order);
   const closed = order.status !== "active";
@@ -40,6 +40,7 @@ function OrderCard({ order }: { order: Order }) {
               <span className="block truncate text-sm font-medium text-slate-900">{line.name}</span>
               {line.reference ? <span className="tabular text-xs text-slate-500">Réf. {line.reference}</span> : null}
             </span>
+            {locationLabel(places[line.articleId]) ? <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">{locationLabel(places[line.articleId])}</span> : null}
             {line.reserved ? null : (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                 <Hourglass size={12} /> Pas en stock
@@ -79,7 +80,7 @@ function OrderCard({ order }: { order: Order }) {
   );
 }
 
-export default function WarehouseBoard({ upcoming, undated, history, today }: { upcoming: Order[]; undated: Order[]; history: Order[]; today: string }) {
+export default function WarehouseBoard({ upcoming, undated, history, today, places = {} }: { upcoming: Order[]; undated: Order[]; history: Order[]; today: string; places?: Record<string, string> }) {
   const [tab, setTab] = useState<"todo" | "history">("todo");
   const dates = [...new Set(upcoming.map((o) => o.scheduledDate!))].sort();
   const remaining = upcoming.filter((o) => !o.prepared).length + undated.filter((o) => !o.prepared).length;
@@ -114,7 +115,7 @@ export default function WarehouseBoard({ upcoming, undated, history, today }: { 
                   </h2>
                   <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
                     {list.map((order) => (
-                      <OrderCard key={order.id} order={order} />
+                      <OrderCard key={order.id} order={order} places={places} />
                     ))}
                   </div>
                 </section>
@@ -127,7 +128,7 @@ export default function WarehouseBoard({ upcoming, undated, history, today }: { 
                 </h2>
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
                   {undated.map((order) => (
-                    <OrderCard key={order.id} order={order} />
+                    <OrderCard key={order.id} order={order} places={places} />
                   ))}
                 </div>
               </section>
@@ -141,7 +142,7 @@ export default function WarehouseBoard({ upcoming, undated, history, today }: { 
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {history.map((order) => (
-            <OrderCard key={order.id} order={order} />
+            <OrderCard key={order.id} order={order} places={places} />
           ))}
         </div>
       )}

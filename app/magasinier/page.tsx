@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Magasinier" };
 
 export default async function WarehousePage() {
-  const { orders } = await loadDb();
+  const { orders, articles } = await loadDb();
+  // Local de chaque article (Portet, Mirail) : affiché sur chaque ligne à préparer.
+  const places = Object.fromEntries(articles.filter((a) => a.location).map((a) => [a.id, a.location]));
   const active = orders.filter((o) => o.status === "active");
   // À préparer : tout ce qui a une date, et les retraits sans date (le stock n'est jamais bloquant).
   const upcoming = active.filter((o) => o.scheduledDate).sort((a, b) => a.scheduledDate!.localeCompare(b.scheduledDate!) || sortKey(a).localeCompare(sortKey(b)));
@@ -23,7 +25,7 @@ export default async function WarehousePage() {
     <SectionShell companyName={(await getSettings()).companyName} section="Magasinier" nav={[{ href: "/magasinier", label: "Préparation", short: "Préparation", icon: "warehouse" }]}>
       <AutoRefresh />
       <PageHeader title="Préparation des commandes" subtitle="Cartons à préparer pour les prochaines livraisons et les retraits sur place" />
-      <WarehouseBoard upcoming={upcoming} undated={undated} history={history} today={parisToday()} />
+      <WarehouseBoard upcoming={upcoming} undated={undated} history={history} today={parisToday()} places={places} />
     </SectionShell>
   );
 }
