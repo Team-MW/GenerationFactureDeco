@@ -46,6 +46,7 @@ export function cleanPricing(input: unknown): PricingSettings {
       date: /^\d{4}-\d{2}-\d{2}$/.test(String(t?.date ?? "")) ? String(t.date) : "",
       cost: number(t?.cost, 10_000_000),
       note: String(t?.note ?? "").trim().slice(0, 200),
+      ...(t?.expected === true ? { expected: true } : {}),
     }))
     .filter((t) => t.number !== "");
   return {

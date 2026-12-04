@@ -44,6 +44,9 @@ export interface Article {
   showroom: number;
   /** Local où le produit est rangé : « portet », « mirail », « both » (les deux), ou vide si non renseigné. */
   location: string;
+  /** Quantité commandée au fournisseur et pas encore reçue, et jour de cette commande (AAAA-MM-JJ, vide si rien en cours). */
+  onOrder: number;
+  onOrderAt: string;
   /** Quantité disponible (non réservée par une commande). */
   stock: number;
   createdAt: string;

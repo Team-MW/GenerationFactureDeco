@@ -2,8 +2,10 @@
 
 import { Check, Loader2, Plus } from "lucide-react";
 import { useState } from "react";
-import { adjustStock, createArticle, updateArticle } from "@/app/commandes/actions";
+import { adjustStock, createArticle, saveTransport, setArticleTransport, updateArticle } from "@/app/commandes/actions";
+import { eur } from "@/lib/format";
 import { LOCATIONS } from "@/lib/orders/logic";
+import type { Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Article } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
@@ -14,7 +16,60 @@ export type { StockRow } from "@/lib/orders/stock";
 
 const num = (s: string) => Number(String(s).replace(",", ".")) || 0;
 
-export function ArticleForm({ article, categories, suppliers = [], onClose }: { article?: Article; categories: string[]; suppliers?: string[]; onClose: () => void }) {
+const NEW = "__nouveau__";
+
+// Liste déroulante des valeurs déjà utilisées (fournisseurs, catégories), avec « + Nouveau… » pour en saisir une autre.
+// Une valeur saisie une fois se retrouve ensuite dans la liste de tous les produits.
+function ChoiceField({ label, choices, value, onChange, empty, create, placeholder }: { label: string; choices: string[]; value: string; onChange: (value: string) => void; empty: string; create: string; placeholder: string }) {
+  // Saisie libre : demandée par « + Nouveau… », ou d'office tant qu'aucune valeur n'existe.
+  const [typing, setTyping] = useState(choices.length === 0);
+  if (typing)
+    return (
+      <span className="flex gap-2">
+        <input className={inputClass} aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} autoFocus={choices.length > 0} />
+        {choices.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              setTyping(false);
+              if (!choices.includes(value)) onChange("");
+            }}
+            className={`${buttonSecondary} shrink-0 px-3`}
+          >
+            Liste
+          </button>
+        ) : null}
+      </span>
+    );
+  return (
+    <select
+      className={inputClass}
+      aria-label={label}
+      value={value}
+      onChange={(e) => {
+        if (e.target.value === NEW) {
+          setTyping(true);
+          onChange("");
+        } else onChange(e.target.value);
+      }}
+    >
+      <option value="">{empty}</option>
+      {/* Valeur de la fiche absente de la liste (ne devrait pas arriver) : on la garde visible plutôt que de l'effacer. */}
+      {value && !choices.includes(value) ? <option value={value}>{value}</option> : null}
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {choice}
+        </option>
+      ))}
+      <option value={NEW}>{create}</option>
+    </select>
+  );
+}
+
+const frDate = (date: string) => date.split("-").reverse().join("/");
+const todayIso = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
+
+export function ArticleForm({ article, categories, suppliers = [], transports = [], onClose }: { article?: Article; categories: string[]; suppliers?: string[]; transports?: Transport[]; onClose: () => void }) {
   const { pending, run } = useAction();
   const [name, setName] = useState(article?.name ?? "");
   const [reference, setReference] = useState(article?.reference ?? "");
@@ -23,7 +78,6 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
   const [color, setColor] = useState(article?.color ?? "");
   const [price, setPrice] = useState(article && article.price > 0 ? String(article.price) : "");
   const [cost, setCost] = useState(article && article.cost > 0 ? String(article.cost) : "");
-  const [transport, setTransport] = useState(article && article.transport > 0 ? String(article.transport) : "");
   const [supplier, setSupplier] = useState(article?.supplier ?? "");
   const [fabric, setFabric] = useState(article?.fabric ?? "");
   const [colorCode, setColorCode] = useState(article?.colorCode ?? "");
@@ -31,14 +85,41 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
   const [showroom, setShowroom] = useState(article?.showroom ? String(article.showroom) : "");
   const [location, setLocation] = useState(article?.location ?? "");
   const [stock, setStock] = useState("0");
+  // Camion (ou conteneur) qui a livré le produit : son coût est réparti entre toutes les pièces qu'il contenait (voir calcule.md, section 4).
+  const knownTruck = article && transports.some((t) => t.id === article.truckId) ? article.truckId : "";
+  const [truck, setTruck] = useState(knownTruck);
+  const [truckQty, setTruckQty] = useState(knownTruck && article?.truckQty ? String(article.truckQty) : "");
+  // Nouveau camion : défini par sa date d'arrivée et son fournisseur ; le nom est proposé d'après les deux.
+  const [truckDate, setTruckDate] = useState(todayIso);
+  const [truckName, setTruckName] = useState<string | null>(null);
+  const [truckCost, setTruckCost] = useState("");
+  const suggestedName = [supplier.trim() || "Camion", frDate(truckDate)].join(" · ");
+  // Pièces de ce produit dans le camion : ce qui est saisi, sinon le stock initial, sinon 1.
+  const pieces = Math.max(1, Math.floor(num(truckQty)) || Math.floor(num(stock)) || 1);
+  // Arrivage à venir (choisi dans la liste, ou nouveau camion daté dans le futur) : les pièces n'entrent en stock qu'à sa réception.
+  const upcoming = truck === NEW ? truckDate > todayIso() : !!transports.find((t) => t.id === truck)?.expected;
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     run(
       async () => {
+        // Le nouveau camion est créé en premier : si son nom est refusé, rien d'autre n'est enregistré.
+        let truckId = truck;
+        if (truck === NEW) {
+          const created = await saveTransport({ number: (truckName ?? suggestedName).trim() || suggestedName, date: truckDate, cost: num(truckCost), expected: upcoming });
+          if (!created.ok) return created;
+          truckId = created.data;
+          setTruck(truckId);
+        }
         const result = article
-          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location })
-          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), transport: num(transport), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location, stock: Math.floor(num(stock)) });
-        if (result.ok) onClose();
+          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location })
+          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location, stock: upcoming ? 0 : Math.floor(num(stock)) });
+        if (!result.ok) return result;
+        const articleId = article ? article.id : (result.data as string);
+        if (truckId !== knownTruck || (truckId && pieces !== article?.truckQty)) {
+          const attached = await setArticleTransport(articleId, truckId, pieces);
+          if (!attached.ok) return attached;
+        }
+        onClose();
         return result;
       },
       article ? "Produit modifié" : "Produit ajouté au stock",
@@ -55,12 +136,7 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
       </label>
       <label className="col-span-2 sm:col-span-3">
         <span className="mb-1 block text-xs font-medium text-slate-700">Catégorie</span>
-        <input className={inputClass} list="categories-inventaire" placeholder="Ex. : Canapés" value={category} onChange={(e) => setCategory(e.target.value)} />
-        <datalist id="categories-inventaire">
-          {categories.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
+        <ChoiceField label="Catégorie" choices={categories} value={category} onChange={setCategory} empty="Sans catégorie" create="+ Nouvelle catégorie…" placeholder="Ex. : Canapés" />
       </label>
       <label className="col-span-2 sm:col-span-2">
         <span className="mb-1 block text-xs font-medium text-slate-700">Dimensions / configuration</span>
@@ -80,12 +156,7 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
       </label>
       <label className="col-span-2 sm:col-span-2">
         <span className="mb-1 block text-xs font-medium text-slate-700">Fournisseur</span>
-        <input className={inputClass} list="fournisseurs-stock" placeholder="Facultatif" value={supplier} onChange={(e) => setSupplier(e.target.value)} />
-        <datalist id="fournisseurs-stock">
-          {suppliers.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
+        <ChoiceField label="Fournisseur" choices={suppliers} value={supplier} onChange={setSupplier} empty="Aucun fournisseur" create="+ Nouveau fournisseur…" placeholder="Nom du fournisseur" />
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Tissu / gamme</span>
@@ -123,16 +194,58 @@ export function ArticleForm({ article, categories, suppliers = [], onClose }: { 
         <span className="mb-1 block text-xs font-medium text-slate-700">Prix d&apos;achat (€)</span>
         <input className={inputClass} inputMode="decimal" placeholder="Facultatif" value={cost} onChange={(e) => setCost(e.target.value)} />
       </label>
-      <label>
-        <span className="mb-1 block text-xs font-medium text-slate-700">Transport / pièce (€)</span>
-        <input className={inputClass} inputMode="decimal" placeholder="Facultatif" value={transport} onChange={(e) => setTransport(e.target.value)} />
-      </label>
       {article ? null : (
         <label>
           <span className="mb-1 block text-xs font-medium text-slate-700">Stock initial</span>
           <input className={inputClass} inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
         </label>
       )}
+      <label className="col-span-2 sm:col-span-3">
+        <span className="mb-1 block text-xs font-medium text-slate-700">Camion d&apos;arrivée (transport)</span>
+        <select className={inputClass} aria-label="Camion d'arrivée" value={truck} onChange={(e) => setTruck(e.target.value)}>
+          <option value="">Aucun camion pour l&apos;instant</option>
+          {[...transports]
+            .sort((a, b) => b.date.localeCompare(a.date) || a.number.localeCompare(b.number, "fr"))
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {[t.number, t.date && !t.number.includes(frDate(t.date)) ? frDate(t.date) : "", t.cost > 0 ? eur(t.cost) : "coût à renseigner", t.expected ? "à venir" : ""].filter(Boolean).join(" · ")}
+              </option>
+            ))}
+          <option value={NEW}>+ Nouveau camion…</option>
+        </select>
+      </label>
+      {truck ? (
+        <label>
+          <span className="mb-1 block text-xs font-medium text-slate-700">Pièces dans ce camion</span>
+          <input className={inputClass} inputMode="numeric" aria-label="Pièces dans ce camion" placeholder={String(pieces)} value={truckQty} onChange={(e) => setTruckQty(e.target.value.replace(/\D/g, "").slice(0, 5))} />
+        </label>
+      ) : null}
+      {truck === NEW ? (
+        <>
+          <label>
+            <span className="mb-1 block text-xs font-medium text-slate-700">Date d&apos;arrivée</span>
+            <input type="date" className={inputClass} aria-label="Date d'arrivée du camion" value={truckDate} onChange={(e) => setTruckDate(e.target.value || todayIso())} />
+          </label>
+          <label className="col-span-2 sm:col-span-3">
+            <span className="mb-1 block text-xs font-medium text-slate-700">Nom du camion</span>
+            <input className={inputClass} aria-label="Nom du camion" value={truckName ?? suggestedName} onChange={(e) => setTruckName(e.target.value)} />
+          </label>
+          <label className="col-span-2">
+            <span className="mb-1 block text-xs font-medium text-slate-700">Prix global du camion (€ HT)</span>
+            <input className={inputClass} inputMode="decimal" aria-label="Prix global du camion" placeholder="Plus tard si inconnu" value={truckCost} onChange={(e) => setTruckCost(e.target.value)} />
+          </label>
+        </>
+      ) : null}
+      {upcoming ? (
+        <p className="col-span-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:col-span-6">
+          Ce camion n&apos;est pas encore arrivé : {article ? "ses" : `les ${pieces}`} pièce{article || pieces > 1 ? "s" : ""} n&apos;entre{article || pieces > 1 ? "nt" : ""} pas en stock maintenant. Elles y entreront au clic sur « Arrivé » (Stock › Transports ou « À commander »).
+        </p>
+      ) : null}
+      {truck ? (
+        <p className="col-span-2 text-xs text-slate-600 sm:col-span-6">
+          Le prix global du camion est divisé entre toutes les pièces qu&apos;il contenait. Il se complète ou se corrige dans Stock › Transports.
+        </p>
+      ) : null}
       <div className="col-span-2 flex gap-2 sm:col-span-6">
         <button type="submit" disabled={pending} className={buttonPrimary}>
           {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {article ? "Enregistrer" : "Ajouter le produit"}

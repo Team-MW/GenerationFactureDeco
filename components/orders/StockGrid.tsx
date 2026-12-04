@@ -8,7 +8,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
-import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type CostItem } from "@/lib/orders/pricing";
+import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type CostItem, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -258,7 +258,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
  * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
  * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
  */
-function ModelView({ list, editing, onEdit, categories, suppliers }: { list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[] }) {
+function ModelView({ list, editing, onEdit, categories, suppliers, transports }: { list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
   const groups = useMemo(() => {
     const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
     for (const row of list) {
@@ -305,7 +305,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers }: { list: Sto
                 editing === article.id ? (
                   <tr key={article.id}>
                     <td colSpan={9} className="p-0">
-                      <ArticleForm article={article} categories={categories} suppliers={suppliers} onClose={() => onEdit(null)} />
+                      <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} onClose={() => onEdit(null)} />
                     </td>
                   </tr>
                 ) : (
@@ -367,7 +367,7 @@ const MISSING: [MissingKey, string][] = [
   ["location", "Sans local"],
 ];
 
-export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; costItems?: CostItem[] }) {
+export default function StockGrid({ rows, costItems = [], transports = [] }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[] }) {
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
   const unitCost = (article: StockRow) => landedCost(article, costItems);
   const [query, setQuery] = useState("");
@@ -584,13 +584,14 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
             </span>
           </div>
         </div>
-        {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} onClose={() => setPanel("")} /> : null}
+        {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
 
         {list.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
         ) : view === "modele" ? (
           <ModelView
+            transports={transports}
             list={list}
             editing={editing}
             onEdit={(id) => {
@@ -624,7 +625,7 @@ export default function StockGrid({ rows, costItems = [] }: { rows: StockRow[]; 
                   return editing === article.id ? (
                     <tr key={article.id}>
                       <td colSpan={COLUMNS.length + 1} className="p-0">
-                        <ArticleForm article={article} categories={categories} suppliers={suppliers} onClose={() => setEditing(null)} />
+                        <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} onClose={() => setEditing(null)} />
                       </td>
                     </tr>
                   ) : (

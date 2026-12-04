@@ -205,6 +205,8 @@ export interface Transport {
   /** Coût total HT du transport. */
   cost: number;
   note: string;
+  /** true = arrivage commandé mais pas encore arrivé : ses pièces n'entrent en stock qu'à la réception. Absent = déjà arrivé. */
+  expected?: boolean;
 }
 
 export interface TransportTotals {

@@ -7,7 +7,7 @@ import { DELIVERY_MODES, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress
 import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
-import type { ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot } from "@/lib/orders/types";
+import type { Article, ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot } from "@/lib/orders/types";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
 import { landedCost, withTransports } from "@/lib/orders/pricing";
@@ -92,6 +92,69 @@ export async function updateArticle(articleId: string, input: ArticleInput) {
   );
 }
 
+/** Des pièces arrivent : elles soldent d'autant la commande en cours chez le fournisseur. */
+function received(article: Article, quantity: number) {
+  if (!article.onOrder) return;
+  article.onOrder = Math.max(0, article.onOrder - quantity);
+  if (!article.onOrder) article.onOrderAt = "";
+}
+
+/**
+ * Note que ces pièces ont été commandées au fournisseur : elles sortent de la liste « à commander » jusqu'à leur arrivée.
+ * Avec `arrival`, elles sont rangées dans un arrivage à venir (existant, ou créé d'après sa date) : c'est sa réception
+ * qui les fera entrer en stock, et son coût sera réparti entre elles.
+ */
+export async function orderFromSupplier(items: { articleId: string; quantity: number }[], arrival?: { transportId?: string; date?: string; name?: string; cost?: number }) {
+  return run(async () => {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 500) throw new UserError("Aucun article à commander.");
+    let truckId = "";
+    if (arrival) {
+      const pricing = await getPricing();
+      const existing = arrival.transportId ? pricing.transports.find((t) => t.id === arrival.transportId && t.expected) : undefined;
+      if (arrival.transportId && !existing) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
+      if (existing) truckId = existing.id;
+      else {
+        if (!isDate(arrival.date)) throw new UserError("Indiquez la date prévue de l'arrivage.");
+        const number = clean(arrival.name, 40) || `Arrivage ${frDate(arrival.date)}`;
+        // Même nom = même arrivage : on complète celui qui est déjà prévu plutôt que d'en créer un deuxième.
+        const same = pricing.transports.find((t) => t.number.toLowerCase() === number.toLowerCase());
+        if (same && !same.expected) throw new UserError(`« ${number} » est déjà arrivé : donnez un autre nom à cet arrivage.`);
+        truckId = same?.id ?? `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+        if (!same) await savePricing({ ...pricing, transports: [...pricing.transports, { id: truckId, number, date: arrival.date, cost: parsePrice(arrival.cost ?? 0, "Coût du transport"), note: "", expected: true }] });
+      }
+    }
+    return mutate((db) => {
+      for (const item of items) {
+        const article = db.articles.find((a) => a.id === item.articleId);
+        if (!article) throw new UserError("Article introuvable.");
+        const quantity = Math.trunc(Number(item.quantity));
+        if (!Number.isFinite(quantity) || quantity < 1 || quantity > 9999) throw new UserError(`Quantité invalide pour ${article.name}.`);
+        if (truckId) {
+          article.truckQty = article.truckId === truckId ? (article.truckQty || 0) + quantity : quantity;
+          article.truckId = truckId;
+        } else {
+          article.onOrder = (article.onOrder || 0) + quantity;
+          article.onOrderAt = parisToday();
+        }
+      }
+      return undefined;
+    });
+  });
+}
+
+/** Annule la commande en cours chez le fournisseur : l'article revient dans la liste « à commander » si des clients l'attendent. */
+export async function cancelSupplierOrder(articleId: string) {
+  return run(() =>
+    mutate((db) => {
+      const article = db.articles.find((a) => a.id === articleId);
+      if (!article) throw new UserError("Article introuvable.");
+      article.onOrder = 0;
+      article.onOrderAt = "";
+      return undefined;
+    }),
+  );
+}
+
 /** Entrée (quantité positive) ou correction (quantité négative) de stock. */
 export async function adjustStock(articleId: string, delta: number) {
   return run(() =>
@@ -102,7 +165,10 @@ export async function adjustStock(articleId: string, delta: number) {
       if (!Number.isFinite(change) || change === 0) throw new UserError("Quantité invalide.");
       if (article.stock + change < 0) throw new UserError(`Stock insuffisant : il reste ${article.stock} en disponible.`);
       article.stock += change;
-      if (change > 0) allocate(db);
+      if (change > 0) {
+        received(article, change);
+        allocate(db);
+      }
       return undefined;
     }),
   );
@@ -117,6 +183,7 @@ export async function setStock(articleId: string, quantity: number) {
       const value = Math.trunc(Number(quantity));
       if (!Number.isFinite(value) || value < 0 || value > 99999) throw new UserError("Quantité invalide.");
       const added = value > article.stock;
+      if (added) received(article, value - article.stock);
       article.stock = value;
       // Ce qui vient d'être compté en plus sert d'abord les commandes en attente.
       if (added) allocate(db);
@@ -175,6 +242,8 @@ export interface TransportInput {
   items?: { articleId: string; qty: number }[];
   /** true = `items` est la liste complète (les autres produits sont détachés) ; false = on ajoute à l'existant. */
   replace?: boolean;
+  /** true = arrivage à venir (pas encore en stock). Absent = inchangé pour un transport existant, déjà arrivé pour un nouveau. */
+  expected?: boolean;
 }
 
 /**
@@ -189,7 +258,8 @@ export async function saveTransport(input: TransportInput) {
     const cost = parsePrice(input.cost, "Coût du transport");
     const id = input.id && pricing.transports.some((t) => t.id === input.id) ? input.id : `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
     if (pricing.transports.some((t) => t.id !== id && t.number.toLowerCase() === number.toLowerCase())) throw new UserError(`Le numéro « ${number} » est déjà utilisé par un autre transport.`);
-    const transport = { id, number, date: isDate(input.date) ? input.date : "", cost, note: clean(input.note, 200) };
+    const expected = input.expected ?? pricing.transports.find((t) => t.id === id)?.expected ?? false;
+    const transport = { id, number, date: isDate(input.date) ? input.date : "", cost, note: clean(input.note, 200), ...(expected ? { expected: true } : {}) };
     await savePricing({ ...pricing, transports: [...pricing.transports.filter((t) => t.id !== id), transport] });
     if (input.items) {
       const wanted = new Map(input.items.filter((item) => item && typeof item.articleId === "string").map((item) => [item.articleId, Math.min(999999, Math.max(1, Math.floor(Number(item.qty) || 1)))]));
@@ -207,6 +277,36 @@ export async function saveTransport(input: TransportInput) {
       });
     }
     return id;
+  });
+}
+
+/**
+ * L'arrivage est là : chaque pièce qu'il contient entre en stock (et sert d'abord les commandes clients en attente),
+ * puis le transport devient un transport arrivé comme les autres. Son coût reste réparti de la même façon.
+ * `location` (« portet » ou « mirail ») : local où la marchandise est déchargée, noté sur chaque produit.
+ */
+export async function receiveTransport(transportId: string, location = "") {
+  return run(async () => {
+    const pricing = await getPricing();
+    const transport = pricing.transports.find((t) => t.id === transportId);
+    if (!transport) throw new UserError("Transport introuvable.");
+    if (!transport.expected) throw new UserError("Cet arrivage a déjà été entré en stock.");
+    const pieces = await mutate((db) => {
+      let total = 0;
+      for (const article of db.articles) {
+        if (article.truckId !== transportId) continue;
+        const quantity = Math.max(1, article.truckQty || 1);
+        article.stock += quantity;
+        received(article, quantity);
+        // Local d'arrivée : un produit déjà rangé dans l'autre local est maintenant présent dans les deux.
+        if (location === "portet" || location === "mirail") article.location = !article.location || article.location === location ? location : "both";
+        total += quantity;
+      }
+      if (total > 0) allocate(db);
+      return total;
+    });
+    await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { id: t.id, number: t.number, date: t.date || parisToday(), cost: t.cost, note: t.note } : t)) });
+    return pieces;
   });
 }
 

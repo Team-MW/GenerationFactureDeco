@@ -16,7 +16,7 @@ export default async function StockPage() {
     <>
       <AutoRefresh />
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
-      <StockGrid rows={rows} costItems={pricing.costItems} />
+      <StockGrid rows={rows} costItems={pricing.costItems} transports={pricing.transports} />
     </>
   );
 }

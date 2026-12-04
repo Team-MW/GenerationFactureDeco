@@ -296,7 +296,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                           <span className="tabular block truncate text-xs text-slate-500">
                             {[article.category, articleDetails(article)].filter(Boolean).join(" · ") || article.reference}
                             {" · "}
-                            {article.stock > 0 ? `${article.stock} en stock` : "Rupture de stock"}
+                            {article.stock > 0 ? `${article.stock} en stock` : "Hors stock · à commander"}
                           </span>
                         </span>
                         <span className="tabular shrink-0 font-semibold text-slate-900">{article.price > 0 ? eur(article.price) : <span className="text-xs font-medium text-amber-700">Prix à saisir</span>}</span>
@@ -641,7 +641,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
           {waiting > 0 ? (
             <p className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
               <Hourglass size={14} className="mt-0.5 shrink-0" />
-              {waiting} article{waiting > 1 ? "s" : ""} hors stock pour l&apos;instant : la commande est enregistrée normalement et reste préparable et livrable.
+              {waiting} article{waiting > 1 ? "s" : ""} hors stock pour l&apos;instant : la commande est enregistrée normalement. L&apos;article apparaîtra dans Stock › « À commander » pour le commander au fournisseur.
             </p>
           ) : null}
           <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700">

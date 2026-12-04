@@ -12,6 +12,7 @@ export default async function StockLayout({ children }: { children: React.ReactN
       wide
       nav={[
         { href: "/stock", label: "Stock", short: "Stock", icon: "stock", exact: true },
+        { href: "/stock/commander", label: "À commander", short: "Commander", icon: "cart" },
         { href: "/stock/couts", label: "Coûts & marges", short: "Coûts", icon: "calculator" },
         { href: "/stock/transports", label: "Transports", short: "Camions", icon: "truck" },
         { href: "/stock/pvc", label: "Prix de vente (PVC)", short: "PVC", icon: "tags" },

@@ -161,6 +161,17 @@ montant saisi resterait sans effet. Le camion se recalcule alors sur les article
   transports à `stockRows`**, sinon la part de transport est fausse.
 - Un produit rattaché à un transport supprimé retombe sur ses valeurs saisies à la main.
 
+### 4.3 Arrivage à venir (`Transport.expected`)
+
+Un transport peut être créé **avant** l'arrivée de la marchandise (`expected: true`) : c'est un « arrivage à venir ».
+
+- **Aucune formule ne change** : son coût est réparti exactement comme celui d'un transport arrivé (section 4.1).
+- Les pièces rattachées (`truckQty`) ne sont **pas** dans le stock. `stockRows` les expose dans `incoming`, et la page
+  « À commander » les déduit de ce qu'il reste à commander (`toOrder = en attente − onOrder − incoming`).
+- `receiveTransport` (bouton « Arrivé ») ajoute `truckQty` au stock de chaque produit, sert les commandes clients en
+  attente, note le local d'arrivée, puis retire `expected` : le transport devient un transport arrivé.
+- Un produit n'a qu'un seul transport : le rattacher à un nouvel arrivage remplace la part de transport de l'ancien camion.
+
 Attention : les lignes produit reçues par les composants ont donc des `truckCost` / `truckUnits` **déjà
 remplacés** par ceux du transport. La fiche produit n'enregistre jamais ces valeurs comme une saisie manuelle
 quand un transport est choisi (voir `ProductSheet.tsx`, fonction `save`).

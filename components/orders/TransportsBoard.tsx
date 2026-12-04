@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Loader2, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, PackageCheck, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { deleteTransport, saveTransport, setArticleTransport } from "@/app/commandes/actions";
+import { deleteTransport, receiveTransport, saveTransport, setArticleTransport } from "@/app/commandes/actions";
 import { dateFr, eur } from "@/lib/format";
 import { transportTotals, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
@@ -32,13 +32,15 @@ function TransportForm({ transport, suggestion, onClose }: { transport?: Transpo
   const [date, setDate] = useState(transport?.date ?? "");
   const [cost, setCost] = useState(transport ? String(transport.cost).replace(".", ",") : "");
   const [note, setNote] = useState(transport?.note ?? "");
+  // Nouveau transport : arrivage à venir par défaut (les pièces entrent en stock au clic sur « Arrivé »).
+  const [expected, setExpected] = useState(true);
   return (
     <form
       className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50 p-4"
       onSubmit={(event) => {
         event.preventDefault();
         run(async () => {
-          const result = await saveTransport({ id: transport?.id, number: number.trim() || suggestion, date, cost: num(cost), note });
+          const result = await saveTransport({ id: transport?.id, number: number.trim() || suggestion, date, cost: num(cost), note, ...(transport ? {} : { expected }) });
           if (result.ok) onClose();
           return result;
         }, transport ? "Transport modifié" : "Transport créé");
@@ -54,12 +56,21 @@ function TransportForm({ transport, suggestion, onClose }: { transport?: Transpo
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Coût total (€ HT)</span>
-        <input className={`${inputClass} w-40`} inputMode="decimal" aria-label="Coût total du transport" placeholder="Ex. : 2 400" value={cost} onChange={(e) => setCost(e.target.value)} required />
+        <input className={`${inputClass} w-40`} inputMode="decimal" aria-label="Coût total du transport" placeholder={transport ? "Ex. : 2 400" : "Plus tard si inconnu"} value={cost} onChange={(e) => setCost(e.target.value)} />
       </label>
       <label className="min-w-[200px] flex-1">
         <span className="mb-1 block text-xs font-medium text-slate-700">Note (facultatif)</span>
         <input className={inputClass} aria-label="Note du transport" placeholder="Transporteur, provenance…" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      {transport ? null : (
+        <label className="flex w-full cursor-pointer items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={expected} onChange={(e) => setExpected(e.target.checked)} />
+          <span>
+            Arrivage à venir : les pièces entreront en stock quand je cliquerai sur « Arrivé ».
+            <span className="block text-xs text-slate-500">Décochez si la marchandise est déjà en stock (le transport ne sert alors qu&apos;au calcul des coûts).</span>
+          </span>
+        </label>
+      )}
       <button type="submit" disabled={pending} className={buttonPrimary}>
         {pending ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {transport ? "Enregistrer" : "Créer le transport"}
       </button>
@@ -77,14 +88,14 @@ function AddProduct({ transport, rows, onClose }: { transport: Transport; rows: 
   const [qty, setQty] = useState("1");
   const matches = useMemo(() => {
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
-    return rows.filter((row) => row.truckId !== transport.id && words.every((w) => normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`).includes(w))).slice(0, 8);
+    return rows.filter((row) => row.truckId !== transport.id && words.every((w) => normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier} ${row.fabric} ${row.colorCode} ${row.orientation}`).includes(w))).slice(0, 8);
   }, [rows, query, transport.id]);
   return (
     <div className="border-t border-slate-100 bg-slate-50 px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className={`${inputClass} pl-9`} aria-label={`Produit à ajouter à ${transport.number}`} placeholder="Rechercher un produit à ajouter…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+          <input className={`${inputClass} pl-9`} aria-label={`Produit à ajouter à ${transport.number}`} placeholder="Rechercher : teddy ag 06, orion soft 03…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
         </div>
         <label className="flex items-center gap-2 text-sm text-slate-700">
           Pièces
@@ -125,7 +136,10 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(pricing.transports.map((t) => t.id)));
+  // Local où chaque arrivage sera déchargé (identifiant du transport → « portet », « mirail » ou vide).
+  const [dock, setDock] = useState<Record<string, string>>({});
+  // Camions repliés à la main : tous les autres sont dépliés, y compris celui qu'on vient de créer.
+  const [closed, setOpen] = useState<Set<string>>(() => new Set());
   const totals = useMemo(() => transportTotals(rows, pricing.transports), [rows, pricing.transports]);
   const transports = useMemo(() => [...pricing.transports].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.number.localeCompare(a.number, "fr", { numeric: true })), [pricing.transports]);
   const suggestion = useMemo(() => {
@@ -176,7 +190,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
             {transports.map((transport) => {
               const entry = totals.get(transport.id)!;
               const items = rows.filter((row) => row.truckId === transport.id).sort((a, b) => a.name.localeCompare(b.name, "fr"));
-              const expanded = open.has(transport.id);
+              const expanded = !closed.has(transport.id);
               return (
                 <li key={transport.id}>
                   {editing === transport.id ? (
@@ -190,7 +204,8 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-base font-semibold text-slate-900">{transport.number}</span>
-                          <span className="block truncate text-xs text-slate-500">{[transport.date ? `arrivé le ${dateFr(transport.date)}` : "date non renseignée", transport.note].filter(Boolean).join(" · ")}</span>
+                          <span className="block truncate text-xs text-slate-500">{[transport.expected ? (transport.date ? `arrivage prévu le ${dateFr(transport.date)}` : "arrivage à venir") : transport.date ? `arrivé le ${dateFr(transport.date)}` : "date non renseignée", transport.note].filter(Boolean).join(" · ")}</span>
+                          {transport.expected ? <span className="mt-0.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">Pas encore en stock</span> : null}
                         </span>
                       </button>
                       <dl className="tabular flex gap-5 text-right text-sm">
@@ -207,7 +222,29 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                           <dd className="font-semibold text-slate-900">{entry.units > 0 ? eur(entry.perUnit) : "—"}</dd>
                         </div>
                       </dl>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {transport.expected ? (
+                          <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Local d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
+                            <option value="">Arrive à…</option>
+                            <option value="portet">Portet</option>
+                            <option value="mirail">Mirail</option>
+                          </select></div>
+                        ) : null}
+                        {transport.expected ? (
+                          <button
+                            type="button"
+                            disabled={pending || entry.units === 0}
+                            title={entry.units === 0 ? "Ajoutez d'abord les produits de cet arrivage" : undefined}
+                            onClick={() =>
+                              void confirmDialog({ title: `${transport.number} est arrivé ?`, message: `Les ${entry.units} pièce${entry.units > 1 ? "s" : ""} de cet arrivage vont entrer en stock. Celles attendues par des clients leur seront réservées.`, confirmLabel: "Entrer en stock" }).then(
+                                (ok) => ok && run(() => receiveTransport(transport.id, dock[transport.id] ?? ""), `${entry.units} pièce${entry.units > 1 ? "s" : ""} entrée${entry.units > 1 ? "s" : ""} en stock`),
+                              )
+                            }
+                            className={buttonPrimary}
+                          >
+                            <PackageCheck size={16} /> Arrivé
+                          </button>
+                        ) : null}
                         <button type="button" onClick={() => setEditing(transport.id)} className={buttonSecondary}>
                           Modifier
                         </button>

@@ -81,6 +81,8 @@ export function makeArticle(db: Db, input: { name: unknown; reference: unknown; 
   const article: Article = {
     id: id(),
     ...fields,
+    onOrder: 0,
+    onOrderAt: "",
     stock,
     createdAt: now(),
   };
