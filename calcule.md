@@ -300,6 +300,10 @@ coefficient minimum    = 1,20 ÷ (1 − 0,4624)   = 2,23
 Erreur fréquente à ne pas reproduire : le seuil de rentabilité **n'est pas égal aux charges**, et le résultat
 n'est pas « ventes − charges ». Les marchandises vendues ont un coût ; seules leurs marges paient les charges.
 
+Ce coefficient est aussi rappelé en haut de la liste du Stock (`FeesCoefficient` dans `StockGrid.tsx`), comparé au
+coefficient de vente automatique (`saleCoefficient`). Il ne dépend ni du nombre de produits ni des pièces en
+stock : seulement des charges du mois et du chiffre d'affaires de référence.
+
 Le coefficient minimum ne tient pas compte des frais de vente (postes `pct-vente`), qui varient d'un produit à
 l'autre ; le prix plancher par produit (section 8), lui, en tient compte.
 

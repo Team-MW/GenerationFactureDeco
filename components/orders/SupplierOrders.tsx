@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Copy, PackageCheck, Pencil, Share2, Undo2 } from "lucide-react";
+import { CalendarPlus, Check, Copy, PackageCheck, Pencil, Plus, Search, Share2, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { adjustStock, cancelSupplierOrder, orderFromSupplier, receiveTransport, setArrivalItem } from "@/app/commandes/actions";
+import { useMemo, useState } from "react";
+import { adjustStock, cancelSupplierOrder, orderFromSupplier, receiveTransport, saveTransport, setArrivalItem } from "@/app/commandes/actions";
 import type { Transport } from "@/lib/orders/pricing";
 import { toast } from "@/lib/client";
 import { toOrder, type StockRow, type Waiter } from "@/lib/orders/stock";
@@ -44,7 +44,135 @@ function orderText(companyName: string, today: string, lines: { row: StockRow; q
 
 const NEW = "__nouveau__";
 
-export default function SupplierOrders({ rows, waiters, companyName, today, arrivals = [] }: { rows: StockRow[]; waiters: Record<string, Waiter[]>; companyName: string; today: string; arrivals?: Transport[] }) {
+/** Un produit du stock, en version courte : de quoi le reconnaître dans une liste. */
+export interface CatalogItem {
+  id: string;
+  name: string;
+  dimensions: string;
+  color: string;
+  supplier: string;
+  reference: string;
+}
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const itemLabel = (item: CatalogItem) => [item.name, item.dimensions, item.color].filter(Boolean).join(" · ");
+
+/** Recherche d'un produit du stock : on tape quelques lettres, on clique sur la bonne ligne. */
+function ProductPicker({ catalog, exclude, onPick }: { catalog: CatalogItem[]; exclude: Set<string>; onPick: (item: CatalogItem) => void }) {
+  const [query, setQuery] = useState("");
+  const found = useMemo(() => {
+    const words = plain(query.trim()).split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    return catalog.filter((item) => !exclude.has(item.id) && words.every((word) => plain(`${item.name} ${item.dimensions} ${item.color} ${item.supplier} ${item.reference}`).includes(word))).slice(0, 8);
+  }, [catalog, exclude, query]);
+  return (
+    <div data-choix-produit>
+      <div className="relative">
+        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input className={`${inputClass} pl-9`} aria-label="Chercher un produit à ajouter" placeholder="Chercher un produit : nom, tissu, fournisseur…" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+      {query.trim() ? (
+        <ul className="mt-1 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
+          {found.length === 0 ? <li className="px-3 py-2 text-xs text-slate-500">Aucun produit trouvé. S&apos;il est nouveau, créez-le d&apos;abord dans Stock › « Ajouter un produit ».</li> : null}
+          {found.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onPick(item);
+                  setQuery("");
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+              >
+                <Plus size={14} className="shrink-0 text-slate-400" />
+                <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{itemLabel(item)}</span>
+                <span className="shrink-0 text-xs text-slate-500">{item.supplier || "sans fournisseur"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Noter un prochain arrivage : sa date, ses produits et, si on le connaît déjà, le prix du camion. */
+function ArrivalForm({ catalog, onClose }: { catalog: CatalogItem[]; onClose: () => void }) {
+  const { pending, run } = useAction();
+  const [date, setDate] = useState("");
+  const [name, setName] = useState("");
+  const [cost, setCost] = useState("");
+  const [lines, setLines] = useState<{ item: CatalogItem; qty: string }[]>([]);
+  const number = name.trim() || (date ? `Arrivage ${frDate(date).slice(0, 5)}` : "");
+  const items = lines.map((line) => ({ articleId: line.item.id, qty: Math.max(1, Math.floor(Number(line.qty) || 1)) }));
+  const pieces = items.reduce((total, item) => total + item.qty, 0);
+  const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && lines.length > 0;
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader title="Noter un prochain arrivage" hint="Les pièces n'entrent pas en stock tout de suite : elles y entreront quand vous cliquerez sur « Arrivé »" />
+      <div className="grid grid-cols-2 gap-3 px-4 py-3 sm:grid-cols-6">
+        <label className="col-span-1 sm:col-span-2">
+          <span className="mb-1 block text-xs font-medium text-slate-700">Arrivée prévue le</span>
+          <input type="date" className={inputClass} aria-label="Date prévue du nouvel arrivage" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="col-span-1 sm:col-span-2">
+          <span className="mb-1 block text-xs font-medium text-slate-700">Nom (facultatif)</span>
+          <input className={inputClass} aria-label="Nom du nouvel arrivage" placeholder={number || "Ex. : Arrivage 15/12 Mirail"} value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} />
+        </label>
+        <label className="col-span-2">
+          <span className="mb-1 block text-xs font-medium text-slate-700">Prix global du camion (€ HT)</span>
+          <input className={inputClass} inputMode="decimal" aria-label="Prix global du nouveau camion" placeholder="Plus tard si inconnu" value={cost} onChange={(e) => setCost(e.target.value)} />
+        </label>
+        <div className="col-span-2 sm:col-span-6">
+          <span className="mb-1 block text-xs font-medium text-slate-700">Produits du camion</span>
+          <ProductPicker catalog={catalog} exclude={new Set(lines.map((line) => line.item.id))} onPick={(item) => setLines((all) => [...all, { item, qty: "1" }])} />
+        </div>
+      </div>
+      {lines.length ? (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {lines.map((line, index) => (
+            <li key={line.item.id} className="flex items-center gap-3 px-4 py-2">
+              <div className="w-20 shrink-0">
+                <input className={`${inputClass} tabular text-center`} inputMode="numeric" aria-label={`Quantité de ${itemLabel(line.item)}`} value={line.qty} onChange={(e) => setLines((all) => all.map((l, i) => (i === index ? { ...l, qty: e.target.value.replace(/\D/g, "").slice(0, 4) } : l)))} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-900">{itemLabel(line.item)}</p>
+                <p className="truncate text-xs text-slate-500">{line.item.supplier || "Fournisseur non renseigné"}</p>
+              </div>
+              <button type="button" onClick={() => setLines((all) => all.filter((_, i) => i !== index))} aria-label={`Enlever ${itemLabel(line.item)}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-rose-700">
+                <Trash2 size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3">
+        <p className="min-w-0 flex-1 text-xs text-slate-600">{!date ? "Indiquez la date prévue." : lines.length === 0 ? "Ajoutez au moins un produit." : `${number} · ${lines.length} produit${lines.length > 1 ? "s" : ""} · ${pieces} pièce${pieces > 1 ? "s" : ""}`}</p>
+        <button type="button" onClick={onClose} className={buttonSecondary}>
+          Annuler
+        </button>
+        <button
+          type="button"
+          disabled={pending || !ready}
+          onClick={() =>
+            run(async () => {
+              const result = await saveTransport({ number, date, cost: Number(cost.replace(/\s/g, "").replace(",", ".")) || 0, expected: true, items });
+              if (result.ok) onClose();
+              return result;
+            }, `${number} noté : ${pieces} pièce${pieces > 1 ? "s" : ""} à venir`)
+          }
+          className={buttonPrimary}
+        >
+          <Check size={16} /> Enregistrer l&apos;arrivage
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+export default function SupplierOrders({ rows, waiters, companyName, today, arrivals = [], catalog = [] }: { rows: StockRow[]; waiters: Record<string, Waiter[]>; companyName: string; today: string; arrivals?: Transport[]; catalog?: CatalogItem[] }) {
+  // Formulaire « noter un arrivage » ouvert ou non, et arrivage auquel on est en train d'ajouter un produit.
+  const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
   // Arrivage choisi par fournisseur : "" = sans date, identifiant d'un arrivage à venir, ou NEW (date + prix du camion à saisir).
   const [dock, setDock] = useState<Record<string, string>>({});
   const [arrival, setArrival] = useState<Record<string, { choice: string; date: string; cost: string }>>({});
@@ -74,6 +202,18 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
 
   return (
     <div className="space-y-6">
+      {creating ? (
+        <div data-nouvel-arrivage>
+          <ArrivalForm catalog={catalog} onClose={() => setCreating(false)} />
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={() => setCreating(true)} className={buttonPrimary} data-noter-arrivage>
+            <CalendarPlus size={16} /> Noter un prochain arrivage
+          </button>
+          <p className="text-xs text-slate-500">Un camion est annoncé ? Notez sa date et ce qu&apos;il contient. Le jour où il arrive, un clic et tout entre en stock.</p>
+        </div>
+      )}
       {todo.length === 0 ? (
         <Card>
           <p className="px-4 py-12 text-center text-sm text-slate-500">Rien à commander : tous les articles vendus sont en stock{ordered.length || incoming.length ? " ou déjà commandés" : ""}.</p>
@@ -228,7 +368,22 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
               ))}
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3">
-              <p className="min-w-0 flex-1 text-xs text-slate-600">Pour ajouter d&apos;autres produits à ce camion ou saisir son prix : Stock › Transports.</p>
+              <div className="min-w-0 flex-1 basis-64">
+                {adding === transport.id ? (
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <ProductPicker catalog={catalog} exclude={new Set(list.map((line) => line.row.id))} onPick={(item) => run(() => setArrivalItem(transport.id, item.id, 1), `${item.name} ajouté à ${transport.number} (quantité à corriger dans Transports si besoin)`)} />
+                    </div>
+                    <button type="button" onClick={() => setAdding(null)} aria-label="Fermer la recherche" className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                      <X size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setAdding(transport.id)} className={buttonSecondary}>
+                    <Plus size={16} /> Ajouter un produit
+                  </button>
+                )}
+              </div>
               <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Dépôt d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
                 <option value="">Arrive à…</option>
                 <option value="portet">Portet</option>

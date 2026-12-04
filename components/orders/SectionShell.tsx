@@ -186,7 +186,7 @@ export default function SectionShell({
             <div className="text-[11px] leading-tight text-slate-500">{current?.label ?? section}</div>
           </div>
         </header>
-        <main className={`mx-auto px-4 pb-28 pt-5 md:py-8 ${wide ? "max-w-none sm:px-6" : "max-w-[1280px] sm:px-8"}`}>{children}</main>
+        <main className={`mx-auto px-4 pb-28 pt-5 md:py-8 ${wide || pathname === "/commandes/stock" ? "max-w-none sm:px-6" : "max-w-[1280px] sm:px-8"}`}>{children}</main>
       </div>
 
       {nav.length > 1 ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
 import { isInventory, matchInventory, parseInventory, type InventoryLine } from "@/lib/orders/inventory";
@@ -8,7 +9,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
-import { VAT_RATE, landedCost, margin as productMargin, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
+import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -335,19 +336,19 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
   const head = "px-3 py-2 font-medium";
   return (
     <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
-      <table className="w-full min-w-[1400px] border-collapse text-sm">
+      <table className="w-full min-w-[1400px] border-collapse text-[15px]">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
             <th scope="col" className={head}>Variante</th>
             <th scope="col" className={head}>Tissu / couleur</th>
             <th scope="col" className={head}>Fournisseur</th>
+            <th scope="col" className={`${head} text-right`} title="Pièces en stock, prêtes à être vendues">En stock</th>
             <th scope="col" className={`${head} text-right`} title="Prix d'achat HT d'une pièce (prix fournisseur)">Achat</th>
             <th scope="col" className={`${head} text-right`} title="Prix de vente proposé : prix d'achat × coefficient de vente">Prix auto{engine ? ` (× ${String(engine.pricing.saleCoefficient).replace(".", ",")})` : ""}</th>
             <th scope="col" className={`${head} text-right`} title="En dessous de ce prix, la vente ne paie plus le produit, son transport et sa part des frais du magasin">Prix plancher</th>
             <th scope="col" className={`${head} text-right`}>Vente TTC</th>
             <th scope="col" className={`${head} text-right`}>Showroom</th>
             <th scope="col" className={`${head} text-right`}>Réserve</th>
-            <th scope="col" className={`${head} text-right`}>Disponible</th>
             <th scope="col" className={`${head} text-right`} title="Pièces mises de côté pour des commandes en cours">Réservé clients</th>
             <th scope="col" className={`${head} text-right`} title="Pièces commandées par des clients mais pas encore en stock">En attente</th>
             <th scope="col" className={head}>Entrée / sortie</th>
@@ -360,7 +361,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
             <tbody key={`${group.category}|${group.name}`} className="divide-y divide-slate-100 border-t border-slate-200">
               <tr className="bg-slate-50/80">
                 <th scope="rowgroup" colSpan={13} className="px-3 py-2 text-left">
-                  <span className="text-[15px] font-semibold text-slate-900">{group.name}</span>
+                  <span className="text-[17px] font-semibold text-slate-900">{group.name}</span>
                   <span className="ml-2 text-xs font-normal text-slate-500">
                     {group.category || "Sans catégorie"} · {group.rows.length} variante{group.rows.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
                     {shown ? ` dont ${shown} au showroom` : ""}
@@ -388,6 +389,17 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{article.color || <span className="text-slate-300">—</span>}</td>
                     <td className="px-3 py-1.5 text-slate-700">{article.supplier || <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">à renseigner</span>}</td>
+                    <td data-en-stock className="tabular px-3 py-1">
+                      <div className="flex">
+                        <QuickEdit
+                          value={article.stock}
+                          label={`Quantité disponible de ${article.name} ${article.dimensions} ${article.color}`}
+                          done="Stock mis à jour"
+                          save={(next) => setStock(article.id, next)}
+                          display={article.stock === 0 ? <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">Épuisé</span> : <span className="text-2xl font-bold leading-none text-slate-900">{article.stock}</span>}
+                        />
+                      </div>
+                    </td>
                     <td className="tabular whitespace-nowrap px-3 py-1">
                       <div className="flex">
                         <QuickEdit decimal value={article.cost} label={`Prix d'achat de ${article.name} ${article.dimensions} ${article.color}`} done="Prix d'achat enregistré" save={(next) => setArticleCost(article.id, "cost", next)} display={article.cost > 0 ? <span className="text-slate-900">{eur(article.cost)}</span> : <span className="text-slate-300">—</span>} />
@@ -399,17 +411,6 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                     </td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.showroom ? "text-slate-900" : "text-slate-300"}`}>{Math.min(article.showroom, article.stock) || "—"}</td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.stock - Math.min(article.showroom, article.stock) ? "text-slate-900" : "text-slate-300"}`}>{article.stock - Math.min(article.showroom, article.stock) || "—"}</td>
-                    <td className="tabular px-3 py-1">
-                      <div className="flex">
-                        <QuickEdit
-                          value={article.stock}
-                          label={`Quantité disponible de ${article.name} ${article.dimensions} ${article.color}`}
-                          done="Stock mis à jour"
-                          save={(next) => setStock(article.id, next)}
-                          display={article.stock === 0 ? <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">Épuisé</span> : <span className="text-base font-semibold text-slate-900">{article.stock}</span>}
-                        />
-                      </div>
-                    </td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.reserved ? "font-semibold text-slate-900" : "text-slate-300"}`}>{article.reserved || "—"}</td>
                     <td className={`tabular px-3 py-1.5 text-right ${article.waiting ? "font-semibold text-amber-700" : "text-slate-300"}`}>{article.waiting || "—"}</td>
                     <td className="px-3 py-1">
@@ -441,6 +442,34 @@ const MISSING: [MissingKey, string][] = [
   ["reference", "Sans référence"],
   ["location", "Sans dépôt"],
 ];
+
+const coef = (value: number) => value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Rappel, au-dessus de la liste, du coefficient qui fait payer les frais du magasin à chaque vente. */
+function FeesCoefficient({ engine }: { engine: PriceEngine }) {
+  const { charges, pricing } = engine;
+  if (charges.monthly <= 0) return null;
+  const analysis = profitability(charges, pricing.grossMarginTarget);
+  const link = (
+    <Link href="/stock/charges" className="font-medium text-slate-900 underline underline-offset-2">
+      Régler les frais et le coefficient
+    </Link>
+  );
+  if (!analysis)
+    return (
+      <p data-coef-frais className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+        Les frais du magasin ne sont pas encore comptés dans les prix : il manque le chiffre d&apos;affaires du mois. {link}
+      </p>
+    );
+  const auto = pricing.saleCoefficient;
+  const covers = auto >= analysis.floorCoefficient;
+  return (
+    <p data-coef-frais className={`border-b px-4 py-2.5 text-sm ${covers ? "border-slate-200 bg-slate-50 text-slate-700" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+      <span className="font-semibold">Coefficient des frais du magasin : × {coef(analysis.floorCoefficient)}.</span> Prix minimum d&apos;un produit = son coût × {coef(analysis.floorCoefficient)} ({eur(charges.monthly)} de frais par mois pour {eur(charges.revenueHt)} HT de ventes). Il ne
+      dépend pas du nombre d&apos;articles en stock. {covers ? `Votre prix auto (× ${coef(auto)}) est au-dessus : il paie les frais.` : `Votre prix auto (× ${coef(auto)}) est en dessous : il ne paie pas tous les frais.`} {link}
+    </p>
+  );
+}
 
 export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
   // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
@@ -667,6 +696,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
         </div>
         {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
+        {engine ? <FeesCoefficient engine={engine} /> : null}
 
         {list.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
