@@ -5,7 +5,7 @@ import { useState } from "react";
 import { adjustStock, createArticle, saveTransport, setArticleTransport, updateArticle } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { LOCATIONS } from "@/lib/orders/logic";
-import type { Transport } from "@/lib/orders/pricing";
+import { coefficientPrice, priceAfterCost, recommend, type ChargeRate, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Article } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
@@ -66,10 +66,16 @@ function ChoiceField({ label, choices, value, onChange, empty, create, placehold
   );
 }
 
+/** Réglages du magasin dont la fiche a besoin pour proposer le prix de vente et le prix plancher. */
+export interface PriceEngine {
+  pricing: PricingSettings;
+  charges: ChargeRate;
+}
+
 const frDate = (date: string) => date.split("-").reverse().join("/");
 const todayIso = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
 
-export function ArticleForm({ article, categories, suppliers = [], transports = [], onClose }: { article?: Article; categories: string[]; suppliers?: string[]; transports?: Transport[]; onClose: () => void }) {
+export function ArticleForm({ article, categories, suppliers = [], transports = [], engine, onClose }: { article?: Article; categories: string[]; suppliers?: string[]; transports?: Transport[]; engine?: PriceEngine; onClose: () => void }) {
   const { pending, run } = useAction();
   const [name, setName] = useState(article?.name ?? "");
   const [reference, setReference] = useState(article?.reference ?? "");
@@ -85,6 +91,24 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
   const [showroom, setShowroom] = useState(article?.showroom ? String(article.showroom) : "");
   const [location, setLocation] = useState(article?.location ?? "");
   const [stock, setStock] = useState("0");
+  // Prix de vente : il suit le prix d'achat (× coefficient du magasin) tant que personne ne l'a saisi à la main.
+  // Tous les chiffres viennent du moteur (lib/orders/pricing.ts) : la fiche ne fait que les afficher.
+  const coefficient = engine?.pricing.saleCoefficient ?? 2;
+  const autoPrice = coefficientPrice(num(cost), coefficient);
+  // true tant que le prix affiché est le prix automatique (ou vide) : il continue alors de suivre le prix d'achat.
+  const [follows, setFollows] = useState(() => !article || article.price <= 0 || article.price === priceAfterCost(0, 0, article.cost, coefficient));
+  const changeCost = (next: string) => {
+    setCost(next);
+    if (!follows) return;
+    const auto = coefficientPrice(num(next), coefficient);
+    setPrice(auto > 0 ? String(auto).replace(".", ",") : "");
+  };
+  const changePrice = (next: string) => {
+    setPrice(next);
+    // Champ vidé = retour au prix automatique ; toute autre saisie est un prix choisi par le magasin.
+    setFollows(next.trim() === "");
+  };
+  const advice = engine && num(cost) > 0 ? recommend({ ...(article ?? {}), cost: num(cost), price: num(price) }, engine.charges, engine.pricing) : null;
   // Camion (ou conteneur) qui a livré le produit : son coût est réparti entre toutes les pièces qu'il contenait (voir calcule.md, section 4).
   const knownTruck = article && transports.some((t) => t.id === article.truckId) ? article.truckId : "";
   const [truck, setTruck] = useState(knownTruck);
@@ -152,7 +176,7 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Prix TTC (€)</span>
-        <input className={inputClass} inputMode="decimal" placeholder="À définir" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <input className={inputClass} inputMode="decimal" placeholder={`Auto : achat × ${String(coefficient).replace(".", ",")}`} aria-label="Prix de vente TTC" value={price} onChange={(e) => changePrice(e.target.value)} />
       </label>
       <label className="col-span-2 sm:col-span-2">
         <span className="mb-1 block text-xs font-medium text-slate-700">Fournisseur</span>
@@ -192,7 +216,7 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Prix d&apos;achat (€)</span>
-        <input className={inputClass} inputMode="decimal" placeholder="Facultatif" value={cost} onChange={(e) => setCost(e.target.value)} />
+        <input className={inputClass} inputMode="decimal" placeholder="Facultatif" aria-label="Prix d'achat" value={cost} onChange={(e) => changeCost(e.target.value)} />
       </label>
       {article ? null : (
         <label>
@@ -200,6 +224,30 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
           <input className={inputClass} inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
         </label>
       )}
+      {autoPrice > 0 ? (
+        <div data-prix-auto className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 sm:col-span-6">
+          <span>
+            Prix de vente automatique (achat × {String(coefficient).replace(".", ",")}) : <strong className="tabular text-slate-900">{eur(autoPrice)}</strong>
+          </span>
+          {advice ? (
+            <span>
+              Prix plancher (minimum) : <strong className="tabular text-slate-900">{eur(advice.floorTtc)}</strong>
+            </span>
+          ) : null}
+          {advice && num(price) > 0 && num(price) < advice.floorTtc ? <span className="font-medium text-rose-700">Le prix de vente est sous le prix plancher.</span> : null}
+          {num(price) !== autoPrice ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPrice(String(autoPrice).replace(".", ","));
+                setFollows(true);
+              }}
+              className="font-medium text-slate-900 underline underline-offset-2">
+              Remettre le prix automatique
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <label className="col-span-2 sm:col-span-3">
         <span className="mb-1 block text-xs font-medium text-slate-700">Camion d&apos;arrivée (transport)</span>
         <select className={inputClass} aria-label="Camion d'arrivée" value={truck} onChange={(e) => setTruck(e.target.value)}>

@@ -358,7 +358,31 @@ prix conseillé HT  = 500 ÷ (1 − 0,4624 − 0,15)  = 1 289,99 €   → 1 547
 
 Contrôle au prix conseillé exact : 1 289,99 − 500 − 46,24 % × 1 289,99 = 193,50 €, soit 15 % de 1 289,99 €.
 
-### 8.2 Simulateur
+### 8.2 Prix de vente automatique (coefficient de vente)
+
+Réglage : `PricingSettings.saleCoefficient` (2 par défaut, entre 1 et 20), modifiable dans « Charges du magasin ».
+
+```
+prix de vente automatique TTC = prix d'achat HT × coefficient de vente
+```
+
+Fonctions : `coefficientPrice(cost, coefficient)` et `priceAfterCost(price, oldCost, newCost, coefficient)`.
+
+- La base est le **prix d'achat seul** (pas le coût de revient) : c'est le seul chiffre connu à la saisie du
+  produit, le transport n'arrivant qu'avec le camion.
+- **Le prix suit le prix d'achat tant qu'il n'a pas été fixé à la main** : il est calculé s'il est vide, recalculé
+  s'il valait encore l'ancien prix automatique, et **jamais écrasé** s'il a une autre valeur.
+- Appliqué partout où un prix d'achat est écrit : `createArticle`, `updateArticle`, `setArticleCost` (champ
+  `cost`), `bulkUpdateArticles` (champ `cost`) et `importArticles`. Toute nouvelle action qui écrit `cost` doit
+  appeler `priceAfterCost`.
+- Changer le coefficient ne recalcule pas les prix déjà enregistrés.
+- La fiche du Stock affiche à côté le **prix plancher** de `recommend` (section 8) : c'est un repère, il n'est pas
+  enregistré.
+
+**Exemple** — coefficient 2 : achat 500 € → vente 1 000 €. L'achat passe à 600 € → vente 1 200 €. Le magasin fixe
+1 500 € à la main, puis l'achat passe à 700 € → le prix reste 1 500 €.
+
+### 8.3 Simulateur
 
 Dans l'onglet PVC, le bénéfice visé et le chiffre d'affaires mensuel peuvent être modifiés **sans être
 enregistrés** : le composant reconstruit un `settings` local et rappelle le moteur. Rien n'est écrit tant qu'un

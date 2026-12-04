@@ -2,6 +2,8 @@ import AutoRefresh from "@/components/AutoRefresh";
 import StockGrid from "@/components/orders/StockGrid";
 import { PageHeader } from "@/components/ui";
 import { getPricing } from "@/lib/orders/charges";
+import { chargeRate } from "@/lib/orders/pricing";
+import { averageMonthlyRevenue } from "@/lib/orders/revenue";
 import { stockRows } from "@/lib/orders/stock";
 import { loadDb } from "@/lib/orders/store";
 
@@ -16,7 +18,7 @@ export default async function StockPage() {
     <>
       <AutoRefresh />
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
-      <StockGrid rows={rows} costItems={pricing.costItems} transports={pricing.transports} />
+      <StockGrid rows={rows} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
     </>
   );
 }

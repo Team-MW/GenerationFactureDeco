@@ -263,9 +263,25 @@ export interface PricingSettings {
   targetMargin: number;
   /** Arrondi des prix conseillés : au multiple supérieur (10 = dizaine). 0 = pas d'arrondi. */
   rounding: number;
+  /** Coefficient de vente : prix de vente TTC proposé d'office = prix d'achat × ce coefficient (2 par défaut). */
+  saleCoefficient: number;
 }
 
-export const DEFAULT_PRICING: PricingSettings = { charges: [], transports: [], costItems: [], monthlyRevenue: 0, revenueBasis: "ttc", employerRate: 0, grossMarginTarget: 38, targetMargin: 15, rounding: 10 };
+/** Prix de vente TTC proposé d'office : prix d'achat HT × coefficient de vente du magasin. 0 sans prix d'achat. */
+export const coefficientPrice = (cost: number, coefficient: number) => round2(positive(cost) * positive(coefficient));
+
+/**
+ * Prix de vente à retenir quand le prix d'achat est saisi ou change. Le prix suit le coefficient tant que personne
+ * ne l'a fixé à la main : il est calculé s'il est vide, recalculé s'il valait encore l'ancien prix automatique,
+ * et laissé tel quel dans tous les autres cas (un prix choisi par le magasin n'est jamais écrasé).
+ */
+export function priceAfterCost(price: number, oldCost: number, newCost: number, coefficient: number): number {
+  const auto = coefficientPrice(newCost, coefficient);
+  if (auto <= 0) return price;
+  return price <= 0 || (positive(oldCost) > 0 && price === coefficientPrice(oldCost, coefficient)) ? auto : price;
+}
+
+export const DEFAULT_PRICING: PricingSettings = { charges: [], transports: [], costItems: [], monthlyRevenue: 0, revenueBasis: "ttc", employerRate: 0, grossMarginTarget: 38, targetMargin: 15, rounding: 10, saleCoefficient: 2 };
 
 export const PERIOD_LABEL: Record<ChargePeriod, string> = { mois: "par mois", trimestre: "par trimestre", an: "par an" };
 const PER_MONTH: Record<ChargePeriod, number> = { mois: 1, trimestre: 1 / 3, an: 1 / 12 };

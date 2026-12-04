@@ -39,3 +39,8 @@ data/ca_test.json
 # Facture d exemple générée pour vérification
 Exemple facture.pdf
 IMG_*.PNG
+
+# Catalogue du magasin et fichiers préparés pour le bouton « Importer » du stock
+Decoshop_Catalogue_Showroom*
+Import catalogue*.csv
+IMG_*.HEIC

@@ -8,12 +8,12 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
-import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type CostItem, type Transport } from "@/lib/orders/pricing";
+import { VAT_RATE, landedCost, margin as productMargin, transportPerUnit, type ChargeRate, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
-import { ArticleForm, StockEntry } from "./StockTable";
+import { ArticleForm, StockEntry, type PriceEngine } from "./StockTable";
 import { inputClass } from "./bits";
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -37,10 +37,14 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
 
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <Card className="px-4 py-3">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="tabular mt-1 text-xl font-semibold text-slate-900">{value}</div>
-      {hint ? <div className="mt-0.5 text-xs text-slate-500">{hint}</div> : null}
+    // Tuile sur une seule ligne : la place est laissée à la liste des produits. Le détail apparaît au survol.
+    <Card className="flex items-baseline justify-between gap-2 px-3 py-2">
+      <span className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500" title={hint}>
+        {label}
+      </span>
+      <span className="tabular shrink-0 text-base font-semibold text-slate-900" title={hint}>
+        {value}
+      </span>
     </Card>
   );
 }
@@ -258,7 +262,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
  * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
  * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
  */
-function ModelView({ list, editing, onEdit, categories, suppliers, transports }: { list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
+function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine }: { engine?: PriceEngine; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
   const groups = useMemo(() => {
     const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
     for (const row of list) {
@@ -272,7 +276,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports }:
   }, [list]);
   const head = "px-3 py-2 font-medium";
   return (
-    <div className="max-h-[calc(100dvh-150px)] min-h-[420px] overflow-auto">
+    <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
       <table className="w-full min-w-[980px] border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
@@ -305,7 +309,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports }:
                 editing === article.id ? (
                   <tr key={article.id}>
                     <td colSpan={9} className="p-0">
-                      <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} onClose={() => onEdit(null)} />
+                      <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => onEdit(null)} />
                     </td>
                   </tr>
                 ) : (
@@ -367,7 +371,9 @@ const MISSING: [MissingKey, string][] = [
   ["location", "Sans local"],
 ];
 
-export default function StockGrid({ rows, costItems = [], transports = [] }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[] }) {
+export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
+  // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
+  const engine = pricing && charges ? { pricing, charges } : undefined;
   const articleMargin = (article: StockRow) => productMargin(article, VAT_RATE, costItems);
   const unitCost = (article: StockRow) => landedCost(article, costItems);
   const [query, setQuery] = useState("");
@@ -452,13 +458,13 @@ export default function StockGrid({ rows, costItems = [], transports = [] }: { r
 
   return (
     <>
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-5">
         <Tile label="Produits" value={String(rows.length)} hint={`${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
-        <Tile label="Pièces en magasin" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
-        <Tile label="Valeur de vente" value={eur(value)} hint={noPrice ? `${noPrice} produit${noPrice > 1 ? "s" : ""} sans prix de vente` : "pièces en magasin, au prix de vente"} />
-        <Tile label="Coût du stock" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? "coût de revient HT des pièces en magasin" : "renseignez les prix d'achat"} />
+        <Tile label="Pièces" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
+        <Tile label="Valeur" value={eur(value)} hint={noPrice ? `${noPrice} produit${noPrice > 1 ? "s" : ""} sans prix de vente` : "pièces en magasin, au prix de vente"} />
+        <Tile label="Coût" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? "coût de revient HT des pièces en magasin" : "renseignez les prix d'achat"} />
         <Tile
-          label="Bénéfice potentiel"
+          label="Bénéfice"
           value={costed.length ? eur(profit) : "—"}
           hint={costed.length ? `${costedValue > 0 ? `${Math.round((profit / costedValue) * 100)} % de marge` : "aucune pièce chiffrée en magasin"}${noCost ? ` · ${noCost} produit${noCost > 1 ? "s" : ""} sans prix d'achat` : ""}` : "vente HT − coût de revient"}
         />
@@ -584,7 +590,7 @@ export default function StockGrid({ rows, costItems = [], transports = [] }: { r
             </span>
           </div>
         </div>
-        {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} onClose={() => setPanel("")} /> : null}
+        {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
 
         {list.length === 0 ? (
@@ -592,6 +598,7 @@ export default function StockGrid({ rows, costItems = [], transports = [] }: { r
         ) : view === "modele" ? (
           <ModelView
             transports={transports}
+            engine={engine}
             list={list}
             editing={editing}
             onEdit={(id) => {
@@ -602,7 +609,7 @@ export default function StockGrid({ rows, costItems = [], transports = [] }: { r
             suppliers={suppliers}
           />
         ) : (
-          <div className="max-h-[calc(100dvh-150px)] min-h-[420px] overflow-auto">
+          <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
             <table className="w-full min-w-[1380px] border-collapse text-sm">
               <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
                 <tr>
@@ -625,7 +632,7 @@ export default function StockGrid({ rows, costItems = [], transports = [] }: { r
                   return editing === article.id ? (
                     <tr key={article.id}>
                       <td colSpan={COLUMNS.length + 1} className="p-0">
-                        <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} onClose={() => setEditing(null)} />
+                        <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setEditing(null)} />
                       </td>
                     </tr>
                   ) : (

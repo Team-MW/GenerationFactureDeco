@@ -10,7 +10,7 @@ import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
 import type { Article, ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot } from "@/lib/orders/types";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
-import { landedCost, withTransports } from "@/lib/orders/pricing";
+import { landedCost, priceAfterCost, withTransports } from "@/lib/orders/pricing";
 import { matchInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { MAIL_CONFIGURED, MailError, isEmail, sendMail } from "@/lib/mail";
 import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orders/emails";
@@ -69,27 +69,34 @@ function allocate(db: Db) {
 /* ───────────────────────── Articles & stock ───────────────────────── */
 
 export async function createArticle(input: ArticleInput & { stock: number }) {
-  return run(() =>
-    mutate((db) => {
+  return run(async () => {
+    const { saleCoefficient } = await getPricing();
+    return mutate((db) => {
       const article = makeArticle(db, input);
+      // Prix de vente laissé vide : il est calculé d'office (prix d'achat × coefficient de vente).
+      article.price = priceAfterCost(article.price, 0, article.cost, saleCoefficient);
       allocate(db);
       return article.id;
-    }),
-  );
+    });
+  });
 }
 
 export async function updateArticle(articleId: string, input: ArticleInput) {
-  return run(() =>
-    mutate((db) => {
+  return run(async () => {
+    const { saleCoefficient } = await getPricing();
+    return mutate((db) => {
       const article = db.articles.find((a) => a.id === articleId);
       if (!article) throw new UserError("Article introuvable.");
+      const before = { price: article.price, cost: article.cost };
       // Les bons déjà émis gardent la désignation et le prix du jour de la commande.
       // Seuls les champs envoyés sont modifiés : un formulaire qui ne connaît pas la douane, le transport numéroté
       // ou les postes de coût ne doit pas les remettre à zéro.
       Object.assign(article, articleFields(db, { ...article, ...input }, articleId));
+      // Le prix de vente suit le prix d'achat tant qu'il n'a pas été fixé à la main (dans ce formulaire ou avant).
+      if (article.price === before.price || article.price <= 0) article.price = priceAfterCost(article.price, before.cost, article.cost, saleCoefficient);
       return undefined;
-    }),
-  );
+    });
+  });
 }
 
 /** Des pièces arrivent : elles soldent d'autant la commande en cours chez le fournisseur. */
@@ -210,13 +217,17 @@ export type CostField = (typeof COST_FIELDS)[number];
 
 /** Fixe un élément du coût d'un article (0 = non renseigné) : achat, transport, camion, douane ou frais. */
 export async function setArticleCost(articleId: string, field: CostField, amount: number) {
-  return run(() =>
-    mutate((db) => {
+  return run(async () => {
+    const { saleCoefficient } = await getPricing();
+    return mutate((db) => {
       const article = db.articles.find((a) => a.id === articleId);
       if (!article) throw new UserError("Article introuvable.");
       if (!COST_FIELDS.includes(field)) throw new UserError("Champ inconnu.");
-      if (field === "cost") article.cost = parsePrice(amount, "Prix d'achat");
-      else if (field === "transport") {
+      if (field === "cost") {
+        const oldCost = article.cost;
+        article.cost = parsePrice(amount, "Prix d'achat");
+        article.price = priceAfterCost(article.price, oldCost, article.cost, saleCoefficient);
+      } else if (field === "transport") {
         // Un transport saisi à la main remplace la répartition d'un camion.
         article.transport = parsePrice(amount, "Frais de transport");
         article.truckCost = 0;
@@ -227,8 +238,8 @@ export async function setArticleCost(articleId: string, field: CostField, amount
         article.truckQty = 0;
       } else Object.assign(article, costFields({ ...article, [field]: amount }));
       return undefined;
-    }),
-  );
+    });
+  });
 }
 
 export interface TransportInput {
@@ -382,7 +393,11 @@ export async function bulkUpdateArticles(articleIds: string[], field: BulkField,
           // Une hausse en pourcentage n'a pas de sens sur une valeur encore vide.
           if (mode === "pourcent" && article[key] <= 0) continue;
           if (key === "price") article.price = parsePrice(next, "Prix de vente");
-          else if (key === "cost") article.cost = parsePrice(next, "Prix d'achat");
+          else if (key === "cost") {
+            const oldCost = article.cost;
+            article.cost = parsePrice(next, "Prix d'achat");
+            article.price = priceAfterCost(article.price, oldCost, article.cost, pricing.saleCoefficient);
+          }
           else if (key === "transport") {
             article.transport = parsePrice(next, "Transport");
             article.truckCost = 0;
@@ -449,8 +464,9 @@ export interface ImportedArticle {
  * `defaultStock` : quantité donnée aux nouveaux produits quand le fichier n'a pas de colonne de stock.
  */
 export async function importArticles(rows: ImportedArticle[], defaultStock: number) {
-  return run(() =>
-    mutate((db) => {
+  return run(async () => {
+    const { saleCoefficient } = await getPricing();
+    return mutate((db) => {
       if (!Array.isArray(rows) || rows.length === 0) throw new UserError("Le fichier ne contient aucun produit.");
       if (rows.length > 3000) throw new UserError("Fichier trop volumineux (3 000 produits maximum par import).");
       const initial = Math.min(99999, Math.max(0, Math.trunc(Number(defaultStock)) || 0));
@@ -471,7 +487,11 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
           existing.dimensions = clean(row.dimensions, 80);
           existing.color = clean(row.color, 80);
           if (price !== null && price > 0) existing.price = price;
-          if (cost !== null && cost > 0) existing.cost = cost;
+          if (cost !== null && cost > 0) {
+            const oldCost = existing.cost;
+            existing.cost = cost;
+            existing.price = priceAfterCost(existing.price, oldCost, cost, saleCoefficient);
+          }
           if (transport !== null) existing.transport = transport;
           if (clean(row.supplier, 80)) existing.supplier = clean(row.supplier, 80);
           if (row.stock !== null && row.stock !== undefined) {
@@ -482,6 +502,7 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
           updated += 1;
         } else {
           const article = makeArticle(db, { name, reference, category: row.category, dimensions: row.dimensions, color: row.color, price: price ?? 0, cost: cost ?? 0, transport: transport ?? 0, supplier: row.supplier, stock: row.stock === null || row.stock === undefined ? initial : quantity(row.stock) });
+          article.price = priceAfterCost(article.price, 0, article.cost, saleCoefficient);
           if (reference) byReference.set(reference.toLowerCase(), article);
           restocked ||= article.stock > 0;
           created += 1;
@@ -489,8 +510,8 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
       });
       if (restocked) allocate(db);
       return { created, updated };
-    }),
-  );
+    });
+  });
 }
 
 /**

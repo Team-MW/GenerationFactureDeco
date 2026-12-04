@@ -51,6 +51,7 @@ export default function ChargesEditor({ pricing, vatRate, averageRevenue, revenu
   const [gross, setGross] = useState(String(pricing.grossMarginTarget).replace(".", ","));
   const [target, setTarget] = useState(String(pricing.targetMargin).replace(".", ","));
   const [rounding, setRounding] = useState(pricing.rounding);
+  const [coefficient, setCoefficient] = useState(String(pricing.saleCoefficient).replace(".", ","));
   const [reading, setReading] = useState(false);
   const [dirty, setDirty] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -72,8 +73,9 @@ export default function ChargesEditor({ pricing, vatRate, averageRevenue, revenu
       grossMarginTarget: num(gross),
       targetMargin: num(target),
       rounding,
+      saleCoefficient: num(coefficient) >= 1 && num(coefficient) <= 20 ? num(coefficient) : pricing.saleCoefficient,
     }),
-    [lines, revenue, basis, employer, gross, target, rounding, pricing.costItems, pricing.transports],
+    [lines, revenue, basis, employer, gross, target, rounding, coefficient, pricing.costItems, pricing.transports, pricing.saleCoefficient],
   );
   const rate = chargeRate(settings, averageRevenue, vatRate);
   const monthly = monthlyCharges(settings.charges, settings.employerRate);
@@ -289,6 +291,11 @@ export default function ChargesEditor({ pricing, vatRate, averageRevenue, revenu
             <span className="mb-1 block text-xs font-medium text-slate-700">Marge brute visée (% du prix HT)</span>
             <input className={inputClass} inputMode="decimal" aria-label="Marge brute visée" value={gross} onChange={(e) => touch(setGross)(e.target.value)} />
             <span className="mt-1 block text-xs text-slate-500">Ce que laisse une vente une fois le produit payé, avant les charges. Sert à l&apos;analyse de rentabilité.</span>
+          </label>
+          <label className="mt-4 block">
+            <span className="mb-1 block text-xs font-medium text-slate-700">Coefficient de vente (prix de vente = prix d&apos;achat × …)</span>
+            <input className={inputClass} inputMode="decimal" aria-label="Coefficient de vente" value={coefficient} onChange={(e) => touch(setCoefficient)(e.target.value)} />
+            <span className="mt-1 block text-xs text-slate-500">Dès qu&apos;un prix d&apos;achat est saisi, le prix de vente se remplit tout seul avec ce coefficient. Un prix fixé à la main n&apos;est jamais écrasé.</span>
           </label>
           <label className="mt-4 block">
             <span className="mb-1 block text-xs font-medium text-slate-700">Bénéfice net visé sur chaque vente (% du prix HT)</span>

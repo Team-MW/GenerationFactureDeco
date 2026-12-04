@@ -59,6 +59,7 @@ export function cleanPricing(input: unknown): PricingSettings {
     grossMarginTarget: raw.grossMarginTarget === undefined ? DEFAULT_PRICING.grossMarginTarget : number(raw.grossMarginTarget, 95),
     targetMargin: raw.targetMargin === undefined ? DEFAULT_PRICING.targetMargin : number(raw.targetMargin, 80),
     rounding: [0, 1, 5, 10, 50].includes(Number(raw.rounding)) ? Number(raw.rounding) : DEFAULT_PRICING.rounding,
+    saleCoefficient: Number(raw.saleCoefficient) >= 1 && Number(raw.saleCoefficient) <= 20 ? Math.round(Number(raw.saleCoefficient) * 100) / 100 : DEFAULT_PRICING.saleCoefficient,
   };
 }
 

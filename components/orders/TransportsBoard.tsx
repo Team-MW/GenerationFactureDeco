@@ -3,7 +3,9 @@
 import { ChevronDown, ChevronRight, Loader2, PackageCheck, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { deleteTransport, receiveTransport, saveTransport, setArticleTransport } from "@/app/commandes/actions";
+import { toast } from "@/lib/client";
 import { dateFr, eur } from "@/lib/format";
+import { parseProducts } from "@/lib/orders/csv";
 import { transportTotals, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -26,7 +28,7 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 /** Formulaire d'un transport : numéro, date, coût, note. */
-function TransportForm({ transport, suggestion, onClose }: { transport?: Transport; suggestion: string; onClose: () => void }) {
+function TransportForm({ transport, suggestion, rows = [], onClose }: { transport?: Transport; suggestion: string; rows?: StockRow[]; onClose: () => void }) {
   const { pending, run } = useAction();
   const [number, setNumber] = useState(transport?.number ?? "");
   const [date, setDate] = useState(transport?.date ?? "");
@@ -34,13 +36,28 @@ function TransportForm({ transport, suggestion, onClose }: { transport?: Transpo
   const [note, setNote] = useState(transport?.note ?? "");
   // Nouveau transport : arrivage à venir par défaut (les pièces entrent en stock au clic sur « Arrivé »).
   const [expected, setExpected] = useState(true);
+  // Liste de l'arrivage lue dans un fichier (colonnes « reference » et « quantite ») : produits rattachés à la création.
+  const [items, setItems] = useState<{ articleId: string; qty: number; name: string }[]>([]);
+  const readList = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const { lines } = parseProducts(await file.text());
+      const byReference = new Map(rows.filter((row) => row.reference).map((row) => [row.reference.toLowerCase(), row]));
+      const unknown = lines.filter((line) => !byReference.has(line.reference.toLowerCase()));
+      // Une seule référence inconnue et rien n'est pris : un arrivage incomplet fausserait la part de transport de chaque pièce.
+      if (unknown.length) return void toast(`${unknown.length} produit${unknown.length > 1 ? "s" : ""} du fichier introuvable${unknown.length > 1 ? "s" : ""} dans le stock : ${unknown.slice(0, 3).map((line) => line.name).join(", ")}${unknown.length > 3 ? "…" : ""}`, "error");
+      setItems(lines.map((line) => ({ articleId: byReference.get(line.reference.toLowerCase())!.id, qty: Math.max(1, Math.floor(line.stock ?? 1)), name: line.name })));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Fichier illisible.", "error");
+    }
+  };
   return (
     <form
       className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50 p-4"
       onSubmit={(event) => {
         event.preventDefault();
         run(async () => {
-          const result = await saveTransport({ id: transport?.id, number: number.trim() || suggestion, date, cost: num(cost), note, ...(transport ? {} : { expected }) });
+          const result = await saveTransport({ id: transport?.id, number: number.trim() || suggestion, date, cost: num(cost), note, ...(transport ? {} : { expected, ...(items.length ? { items: items.map(({ articleId, qty }) => ({ articleId, qty })) } : {}) }) });
           if (result.ok) onClose();
           return result;
         }, transport ? "Transport modifié" : "Transport créé");
@@ -62,6 +79,19 @@ function TransportForm({ transport, suggestion, onClose }: { transport?: Transpo
         <span className="mb-1 block text-xs font-medium text-slate-700">Note (facultatif)</span>
         <input className={inputClass} aria-label="Note du transport" placeholder="Transporteur, provenance…" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      {transport ? null : (
+        <div className="flex w-full flex-wrap items-center gap-3 text-sm text-slate-700">
+          <label className={`${buttonSecondary} cursor-pointer`}>
+            <Plus size={16} /> Liste de l&apos;arrivage (fichier)
+            <input type="file" accept=".csv,text/csv" className="hidden" aria-label="Fichier de l'arrivage" onChange={(e) => readList(e.target.files?.[0])} />
+          </label>
+          <span className="min-w-0 flex-1 text-xs text-slate-500" data-liste-arrivage>
+            {items.length
+              ? `${items.length} produit${items.length > 1 ? "s" : ""}, ${items.reduce((total, item) => total + item.qty, 0)} pièces : ${items.map((item) => `${item.qty} × ${item.name}`).join(" · ")}`
+              : "Facultatif : un fichier avec les colonnes « reference », « nom » et « quantite ». Sinon, ajoutez les produits un par un après la création."}
+          </span>
+        </div>
+      )}
       {transport ? null : (
         <label className="flex w-full cursor-pointer items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={expected} onChange={(e) => setExpected(e.target.checked)} />
@@ -181,7 +211,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
             {creating ? <X size={16} /> : <Plus size={16} />} {creating ? "Fermer" : "Nouveau transport"}
           </button>
         </div>
-        {creating ? <TransportForm suggestion={suggestion} onClose={() => setCreating(false)} /> : null}
+        {creating ? <TransportForm suggestion={suggestion} rows={rows} onClose={() => setCreating(false)} /> : null}
 
         {transports.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">Aucun transport pour l&apos;instant. Créez-en un ici, ou cochez des produits dans « Coûts & marges » puis « Nouveau transport ».</p>
