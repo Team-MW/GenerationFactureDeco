@@ -1,6 +1,6 @@
-# Planning personnel
+# Planning du personnel
 
-Onglet « Planning personnel » de l'accueil (`/planning`) : horaires de l'équipe, agenda du magasin et camions attendus.
+Onglet « Planning du personnel » de l'accueil (`/planning`) : horaires de l'équipe, agenda du magasin et camions attendus.
 
 ## Lancement
 

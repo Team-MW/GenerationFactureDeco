@@ -56,7 +56,7 @@ const SPACES = [
   },
   {
     href: "/planning",
-    title: "Planning personnel",
+    title: "Planning du personnel",
     description:
       "Horaires de l'équipe semaine par semaine, agenda du magasin et camions attendus.",
     icon: CalendarDays,

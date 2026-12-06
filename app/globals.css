@@ -59,7 +59,7 @@ input[type="time"] {
   max-width: 100%;
 }
 
-/* Planning personnel : impression en A4 paysage, sans le menu ni les boutons, sans couper une ligne entre deux pages. */
+/* Planning du personnel : impression en A4 paysage, sans le menu ni les boutons, sans couper une ligne entre deux pages. */
 @media print {
   @page {
     size: A4 landscape;
