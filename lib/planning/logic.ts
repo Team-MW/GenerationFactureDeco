@@ -372,3 +372,53 @@ export function duoAlerts(employees: Employee[], resolve: Resolver, date: string
   }
   return alerts;
 }
+
+/* ───────────────────────── Statistiques ───────────────────────── */
+
+export interface PersonStats {
+  employee: Employee;
+  /** Minutes travaillées sur la période (travail + extra), dont celles des journées « extra ». */
+  minutes: number;
+  extraMinutes: number;
+  /** Jours avec présence, dont les dimanches. */
+  workedDays: number;
+  sundays: number;
+  /** Nombre de jours par type de journée. */
+  days: Record<Kind, number>;
+  /** Journées différentes de la semaine type. */
+  overrides: number;
+  /** Journée la plus longue, en minutes. */
+  longestDay: number;
+  /** Moyenne par semaine : minutes ÷ (jours de la période ÷ 7). */
+  weeklyAverage: number;
+  /** Heures dues d'après le contrat sur la période (contrat × jours ÷ 7), et écart. null sans contrat. */
+  expectedMinutes: number | null;
+  gap: number | null;
+}
+
+/** Bilan d'une personne sur une liste de jours. */
+export function personStats(employee: Employee, resolve: Resolver, days: string[]): PersonStats {
+  const count = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<Kind, number>;
+  let minutes = 0;
+  let extraMinutes = 0;
+  let workedDays = 0;
+  let sundays = 0;
+  let overrides = 0;
+  let longestDay = 0;
+  for (const date of days) {
+    const plan = resolve(employee.id, date);
+    count[plan.kind] += 1;
+    if (plan.overridden) overrides += 1;
+    const worked = workedMinutes(plan);
+    minutes += worked;
+    if (plan.kind === "extra") extraMinutes += worked;
+    if (isPresent(plan)) {
+      workedDays += 1;
+      if (weekday(date) === 6) sundays += 1;
+    }
+    longestDay = Math.max(longestDay, worked);
+  }
+  const weeks = days.length / 7;
+  const expectedMinutes = employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
+  return { employee, minutes, extraMinutes, workedDays, sundays, days: count, overrides, longestDay, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
+}

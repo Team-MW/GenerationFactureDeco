@@ -1,0 +1,308 @@
+"use client";
+
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Loader2, Printer } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { addDays, addMonths, endOfMonth, formatDuration, formatMonth, formatShort, isISODate, isoWeekNumber, makeResolver, personStats, rangeDays, startOfMonth, startOfWeek, todayISO, type PersonStats, type PlanningState } from "@/lib/planning/logic";
+import { Card, CardHeader, buttonSecondary } from "../ui";
+import { inputClass } from "../orders/bits";
+
+type Mode = "semaine" | "mois" | "annee" | "libre";
+const MODES: [Mode, string][] = [
+  ["semaine", "Semaine"],
+  ["mois", "Mois"],
+  ["annee", "Année"],
+  ["libre", "Dates au choix"],
+];
+
+type SortKey = "name" | "minutes" | "workedDays" | "weeklyAverage" | "gap" | "repos" | "conge" | "maladie" | "ecole" | "formation" | "sundays" | "extraMinutes" | "longestDay" | "overrides";
+const COLUMNS: [SortKey, string, string][] = [
+  ["minutes", "Heures travaillées", "Travail et extras, pauses déduites"],
+  ["workedDays", "Jours travaillés", "Jours avec une présence"],
+  ["weeklyAverage", "Moyenne / semaine", "Heures travaillées ramenées à une semaine"],
+  ["gap", "Écart au contrat", "Heures travaillées moins les heures du contrat sur la période"],
+  ["extraMinutes", "Dont extras", "Heures des journées « Extra »"],
+  ["longestDay", "Plus longue journée", ""],
+  ["sundays", "Dimanches", "Dimanches travaillés"],
+  ["repos", "Repos", "Jours de repos"],
+  ["conge", "Congés", "Jours de congé"],
+  ["maladie", "Maladie", "Jours de maladie"],
+  ["ecole", "École", "Jours d'école"],
+  ["formation", "Formation", "Jours de formation"],
+  ["overrides", "Changements", "Journées différentes de la semaine type"],
+];
+const DAY_KEYS = ["repos", "conge", "maladie", "ecole", "formation"] as const;
+
+function value(row: PersonStats, key: SortKey): number | string {
+  if (key === "name") return row.employee.name;
+  if (key === "gap") return row.gap ?? -Infinity;
+  if ((DAY_KEYS as readonly string[]).includes(key)) return row.days[key as (typeof DAY_KEYS)[number]];
+  return row[key as "minutes"];
+}
+
+function Tile({ label, value: shown, hint }: { label: string; value: string; hint: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="tabular mt-1 text-2xl font-semibold text-slate-900">{shown}</div>
+      <div className="mt-0.5 text-xs text-slate-500">{hint}</div>
+    </div>
+  );
+}
+
+export default function PlanningStats() {
+  const [today, setToday] = useState("");
+  const [mode, setMode] = useState<Mode>("mois");
+  const [anchor, setAnchor] = useState("");
+  const [custom, setCustom] = useState({ from: "", to: "" });
+  const [pole, setPole] = useState(0);
+  const [state, setState] = useState<PlanningState | null>(null);
+  const [failure, setFailure] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "minutes", dir: -1 });
+
+  useEffect(() => {
+    const now = todayISO();
+    setToday(now);
+    setAnchor(now);
+    setCustom({ from: startOfMonth(now), to: now });
+  }, []);
+
+  const period = useMemo(() => {
+    if (!anchor) return null;
+    if (mode === "semaine") return { from: startOfWeek(anchor), to: addDays(startOfWeek(anchor), 6), label: `Semaine ${isoWeekNumber(anchor)} · du ${formatShort(startOfWeek(anchor))} au ${formatShort(addDays(startOfWeek(anchor), 6))}` };
+    if (mode === "mois") return { from: startOfMonth(anchor), to: endOfMonth(anchor), label: formatMonth(anchor) };
+    if (mode === "annee") return { from: `${anchor.slice(0, 4)}-01-01`, to: `${anchor.slice(0, 4)}-12-31`, label: `Année ${anchor.slice(0, 4)}` };
+    if (!isISODate(custom.from) || !isISODate(custom.to) || custom.to < custom.from) return null;
+    return { from: custom.from, to: custom.to, label: `Du ${formatShort(custom.from)} au ${formatShort(custom.to)}` };
+  }, [mode, anchor, custom]);
+
+  const from = period?.from;
+  const to = period?.to;
+  useEffect(() => {
+    if (!from || !to) return;
+    let alive = true;
+    setFailure("");
+    fetch(`/api/planning/state?from=${from}&to=${to}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body?.error ?? "Chargement impossible.");
+        if (alive) setState(body as PlanningState);
+      })
+      .catch((error) => alive && setFailure(error instanceof Error ? error.message : "Chargement impossible."));
+    return () => {
+      alive = false;
+    };
+  }, [from, to]);
+
+  const days = useMemo(() => (from && to ? rangeDays(from, to) : []), [from, to]);
+  const rows = useMemo(() => {
+    if (!state) return [];
+    const resolve = makeResolver(state);
+    const list = state.employees.filter((employee) => employee.active && (!pole || employee.pole_id === pole)).map((employee) => personStats(employee, resolve, days));
+    return list.sort((a, b) => {
+      const x = value(a, sort.key);
+      const y = value(b, sort.key);
+      return (typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "fr") : x - y) * sort.dir || a.employee.position - b.employee.position;
+    });
+  }, [state, days, pole, sort]);
+
+  if (!anchor) return null;
+
+  const step = (dir: number) => setAnchor(mode === "semaine" ? addDays(anchor, 7 * dir) : mode === "mois" ? addMonths(anchor, dir) : `${Number(anchor.slice(0, 4)) + dir}-${anchor.slice(5)}`);
+  const total = rows.reduce((sum, row) => sum + row.minutes, 0);
+  const workedDays = rows.reduce((sum, row) => sum + row.workedDays, 0);
+  const sick = rows.reduce((sum, row) => sum + row.days.maladie, 0);
+  const leave = rows.reduce((sum, row) => sum + row.days.conge, 0);
+  const max = Math.max(1, ...rows.map((row) => row.minutes));
+  const poleName = (id: number) => state?.poles.find((p) => p.id === id)?.name ?? "";
+  const future = Boolean(to && today && to > today);
+  const hours = (minutes: number) => (minutes ? formatDuration(minutes) : "—");
+  const count = (n: number) => (n ? String(n) : "—");
+
+  const download = () => {
+    const cell = (text: string | number) => `"${String(text).replace(/"/g, '""')}"`;
+    const decimal = (minutes: number) => (minutes / 60).toFixed(2).replace(".", ",");
+    const header = ["Personne", "Pôle", "Statut", "Heures travaillées", "Jours travaillés", "Moyenne par semaine (h)", "Contrat sur la période (h)", "Écart au contrat (h)", "Dont extras (h)", "Plus longue journée (h)", "Dimanches travaillés", "Repos", "Congés", "Maladie", "École", "Formation", "Changements"];
+    const lines = rows.map((row) => [row.employee.name, poleName(row.employee.pole_id), row.employee.role, decimal(row.minutes), row.workedDays, decimal(row.weeklyAverage), row.expectedMinutes == null ? "" : decimal(row.expectedMinutes), row.gap == null ? "" : decimal(row.gap), decimal(row.extraMinutes), decimal(row.longestDay), row.sundays, row.days.repos, row.days.conge, row.days.maladie, row.days.ecole, row.days.formation, row.overrides]);
+    const blob = new Blob(["﻿" + [header, ...lines].map((line) => line.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `statistiques-planning-${from}-${to}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const sortBy = (key: SortKey) => setSort((current) => (current.key === key ? { key, dir: current.dir === 1 ? -1 : 1 } : { key, dir: key === "name" ? 1 : -1 }));
+  const arrow = (key: SortKey) => (sort.key === key ? sort.dir === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} /> : null);
+
+  return (
+    <div data-planning data-stats>
+      <div className="no-print mb-4 flex flex-wrap items-center gap-2">
+        <span className="inline-flex overflow-hidden rounded-lg border border-slate-200 text-sm font-medium" role="group" aria-label="Période">
+          {MODES.map(([key, label]) => (
+            <button key={key} type="button" data-periode={key} aria-pressed={mode === key} onClick={() => setMode(key)} className={`px-3 py-2 transition ${mode === key ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
+              {label}
+            </button>
+          ))}
+        </span>
+        {mode === "libre" ? (
+          <>
+            <div className="w-40">
+              <input type="date" className={inputClass} aria-label="Du" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+            </div>
+            <div className="w-40">
+              <input type="date" className={inputClass} aria-label="Au" value={custom.to} min={custom.from} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => step(-1)} aria-label="Période précédente" className={`${buttonSecondary} px-2.5`}>
+              <ChevronLeft size={18} />
+            </button>
+            <button type="button" onClick={() => setAnchor(today)} className={buttonSecondary}>
+              Aujourd&apos;hui
+            </button>
+            <button type="button" onClick={() => step(1)} aria-label="Période suivante" className={`${buttonSecondary} px-2.5`}>
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        )}
+        <div className="w-52">
+          <select className={inputClass} aria-label="Filtrer par pôle" value={pole} onChange={(e) => setPole(Number(e.target.value))}>
+            <option value={0}>Tous les pôles</option>
+            {(state?.poles ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <button type="button" onClick={download} disabled={rows.length === 0} className={buttonSecondary} title="Télécharger le tableau (CSV, lisible par Excel)">
+            <Download size={16} /> Exporter
+          </button>
+          <button type="button" onClick={() => window.print()} className={buttonSecondary}>
+            <Printer size={16} /> Imprimer
+          </button>
+        </div>
+      </div>
+
+      <h2 data-titre-periode className="mb-3 text-lg font-semibold text-slate-900">
+        {period ? period.label : "Choisissez une date de début et une date de fin"}
+        {period ? <span className="ml-2 text-sm font-normal text-slate-500">{days.length} jour{days.length > 1 ? "s" : ""}</span> : null}
+      </h2>
+      {failure ? <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{failure}</p> : null}
+      {future ? <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Cette période n&apos;est pas terminée : les jours à venir sont comptés d&apos;après le planning prévu.</p> : null}
+
+      {!state && !failure ? (
+        <p className="inline-flex items-center gap-2 py-10 text-sm text-slate-500">
+          <Loader2 size={16} className="animate-spin" /> Chargement…
+        </p>
+      ) : null}
+
+      {state && period ? (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <Tile label="Heures travaillées" value={formatDuration(total)} hint={`${rows.length} personne${rows.length > 1 ? "s" : ""}${rows.length ? ` · ${formatDuration(Math.round(total / rows.length))} en moyenne` : ""}`} />
+            <Tile label="Jours travaillés" value={String(workedDays)} hint="toutes personnes réunies" />
+            <Tile label="Jours de congé" value={String(leave)} hint="sur la période" />
+            <Tile label="Jours de maladie" value={String(sick)} hint="sur la période" />
+          </div>
+
+          <Card className="overflow-x-auto">
+            <CardHeader title="Par personne" hint="Cliquez sur un titre de colonne pour trier" />
+            <table data-tableau-stats className="w-full min-w-[1500px] border-collapse text-sm">
+              <thead>
+                <tr className="border-y border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <th scope="col" className="px-3 py-2 text-left font-medium">
+                    <button type="button" onClick={() => sortBy("name")} className="inline-flex items-center gap-1 hover:text-slate-900">
+                      Personne {arrow("name")}
+                    </button>
+                  </th>
+                  {COLUMNS.map(([key, label, hint]) => (
+                    <th key={key} scope="col" className={`px-3 py-2 font-medium ${key === "minutes" ? "text-left" : "text-right"}`} title={hint || undefined} aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+                      <button type="button" onClick={() => sortBy(key)} className="inline-flex items-center gap-1 hover:text-slate-900">
+                        {label} {arrow(key)}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={COLUMNS.length + 1} className="px-4 py-10 text-center text-slate-500">
+                      Personne à afficher.
+                    </td>
+                  </tr>
+                ) : null}
+                {rows.map((row) => (
+                  <tr key={row.employee.id} data-stat={row.employee.name} className="border-b border-slate-100">
+                    <th scope="row" className="whitespace-nowrap px-3 py-2.5 text-left font-normal">
+                      <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: row.employee.color }} />
+                      <span className="font-semibold text-slate-900">{row.employee.name}</span>
+                      <span className="block text-[11px] text-slate-500">{[poleName(row.employee.pole_id), row.employee.role].filter(Boolean).join(" · ")}</span>
+                    </th>
+                    <td data-heures className="px-3 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="tabular w-16 shrink-0 text-base font-semibold text-slate-900">{formatDuration(row.minutes)}</span>
+                        <span className="h-2 w-40 overflow-hidden rounded-full bg-slate-100">
+                          <span className="block h-full rounded-full bg-slate-800" style={{ width: `${(row.minutes / max) * 100}%`, printColorAdjust: "exact" }} />
+                        </span>
+                      </div>
+                    </td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-900">{count(row.workedDays)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-900">{hours(row.weeklyAverage)}</td>
+                    <td data-ecart className="tabular whitespace-nowrap px-3 py-2.5 text-right" title={row.expectedMinutes == null ? "Pas d'heures de contrat renseignées dans la fiche" : `Contrat sur la période : ${formatDuration(row.expectedMinutes)}`}>
+                      {row.gap == null ? (
+                        <span className="text-slate-300">—</span>
+                      ) : (
+                        <span className={`font-semibold ${Math.abs(row.gap) < 60 ? "text-slate-700" : row.gap > 0 ? "text-rose-700" : "text-amber-700"}`}>
+                          {row.gap > 0 ? "+" : ""}
+                          {formatDuration(row.gap)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-700">{hours(row.extraMinutes)}</td>
+                    <td className={`tabular px-3 py-2.5 text-right ${row.longestDay > 600 ? "font-semibold text-rose-700" : "text-slate-700"}`}>{hours(row.longestDay)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-700">{count(row.sundays)}</td>
+                    {DAY_KEYS.map((key) => (
+                      <td key={key} className="tabular px-3 py-2.5 text-right text-slate-700">
+                        {count(row.days[key])}
+                      </td>
+                    ))}
+                    <td className="tabular px-3 py-2.5 text-right text-slate-700">{count(row.overrides)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              {rows.length > 1 ? (
+                <tfoot>
+                  <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
+                    <th scope="row" className="px-3 py-2.5 text-left">
+                      Total
+                    </th>
+                    <td className="tabular px-3 py-2.5">{formatDuration(total)}</td>
+                    <td className="tabular px-3 py-2.5 text-right">{workedDays}</td>
+                    <td colSpan={2} />
+                    <td className="tabular px-3 py-2.5 text-right">{hours(rows.reduce((sum, row) => sum + row.extraMinutes, 0))}</td>
+                    <td />
+                    <td className="tabular px-3 py-2.5 text-right">{count(rows.reduce((sum, row) => sum + row.sundays, 0))}</td>
+                    {DAY_KEYS.map((key) => (
+                      <td key={key} className="tabular px-3 py-2.5 text-right">
+                        {count(rows.reduce((sum, row) => sum + row.days[key], 0))}
+                      </td>
+                    ))}
+                    <td className="tabular px-3 py-2.5 text-right">{count(rows.reduce((sum, row) => sum + row.overrides, 0))}</td>
+                  </tr>
+                </tfoot>
+              ) : null}
+            </table>
+          </Card>
+          <p className="mt-3 text-xs text-slate-500">
+            Les heures viennent du planning (semaine type et modifications), pauses déduites : ce sont les heures prévues, pas un pointage. L&apos;écart au contrat compare les heures travaillées aux heures du contrat ramenées à la période ; il n&apos;apparaît que si le contrat est renseigné dans la fiche de la personne.
+          </p>
+        </>
+      ) : null}
+    </div>
+  );
+}
