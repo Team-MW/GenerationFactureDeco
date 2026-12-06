@@ -1,0 +1,39 @@
+# Planning personnel
+
+Onglet « Planning personnel » de l'accueil (`/planning`) : horaires de l'équipe, agenda du magasin et camions attendus.
+
+## Lancement
+
+Rien à installer ni à créer dans la base. Au premier affichage, le planning de départ (pôles, équipe, semaines types,
+événements d'exemple) est créé tout seul ; tout se modifie ensuite dans l'application.
+
+## Principe
+
+- **Semaine type + modifications ponctuelles.** Chaque personne a une semaine type (une journée par jour de semaine).
+  Une modification d'une date précise passe devant la semaine type ; « Revenir à la semaine type » la retire.
+  Ordre de lecture d'une journée : modification ponctuelle, sinon semaine type, sinon repos.
+- **Occurrences + exceptions.** Un événement répété (chaque semaine, ou le n-ième jour du mois) n'est enregistré qu'une
+  fois. Déplacer ou annuler une seule date crée une exception pour cette date ; les autres dates ne bougent pas.
+  Remettre une date à sa place supprime l'exception.
+- **Conventions.** Dates `AAAA-MM-JJ` manipulées en UTC, heures `HH:MM`, jours de 0 = lundi à 6 = dimanche.
+- **Enregistrement.** Tout le planning est un seul document avec un numéro de version, rangé dans la table des
+  paramètres (`deco_settings`, clé `planning_personnel`, ou `planning_personnel_test` en mode test) — ou dans
+  `data/planning.json` en local. Une écriture n'est acceptée que si la version n'a pas changé entre-temps, sinon elle est
+  rejouée sur les données à jour. Les postes ouverts vérifient la version toutes les 10 secondes.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `lib/planning/logic.ts` | Logique pure : dates, heures, lecture d'une journée, répétitions, alertes, binômes. |
+| `lib/planning/actions.ts` | Toutes les écritures (`set_shift`, `save_event`, `move_occurrence`…), leurs contrôles et le journal. |
+| `lib/planning/seed.ts` | Planning de départ. |
+| `lib/planning/store.ts` | Lecture et enregistrement du document, avec le numéro de version. |
+| `app/api/planning/state/route.ts` | `GET` : l'état pour une période ; `since=version` répond « rien n'a changé ». |
+| `app/api/planning/action/route.ts` | `POST { type, payload }` : point d'entrée unique des écritures (400 = saisie refusée). |
+| `app/api/planning/journal/route.ts` | `GET` : les 200 dernières modifications. |
+| `app/planning/` | La page et son habillage. |
+| `components/planning/PlanningApp.tsx` | Coquille : navigation, onglets, chargement, synchronisation. |
+| `components/planning/views.tsx` | Vues Semaine, Jour, Mois, Agenda & camions, Équipe, Réglages. |
+| `components/planning/modals.tsx` | Fenêtres : journée, événement ou camion, personne. |
+| `components/planning/shared.tsx` | Types, couleurs et petits composants communs. |

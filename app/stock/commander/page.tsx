@@ -15,7 +15,7 @@ export default async function SupplierOrdersPage() {
   const all = stockRows(db, pricing.transports);
   const rows = all.filter((row) => row.waiting > 0 || row.onOrder > 0 || row.incoming > 0);
   // Tous les produits, en version courte : pour en choisir un quand on note un arrivage.
-  const catalog = all.map((row) => ({ id: row.id, name: row.name, dimensions: row.dimensions, color: row.color, supplier: row.supplier, reference: row.reference }));
+  const catalog = all.map((row) => ({ id: row.id, name: row.name, dimensions: row.dimensions, color: row.color, supplier: row.supplier, reference: row.reference, category: row.category }));
   return (
     <>
       <PageHeader title="À commander" subtitle="Les articles vendus qui ne sont pas en stock, classés par fournisseur, avec leurs références" />

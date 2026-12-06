@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Boxes,
+  CalendarDays,
   CreditCard,
   TrendingUp,
   Package,
@@ -52,6 +53,13 @@ const SPACES = [
     description:
       "Stock, coûts et marges, transports, prix de vente et charges du magasin : tous les tableaux au même endroit.",
     icon: Boxes,
+  },
+  {
+    href: "/planning",
+    title: "Planning personnel",
+    description:
+      "Horaires de l'équipe semaine par semaine, agenda du magasin et camions attendus.",
+    icon: CalendarDays,
   },
   {
     href: "/magasinier",

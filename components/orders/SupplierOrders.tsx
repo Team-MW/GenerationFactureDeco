@@ -3,7 +3,7 @@
 import { CalendarPlus, Check, Copy, PackageCheck, Pencil, Plus, Search, Share2, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { adjustStock, cancelSupplierOrder, orderFromSupplier, receiveTransport, saveTransport, setArrivalItem } from "@/app/commandes/actions";
+import { adjustStock, cancelSupplierOrder, createArticle, orderFromSupplier, receiveTransport, saveTransport, setArrivalItem } from "@/app/commandes/actions";
 import type { Transport } from "@/lib/orders/pricing";
 import { toast } from "@/lib/client";
 import { toOrder, type StockRow, type Waiter } from "@/lib/orders/stock";
@@ -52,27 +52,111 @@ export interface CatalogItem {
   color: string;
   supplier: string;
   reference: string;
+  category?: string;
 }
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const itemLabel = (item: CatalogItem) => [item.name, item.dimensions, item.color].filter(Boolean).join(" · ");
 
+const amount = (text: string) => Number(text.replace(/\s/g, "").replace(",", ".")) || 0;
+const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b, "fr"));
+
+/**
+ * Produit qui n'existe pas encore : quelques informations suffisent. Il est créé tout de suite dans le stock,
+ * avec 0 pièce ; ses pièces y entreront à l'arrivée du camion.
+ */
+function NewProductForm({ catalog, initialName, onCreated, onCancel }: { catalog: CatalogItem[]; initialName: string; onCreated: (item: CatalogItem) => void; onCancel: () => void }) {
+  const { pending, run } = useAction();
+  const [form, setForm] = useState({ name: initialName, category: "", dimensions: "", color: "", supplier: "", cost: "", price: "" });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((all) => ({ ...all, [key]: e.target.value }));
+  const suppliers = useMemo(() => unique(catalog.map((item) => item.supplier)), [catalog]);
+  const categories = useMemo(() => unique(catalog.map((item) => item.category)), [catalog]);
+  const field = (key: keyof typeof form, label: string, extra: { placeholder?: string; list?: string; decimal?: boolean; wide?: boolean } = {}) => (
+    <label className={extra.wide ? "col-span-2" : ""}>
+      <span className="mb-1 block text-xs font-medium text-slate-700">{label}</span>
+      <input className={inputClass} aria-label={`Nouveau produit : ${label}`} placeholder={extra.placeholder} list={extra.list} inputMode={extra.decimal ? "decimal" : undefined} value={form[key]} onChange={set(key)} />
+    </label>
+  );
+  const name = form.name.trim();
+  return (
+    <div data-nouveau-produit className="mt-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="mb-2 text-sm font-semibold text-slate-900">Nouveau produit</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {field("name", "Nom", { wide: true })}
+        {field("category", "Catégorie", { placeholder: "Canapés, lits…", list: "nouveau-produit-categories" })}
+        {field("supplier", "Fournisseur", { list: "nouveau-produit-fournisseurs" })}
+        {field("dimensions", "Dimensions / modèle", { placeholder: "Angle droit, 160 × 200…" })}
+        {field("color", "Tissu / couleur", { placeholder: "Cremona 06, beige…" })}
+        {field("cost", "Prix d'achat (€ HT)", { decimal: true, placeholder: "Facultatif" })}
+        {field("price", "Prix de vente (€ TTC)", { decimal: true, placeholder: "Vide = calculé" })}
+      </div>
+      <datalist id="nouveau-produit-categories">
+        {categories.map((value) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+      <datalist id="nouveau-produit-fournisseurs">
+        {suppliers.map((value) => (
+          <option key={value} value={value} />
+        ))}
+      </datalist>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-slate-600">Il sera ajouté au stock avec 0 pièce, puis rempli à l&apos;arrivée du camion.</p>
+        <button type="button" onClick={onCancel} className={buttonSecondary}>
+          Annuler
+        </button>
+        <button
+          type="button"
+          disabled={pending || !name}
+          onClick={() =>
+            run(async () => {
+              const item = { name, category: form.category.trim(), dimensions: form.dimensions.trim(), color: form.color.trim(), supplier: form.supplier.trim(), reference: "" };
+              const result = await createArticle({ ...item, cost: amount(form.cost), price: amount(form.price), stock: 0 });
+              if (result.ok) onCreated({ ...item, id: result.data });
+              return result;
+            }, `${name} ajouté au stock`)
+          }
+          className={buttonPrimary}
+        >
+          <Plus size={16} /> Créer et ajouter
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Recherche d'un produit du stock : on tape quelques lettres, on clique sur la bonne ligne. */
 function ProductPicker({ catalog, exclude, onPick }: { catalog: CatalogItem[]; exclude: Set<string>; onPick: (item: CatalogItem) => void }) {
   const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState<string | null>(null);
   const found = useMemo(() => {
     const words = plain(query.trim()).split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     return catalog.filter((item) => !exclude.has(item.id) && words.every((word) => plain(`${item.name} ${item.dimensions} ${item.color} ${item.supplier} ${item.reference}`).includes(word))).slice(0, 8);
   }, [catalog, exclude, query]);
+  if (creating !== null)
+    return (
+      <div data-choix-produit>
+        <NewProductForm
+          catalog={catalog}
+          initialName={creating}
+          onCancel={() => setCreating(null)}
+          onCreated={(item) => {
+            onPick(item);
+            setCreating(null);
+            setQuery("");
+          }}
+        />
+      </div>
+    );
   return (
     <div data-choix-produit>
       <div className="relative">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input className={`${inputClass} pl-9`} aria-label="Chercher un produit à ajouter" placeholder="Chercher un produit : nom, tissu, fournisseur…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className={`${inputClass} pl-9`} aria-label="Chercher un produit à ajouter" placeholder="Chercher un produit, ou taper le nom d'un nouveau…" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       {query.trim() ? (
         <ul className="mt-1 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
-          {found.length === 0 ? <li className="px-3 py-2 text-xs text-slate-500">Aucun produit trouvé. S&apos;il est nouveau, créez-le d&apos;abord dans Stock › « Ajouter un produit ».</li> : null}
+          {found.length === 0 ? <li className="px-3 py-2 text-xs text-slate-500">Aucun produit trouvé dans le stock.</li> : null}
           {found.map((item) => (
             <li key={item.id}>
               <button
@@ -89,6 +173,12 @@ function ProductPicker({ catalog, exclude, onPick }: { catalog: CatalogItem[]; e
               </button>
             </li>
           ))}
+          <li>
+            <button type="button" data-creer-produit onClick={() => setCreating(query.trim().slice(0, 120))} className="flex w-full items-center gap-2 bg-slate-50 px-3 py-2 text-left text-sm font-medium text-slate-900 hover:bg-slate-100">
+              <Plus size={14} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">Il n&apos;existe pas encore : créer « {query.trim()} »</span>
+            </button>
+          </li>
         </ul>
       ) : null}
     </div>

@@ -9,11 +9,13 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
+import type { PhotoIndex } from "@/lib/orders/photos";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
+import ProductPhoto from "./ProductPhoto";
 import { ArticleForm, StockEntry, type PriceEngine } from "./StockTable";
 import { inputClass } from "./bits";
 
@@ -321,7 +323,7 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
  * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
  * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
  */
-function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals }: { engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
+function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals, photos }: { photos: PhotoIndex; engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
   const groups = useMemo(() => {
     const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
     for (const row of list) {
@@ -379,7 +381,8 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                   <tr key={article.id} className="hover:bg-slate-50/70">
                     <td className="py-1.5 pl-6 pr-3">
                       <div className="flex items-center gap-1">
-                        <span className="whitespace-nowrap text-slate-900" title={article.reference || undefined}>{article.dimensions || "Standard"}</span>
+                        <ProductPhoto id={article.id} name={[article.name, article.dimensions, article.color].filter(Boolean).join(" ")} version={photos[article.id]} />
+                        <span className="ml-1 whitespace-nowrap text-slate-900" title={article.reference || undefined}>{article.dimensions || "Standard"}</span>
                         <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                           <Pencil size={13} />
                         </button>
@@ -471,7 +474,7 @@ function FeesCoefficient({ engine }: { engine: PriceEngine }) {
   );
 }
 
-export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges }: { rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
+export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges, photos = {} }: { photos?: PhotoIndex; rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
   // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
   const engine = pricing && charges ? { pricing, charges } : undefined;
   // Prix automatique et prix plancher de chaque produit, calculés une fois par le moteur.
@@ -732,6 +735,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
         ) : view === "modele" ? (
           <ModelView
+            photos={photos}
             proposals={proposals}
             transports={transports}
             engine={engine}

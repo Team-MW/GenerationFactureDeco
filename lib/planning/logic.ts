@@ -1,0 +1,374 @@
+/**
+ * Planning du personnel : logique pure (dates, heures, récurrences, alertes), partagée entre le serveur et le navigateur.
+ * Aucune dépendance à la base.
+ *
+ * Conventions : les dates sont des chaînes AAAA-MM-JJ manipulées en UTC (pas de décalage d'heure d'été), les heures des
+ * chaînes HH:MM, et les jours vont de 0 = lundi à 6 = dimanche, partout.
+ */
+
+/* ───────────────────────── Types ───────────────────────── */
+
+export const KINDS = ["travail", "repos", "ecole", "extra", "conge", "maladie", "formation"] as const;
+export type Kind = (typeof KINDS)[number];
+export const KIND_LABEL: Record<Kind, string> = { travail: "Travail", repos: "Repos", ecole: "École", extra: "Extra", conge: "Congé", maladie: "Maladie", formation: "Formation" };
+/** Types de journée qui portent des heures. Seuls travail et extra comptent comme présence et heures travaillées. */
+export const TIMED_KINDS: Kind[] = ["travail", "extra", "formation"];
+
+export interface Plan {
+  kind: Kind;
+  start: string | null;
+  end: string | null;
+  /** Pause, en minutes. */
+  pause: number;
+  note: string;
+}
+
+export interface Pole {
+  id: number;
+  name: string;
+  color: string;
+  position: number;
+}
+
+export interface Employee {
+  id: number;
+  name: string;
+  pole_id: number;
+  role: string;
+  contract_hours: number | null;
+  color: string;
+  duo: string | null;
+  phone: string;
+  notes: string;
+  active: boolean;
+  position: number;
+}
+
+/** Semaine type : une ligne par personne et par jour de semaine. */
+export interface Template extends Plan {
+  employee_id: number;
+  weekday: number;
+}
+
+/** Modification ponctuelle d'une date précise : prioritaire sur la semaine type. */
+export interface Shift extends Plan {
+  employee_id: number;
+  date: string;
+}
+
+export const CATEGORIES = ["evenement", "arrivage", "collecte", "travaux", "autre"] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CATEGORY_LABEL: Record<Category, string> = { evenement: "Événement", arrivage: "Camion", collecte: "Collecte", travaux: "Travaux", autre: "Autre" };
+
+export const STATUSES = ["prevu", "recu", "retard", "annule"] as const;
+export type ArrivalStatus = (typeof STATUSES)[number];
+export const STATUS_LABEL: Record<ArrivalStatus, string> = { prevu: "Prévu", recu: "Reçu", retard: "En retard", annule: "Annulé" };
+
+export interface EventDetails {
+  transporteur?: string;
+  vehicules?: string[];
+  fournisseurs?: { nom: string; produits: string }[];
+  depot?: string;
+  statut?: ArrivalStatus;
+  intervenant?: string;
+}
+
+export interface PlanningEvent {
+  id: number;
+  category: Category;
+  title: string;
+  start_date: string;
+  end_date: string;
+  recurrence: "none" | "weekly" | "monthly";
+  /** weekly : liste de jours ; monthly : [jour]. */
+  weekdays: number[];
+  /** monthly : 1 à 5, ou -1 = dernier du mois. */
+  nth: number | null;
+  /** Fin de la récurrence. */
+  until: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  location: string;
+  details: EventDetails;
+  notes: string;
+}
+
+export interface EventException {
+  event_id: number;
+  orig_date: string;
+  action: "skip" | "move";
+  new_date: string | null;
+}
+
+/** Personne affectée à UNE occurrence d'un événement (`date` = date d'origine de l'occurrence). */
+export interface EventStaff {
+  event_id: number;
+  date: string;
+  employee_id: number;
+}
+
+export const LIST_KEYS = ["depots", "transporteurs", "vehicules", "intervenants", "lieux"] as const;
+export type ListKey = (typeof LIST_KEYS)[number];
+export type Lists = Record<ListKey, string[]>;
+export const LIST_LABEL: Record<ListKey, string> = { depots: "Dépôts", transporteurs: "Transporteurs", vehicules: "Véhicules", intervenants: "Intervenants", lieux: "Lieux" };
+
+export const DEFAULT_LISTS: Lists = {
+  depots: ["Mirail 1", "Mirail 2", "Portet"],
+  transporteurs: ["Navrouz", "Decoshop (nous-mêmes)"],
+  vehicules: ["Semi-remorque", "Poids lourd", "Fiat (utilitaire)", "Porteur"],
+  intervenants: ["Robin (électricité)", "Hamid / Aziz (travaux)"],
+  lieux: [],
+};
+
+export interface JournalLine {
+  id: number;
+  at: string;
+  action: string;
+  summary: string;
+}
+
+/** Ce que le navigateur reçoit : tout, sauf les modifications ponctuelles hors de la période demandée. */
+export interface PlanningState {
+  version: number;
+  poles: Pole[];
+  employees: Employee[];
+  templates: Template[];
+  shifts: Shift[];
+  events: PlanningEvent[];
+  exceptions: EventException[];
+  staff: EventStaff[];
+  settings: Lists;
+}
+
+/* ───────────────────────── Dates ───────────────────────── */
+
+const DAY = 86_400_000;
+export const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+export const DAY_SHORT = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."];
+const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_SHORT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+export const isISODate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parseISO(value).getTime());
+export const isTime = (value: unknown): value is string => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+export function parseISO(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+}
+export const toISO = (date: Date) => date.toISOString().slice(0, 10);
+export const addDays = (date: string, days: number) => toISO(new Date(parseISO(date).getTime() + days * DAY));
+/** Jour de la semaine : 0 = lundi … 6 = dimanche. */
+export const weekday = (date: string) => (parseISO(date).getUTCDay() + 6) % 7;
+export const startOfWeek = (date: string) => addDays(date, -weekday(date));
+/** Nombre de jours de `from` à `to` (négatif si `to` est avant). */
+export const daysBetween = (from: string, to: string) => Math.round((parseISO(to).getTime() - parseISO(from).getTime()) / DAY);
+/** Date d'aujourd'hui, à l'heure locale de l'appareil. */
+export function todayISO(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+export function rangeDays(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let date = from; date <= to && days.length < 800; date = addDays(date, 1)) days.push(date);
+  return days;
+}
+export function isoWeekNumber(date: string): number {
+  const thursday = parseISO(addDays(startOfWeek(date), 3));
+  const firstThursday = parseISO(addDays(startOfWeek(`${thursday.getUTCFullYear()}-01-04`), 3));
+  return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * DAY));
+}
+export const startOfMonth = (date: string) => `${date.slice(0, 7)}-01`;
+export function addMonths(date: string, months: number): string {
+  const d = parseISO(startOfMonth(date));
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return toISO(d);
+}
+export const endOfMonth = (date: string) => addDays(addMonths(date, 1), -1);
+
+/** « Lundi 7 décembre 2026 » */
+export function formatLong(date: string): string {
+  const d = parseISO(date);
+  return `${DAY_NAMES[weekday(date)]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+/** « 7 déc. » */
+export function formatShort(date: string): string {
+  const d = parseISO(date);
+  return `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}`;
+}
+/** « Décembre 2026 » */
+export function formatMonth(date: string): string {
+  const d = parseISO(date);
+  const month = MONTHS[d.getUTCMonth()];
+  return `${month[0].toUpperCase()}${month.slice(1)} ${d.getUTCFullYear()}`;
+}
+
+/* ───────────────────────── Heures ───────────────────────── */
+
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+export const timeToMinutes = minutes;
+
+/** Minutes travaillées : fin − début − pause. 0 si le type ne compte pas, si une heure manque ou si la fin n'est pas après le début. */
+export function workedMinutes(plan: Plan): number {
+  if (plan.kind !== "travail" && plan.kind !== "extra") return 0;
+  if (!plan.start || !plan.end) return 0;
+  const span = minutes(plan.end) - minutes(plan.start);
+  return span <= 0 ? 0 : Math.max(0, span - Math.max(0, plan.pause || 0));
+}
+export const isPresent = (plan: Plan) => (plan.kind === "travail" || plan.kind === "extra") && Boolean(plan.start && plan.end);
+
+/** Durée : « 8h », « 7h30 ». */
+export function formatDuration(total: number): string {
+  const sign = total < 0 ? "−" : "";
+  const value = Math.abs(Math.round(total));
+  return `${sign}${Math.floor(value / 60)}h${value % 60 ? String(value % 60).padStart(2, "0") : ""}`;
+}
+/** Heure : « 10h », « 14h30 ». */
+export function formatTime(time: string | null): string {
+  if (!time) return "";
+  const [h, m] = time.split(":");
+  return `${Number(h)}h${m === "00" ? "" : m}`;
+}
+
+export const REST: Plan = { kind: "repos", start: null, end: null, pause: 0, note: "" };
+
+/* ───────────────────────── Planning d'une personne ───────────────────────── */
+
+export type ResolvedPlan = Plan & { overridden: boolean };
+export type Resolver = (employeeId: number, date: string) => ResolvedPlan;
+
+/** Renvoie la fonction qui donne la journée d'une personne : modification ponctuelle, sinon semaine type, sinon repos. */
+export function makeResolver(state: Pick<PlanningState, "templates" | "shifts">): Resolver {
+  const shifts = new Map(state.shifts.map((shift) => [`${shift.employee_id}:${shift.date}`, shift]));
+  const templates = new Map(state.templates.map((template) => [`${template.employee_id}:${template.weekday}`, template]));
+  return (employeeId, date) => {
+    const shift = shifts.get(`${employeeId}:${date}`);
+    if (shift) return { kind: shift.kind, start: shift.start, end: shift.end, pause: shift.pause, note: shift.note, overridden: true };
+    const template = templates.get(`${employeeId}:${weekday(date)}`);
+    if (template) return { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note, overridden: false };
+    return { ...REST, overridden: false };
+  };
+}
+
+/* ───────────────────────── Événements ───────────────────────── */
+
+export interface Occurrence {
+  /** event_id:origDate */
+  key: string;
+  event: PlanningEvent;
+  /** Date prévue par la règle. */
+  origDate: string;
+  /** Date réelle de début (différente si l'occurrence a été déplacée) et de fin. */
+  date: string;
+  endDate: string;
+  recurring: boolean;
+  moved: boolean;
+}
+
+/** Marge autour de la période : attrape une occurrence déplacée depuis une date hors de la période. */
+const MARGIN = 62;
+
+/** Le jour est-il le n-ième de son genre dans le mois (nth = -1 : le dernier) ? */
+function isNthOfMonth(date: string, nth: number): boolean {
+  const day = parseISO(date).getUTCDate();
+  if (nth === -1) return day + 7 > parseISO(endOfMonth(date)).getUTCDate();
+  return Math.floor((day - 1) / 7) + 1 === nth;
+}
+
+/** Dates prévues par la règle d'un événement récurrent, entre `from` et `to`. */
+export function ruleDates(event: PlanningEvent, from: string, to: string): string[] {
+  const start = event.start_date > from ? event.start_date : from;
+  const end = event.until && event.until < to ? event.until : to;
+  const days = event.recurrence === "monthly" ? event.weekdays.slice(0, 1) : event.weekdays;
+  return rangeDays(start, end).filter((date) => days.includes(weekday(date)) && (event.recurrence !== "monthly" || isNthOfMonth(date, event.nth ?? 1)));
+}
+
+/** Toutes les occurrences qui touchent la période [from, to], triées par date puis par heure. */
+export function expandEvents(events: PlanningEvent[], exceptions: EventException[], from: string, to: string): Occurrence[] {
+  const byKey = new Map(exceptions.map((exception) => [`${exception.event_id}:${exception.orig_date}`, exception]));
+  const result: Occurrence[] = [];
+  for (const event of events) {
+    const length = Math.max(0, daysBetween(event.start_date, event.end_date));
+    if (event.recurrence === "none") {
+      if (event.start_date <= to && event.end_date >= from) result.push({ key: `${event.id}:${event.start_date}`, event, origDate: event.start_date, date: event.start_date, endDate: event.end_date, recurring: false, moved: false });
+      continue;
+    }
+    for (const origDate of ruleDates(event, addDays(from, -MARGIN), addDays(to, MARGIN))) {
+      const exception = byKey.get(`${event.id}:${origDate}`);
+      if (exception?.action === "skip") continue;
+      const date = exception?.action === "move" && exception.new_date ? exception.new_date : origDate;
+      const endDate = addDays(date, length);
+      if (date <= to && endDate >= from) result.push({ key: `${event.id}:${origDate}`, event, origDate, date, endDate, recurring: true, moved: date !== origDate });
+    }
+  }
+  return result.sort((a, b) => a.date.localeCompare(b.date) || (a.event.start_time ?? "").localeCompare(b.event.start_time ?? "") || a.event.id - b.event.id);
+}
+
+export const occurrencesOn = (occurrences: Occurrence[], date: string) => occurrences.filter((occurrence) => occurrence.date <= date && date <= occurrence.endDate);
+
+const ORDINALS: Record<number, string> = { 1: "1er", 2: "2e", 3: "3e", 4: "4e", 5: "5e", [-1]: "dernier" };
+const lower = (text: string) => text.toLowerCase();
+
+/** Texte affiché pour la répétition : « Chaque dimanche », « Le 2e lundi du mois », « Du … au … ». */
+export function describeRecurrence(event: PlanningEvent): string {
+  const until = event.until ? ` jusqu'au ${formatShort(event.until)}` : "";
+  if (event.recurrence === "weekly") {
+    const days = [...event.weekdays].sort((a, b) => a - b).map((day) => lower(DAY_NAMES[day]));
+    if (days.length === 7) return `Tous les jours${until}`;
+    return `Chaque ${days.length > 1 ? `${days.slice(0, -1).join(", ")} et ${days[days.length - 1]}` : days[0]}${until}`;
+  }
+  if (event.recurrence === "monthly") return `Le ${ORDINALS[event.nth ?? 1] ?? "1er"} ${lower(DAY_NAMES[event.weekdays[0] ?? 0])} du mois${until}`;
+  return event.end_date > event.start_date ? `Du ${formatShort(event.start_date)} au ${formatShort(event.end_date)}` : `Le ${formatShort(event.start_date)}`;
+}
+
+/** Titre d'un camion, fabriqué à partir du transporteur et des fournisseurs : « Camion Navrouz – Saltanat ». */
+export function arrivalTitle(details: EventDetails): string {
+  const suppliers = (details.fournisseurs ?? []).map((line) => line.nom.trim()).filter(Boolean);
+  return `Camion${details.transporteur ? ` ${details.transporteur.replace(/\s*\(.*\)\s*$/, "")}` : ""}${suppliers.length ? ` – ${suppliers.join(", ")}` : ""}`;
+}
+
+/* ───────────────────────── Alertes ───────────────────────── */
+
+export interface Alert {
+  level: "danger" | "warning";
+  text: string;
+}
+
+/** Alertes d'une personne sur une semaine (`plans` : ses 7 journées, du lundi au dimanche). */
+export function weekAlerts(employee: Pick<Employee, "contract_hours">, plans: Plan[]): Alert[] {
+  const alerts: Alert[] = [];
+  const perDay = plans.map(workedMinutes);
+  const total = perDay.reduce((sum, value) => sum + value, 0);
+  if (total > 48 * 60) alerts.push({ level: "danger", text: `Plus de 48 h dans la semaine (${formatDuration(total)})` });
+  perDay.forEach((value, day) => {
+    if (value > 10 * 60) alerts.push({ level: "danger", text: `${DAY_NAMES[day]} : plus de 10 h (${formatDuration(value)})` });
+  });
+  if (plans.length === 7 && plans.every(isPresent)) alerts.push({ level: "danger", text: "Aucun jour de repos dans la semaine" });
+  if (employee.contract_hours != null && employee.contract_hours > 0 && Math.abs(total - employee.contract_hours * 60) >= 60) {
+    const gap = total - employee.contract_hours * 60;
+    alerts.push({ level: "warning", text: `${formatDuration(Math.abs(gap))} ${gap > 0 ? "de plus" : "de moins"} que le contrat (${formatDuration(employee.contract_hours * 60)})` });
+  }
+  return alerts;
+}
+
+export interface DuoAlert {
+  duo: string;
+  present: string[];
+  absent: string[];
+}
+
+/** Binômes séparés un jour donné : au moins un membre présent, mais pas tous. */
+export function duoAlerts(employees: Employee[], resolve: Resolver, date: string): DuoAlert[] {
+  const groups = new Map<string, Employee[]>();
+  for (const employee of employees) {
+    const duo = employee.duo?.trim();
+    if (!employee.active || !duo) continue;
+    groups.set(duo, [...(groups.get(duo) ?? []), employee]);
+  }
+  const alerts: DuoAlert[] = [];
+  for (const [duo, members] of groups) {
+    if (members.length < 2) continue;
+    const present = members.filter((member) => isPresent(resolve(member.id, date)));
+    if (present.length > 0 && present.length < members.length) alerts.push({ duo, present: present.map((m) => m.name), absent: members.filter((m) => !present.includes(m)).map((m) => m.name) });
+  }
+  return alerts;
+}

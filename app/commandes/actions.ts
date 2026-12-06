@@ -16,6 +16,7 @@ import { MAIL_CONFIGURED, MailError, isEmail, sendMail } from "@/lib/mail";
 import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orders/emails";
 import { renderDeliveryNote, renderInvoice } from "@/lib/orders/pdf";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
+import { removePhoto, savePhoto } from "@/lib/orders/photos";
 
 
 /** Exécute une action et renvoie toujours un résultat lisible par l'interface. */
@@ -187,6 +188,19 @@ export async function adjustStock(articleId: string, delta: number) {
       return undefined;
     }),
   );
+}
+
+/** Photo d'un produit : `dataUrl` est l'image réduite par le navigateur ; vide = retirer la photo. */
+export async function setArticlePhoto(articleId: string, dataUrl: string) {
+  return run(async () => {
+    try {
+      if (dataUrl) await savePhoto(String(articleId), dataUrl);
+      else await removePhoto(String(articleId));
+    } catch (error) {
+      if (error instanceof StoreError) throw error;
+      throw new UserError("Photo illisible ou trop lourde. Essayez avec une autre image.");
+    }
+  });
 }
 
 /** Inventaire : fixe la quantité réellement disponible d'un article (comptage en magasin). */

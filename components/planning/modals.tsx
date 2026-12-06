@@ -1,0 +1,621 @@
+"use client";
+
+import { Check, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { confirmDialog } from "../ConfirmDialog";
+import { buttonPrimary, buttonSecondary } from "../ui";
+import { inputClass } from "../orders/bits";
+import {
+  CATEGORIES,
+  CATEGORY_LABEL,
+  DAY_NAMES,
+  DAY_SHORT,
+  KINDS,
+  KIND_LABEL,
+  REST,
+  STATUSES,
+  STATUS_LABEL,
+  TIMED_KINDS,
+  addDays,
+  arrivalTitle,
+  formatDuration,
+  formatLong,
+  formatShort,
+  isPresent,
+  rangeDays,
+  startOfWeek,
+  timeToMinutes,
+  weekday,
+  workedMinutes,
+  type Category,
+  type EventDetails,
+  type Kind,
+  type Plan,
+  type PlanningEvent,
+} from "@/lib/planning/logic";
+import { Field, Modal, buttonDanger, chip, type Ctx, type EventTarget } from "./shared";
+
+/** Durée affichée en direct : heures travaillées, ou durée de présence pour une formation. */
+function liveDuration(plan: Plan): string {
+  if (!plan.start || !plan.end) return "—";
+  const span = timeToMinutes(plan.end) - timeToMinutes(plan.start);
+  if (span <= 0) return "fin avant le début";
+  return formatDuration(workedMinutes(plan) || Math.max(0, span - plan.pause));
+}
+
+const timed = (kind: Kind) => TIMED_KINDS.includes(kind);
+const SHORTCUTS: [string, Plan][] = [
+  ["10h–19h", { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" }],
+  ["10h–18h", { kind: "travail", start: "10:00", end: "18:00", pause: 60, note: "" }],
+  ["14h–19h", { kind: "travail", start: "14:00", end: "19:00", pause: 0, note: "" }],
+  ["9h–13h", { kind: "travail", start: "09:00", end: "13:00", pause: 0, note: "" }],
+  ["Repos", { ...REST }],
+  ["École", { ...REST, kind: "ecole" }],
+  ["Congé", { ...REST, kind: "conge" }],
+  ["Maladie", { ...REST, kind: "maladie" }],
+];
+
+/** Champs d'une journée : type, début, fin, pause. Sert à la fenêtre de journée et à la semaine type. */
+function PlanFields({ plan, onChange, label }: { plan: Plan; onChange: (plan: Plan) => void; label: string }) {
+  const set = (patch: Partial<Plan>) => onChange({ ...plan, ...patch });
+  const off = !timed(plan.kind);
+  return (
+    <>
+      <select
+        className={inputClass}
+        aria-label={`${label} : type`}
+        value={plan.kind}
+        onChange={(e) => {
+          const kind = e.target.value as Kind;
+          onChange(timed(kind) ? { ...plan, kind, start: plan.start ?? "10:00", end: plan.end ?? "19:00", pause: plan.start ? plan.pause : 60 } : { ...plan, kind, start: null, end: null, pause: 0 });
+        }}
+      >
+        {KINDS.map((kind) => (
+          <option key={kind} value={kind}>
+            {KIND_LABEL[kind]}
+          </option>
+        ))}
+      </select>
+      <input type="time" className={inputClass} aria-label={`${label} : début`} disabled={off} value={plan.start ?? ""} onChange={(e) => set({ start: e.target.value || null })} />
+      <input type="time" className={inputClass} aria-label={`${label} : fin`} disabled={off} value={plan.end ?? ""} onChange={(e) => set({ end: e.target.value || null })} />
+      <input className={inputClass} inputMode="numeric" aria-label={`${label} : pause en minutes`} disabled={off} value={off ? "" : String(plan.pause)} onChange={(e) => set({ pause: Math.min(600, Number(e.target.value.replace(/\D/g, "")) || 0) })} />
+    </>
+  );
+}
+
+/* ───────────────────────── Journée d'une personne ───────────────────────── */
+
+export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; employeeId: number; date: string; onClose: () => void }) {
+  const person = ctx.state.employees.find((employee) => employee.id === employeeId);
+  const current = ctx.resolve(employeeId, date);
+  const [plan, setPlan] = useState<Plan>({ kind: current.kind, start: current.start, end: current.end, pause: current.pause, note: current.note });
+  const [also, setAlso] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  if (!person) return null;
+  const monday = startOfWeek(date);
+  const others = rangeDays(monday, addDays(monday, 6)).filter((day) => day !== date);
+  const dayName = DAY_NAMES[weekday(date)].toLowerCase();
+  const send = async (type: string, payload: unknown, success: string) => {
+    setBusy(true);
+    if (await ctx.run(type, payload, success)) onClose();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      title={`${person.name} · ${formatLong(date)}`}
+      onClose={onClose}
+      footer={
+        <>
+          {current.overridden ? (
+            <button type="button" disabled={busy} className={`${buttonSecondary} mr-auto`} onClick={() => send("reset_shift", { employee_id: employeeId, date }, "Retour à la semaine type")}>
+              <RotateCcw size={15} /> Revenir à la semaine type
+            </button>
+          ) : null}
+          <button type="button" disabled={busy} className={buttonSecondary} onClick={() => send("set_template", { employee_id: employeeId, weekday: weekday(date), plan, date }, `Tous les ${dayName}s de ${person.name} modifiés`)}>
+            Tous les {dayName}s
+          </button>
+          <button type="button" data-ce-jour disabled={busy} className={buttonPrimary} onClick={() => send("set_shift", { employee_id: employeeId, dates: [date, ...also], plan }, also.length ? `${also.length + 1} jours modifiés` : "Journée modifiée")}>
+            <Check size={16} /> {also.length ? `Ces ${also.length + 1} jours` : "Ce jour"}
+          </button>
+        </>
+      }
+    >
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {SHORTCUTS.map(([label, shortcut]) => (
+          <button key={label} type="button" onClick={() => setPlan({ ...shortcut, note: plan.note })} className={`${chip} border-slate-200 bg-white text-slate-800 hover:border-slate-500`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="col-span-2 grid grid-cols-2 gap-3 sm:col-span-4 sm:grid-cols-4">
+          <PlanFields plan={plan} onChange={setPlan} label="Journée" />
+        </div>
+        <p className="col-span-2 -mt-1 text-xs text-slate-500 sm:col-span-4">
+          Type, début, fin, pause (minutes) · durée travaillée : <span data-duree className="font-semibold text-slate-900">{timed(plan.kind) ? liveDuration(plan) : "—"}</span>
+        </p>
+        <Field label="Note" className="col-span-2 sm:col-span-4">
+          <input className={inputClass} aria-label="Note de la journée" maxLength={200} value={plan.note} onChange={(e) => setPlan({ ...plan, note: e.target.value })} />
+        </Field>
+      </div>
+      <fieldset className="mt-4">
+        <legend className="mb-1.5 text-xs font-medium text-slate-700">Appliquer aussi à</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {others.map((day) => {
+            const on = also.includes(day);
+            return (
+              <label key={day} className={`${chip} cursor-pointer ${on ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700"}`}>
+                <input type="checkbox" className="sr-only" checked={on} onChange={() => setAlso(on ? also.filter((d) => d !== day) : [...also, day])} />
+                {DAY_SHORT[weekday(day)]} {formatShort(day)}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      {current.overridden ? <p className="mt-3 text-xs text-amber-800">Cette journée est une modification ponctuelle : elle diffère de la semaine type.</p> : null}
+    </Modal>
+  );
+}
+
+/* ───────────────────────── Événement ou camion ───────────────────────── */
+
+interface EventForm {
+  category: Category;
+  title: string;
+  start_date: string;
+  end_date: string;
+  start_time: string;
+  end_time: string;
+  location: string;
+  notes: string;
+  recurrence: PlanningEvent["recurrence"];
+  weekdays: number[];
+  nth: number;
+  until: string;
+  details: EventDetails;
+}
+
+const NTH: [number, string][] = [
+  [1, "1er"],
+  [2, "2e"],
+  [3, "3e"],
+  [4, "4e"],
+  [5, "5e"],
+  [-1, "dernier"],
+];
+
+export function EventModal({ ctx, target, onClose }: { ctx: Ctx; target: EventTarget; onClose: () => void }) {
+  const occurrence = "occurrence" in target ? target.occurrence : null;
+  const existing = occurrence?.event ?? ("event" in target ? target.event : null);
+  const startDate = existing?.start_date ?? ("date" in target ? target.date : ctx.date);
+  const [form, setForm] = useState<EventForm>(() => ({
+    category: existing?.category ?? ("category" in target ? target.category : "evenement"),
+    title: existing?.title ?? "",
+    start_date: startDate,
+    end_date: existing?.end_date ?? startDate,
+    start_time: existing?.start_time ?? "",
+    end_time: existing?.end_time ?? "",
+    location: existing?.location ?? "",
+    notes: existing?.notes ?? "",
+    recurrence: existing?.recurrence ?? "none",
+    weekdays: existing?.weekdays.length ? existing.weekdays : [weekday(startDate)],
+    nth: existing?.nth ?? 1,
+    until: existing?.until ?? "",
+    details: { statut: "prevu", vehicules: [], fournisseurs: [], ...structuredClone(existing?.details ?? {}) },
+  }));
+  // Le titre d'un camion se fabrique tout seul tant que personne ne l'a écrit à la main.
+  const [autoTitle, setAutoTitle] = useState(() => !existing || (existing.category === "arrivage" && existing.title === arrivalTitle(existing.details)));
+  const assigned = useMemo(() => (occurrence ? ctx.state.staff.filter((line) => line.event_id === occurrence.event.id && line.date === occurrence.origDate).map((line) => line.employee_id) : []), [ctx.state.staff, occurrence]);
+  const [staff, setStaff] = useState<number[]>(assigned);
+  const [busy, setBusy] = useState(false);
+
+  const set = (patch: Partial<EventForm>) => setForm((current) => ({ ...current, ...patch }));
+  const setDetails = (patch: Partial<EventDetails>) => setForm((current) => ({ ...current, details: { ...current.details, ...patch } }));
+  const lists = ctx.state.settings;
+  const isArrival = form.category === "arrivage";
+  const title = isArrival && autoTitle ? arrivalTitle(form.details) : form.title;
+  const suppliers = form.details.fournisseurs ?? [];
+  const vehicles = form.details.vehicules ?? [];
+  const skipped = existing ? ctx.state.exceptions.filter((exception) => exception.event_id === existing.id && exception.action === "skip") : [];
+
+  // Personnes à affecter : celles qui sont présentes ce jour-là d'abord.
+  const candidates = useMemo(() => {
+    if (!occurrence) return [];
+    const active = ctx.state.employees.filter((employee) => employee.active || assigned.includes(employee.id));
+    const here = (id: number) => isPresent(ctx.resolve(id, occurrence.date));
+    return [...active].sort((a, b) => Number(here(b.id)) - Number(here(a.id)) || a.position - b.position).map((employee) => ({ employee, present: here(employee.id) }));
+  }, [ctx, occurrence, assigned]);
+
+  const save = async () => {
+    setBusy(true);
+    const event = { id: existing?.id, category: form.category, title, start_date: form.start_date, end_date: form.end_date || form.start_date, start_time: form.start_time || null, end_time: form.end_time || null, location: form.location, notes: form.notes, recurrence: form.recurrence, weekdays: form.weekdays, nth: form.nth, until: form.until || null, details: form.details };
+    const staffChanged = occurrence && (staff.length !== assigned.length || staff.some((id) => !assigned.includes(id)));
+    let ok = await ctx.run("save_event", { event }, staffChanged ? undefined : existing ? "Agenda modifié" : `${CATEGORY_LABEL[form.category]} ajouté`);
+    // Un événement ponctuel emporte ses affectations avec lui s'il change de date.
+    if (ok && staffChanged && occurrence) ok = await ctx.run("set_event_staff", { event_id: occurrence.event.id, orig_date: form.recurrence === "none" ? form.start_date : occurrence.origDate, employee_ids: staff }, "Agenda et équipe enregistrés");
+    if (ok) onClose();
+    else setBusy(false);
+  };
+  const act = async (type: string, payload: unknown, success: string) => {
+    setBusy(true);
+    if (await ctx.run(type, payload, success)) onClose();
+    else setBusy(false);
+  };
+  const options = (values: string[], current?: string) => [...new Set([...(current && !values.includes(current) ? [current] : []), ...values])];
+
+  return (
+    <Modal
+      wide
+      title={existing ? `${CATEGORY_LABEL[form.category]} · ${title || "sans titre"}` : `Nouveau : ${CATEGORY_LABEL[form.category].toLowerCase()}`}
+      onClose={onClose}
+      footer={
+        <>
+          {existing ? (
+            <button
+              type="button"
+              disabled={busy}
+              className={`${buttonDanger} mr-auto`}
+              onClick={async () => {
+                if (await confirmDialog({ title: `Supprimer « ${existing.title} » ?`, message: existing.recurrence === "none" ? undefined : "Toutes ses dates seront supprimées, pas seulement celle-ci.", confirmLabel: "Supprimer", tone: "danger" })) act("delete_event", { event_id: existing.id }, "Supprimé");
+              }}
+            >
+              <Trash2 size={15} /> Supprimer
+            </button>
+          ) : null}
+          <button type="button" className={buttonSecondary} onClick={onClose}>
+            Annuler
+          </button>
+          <button type="button" data-enregistrer-evenement disabled={busy} className={buttonPrimary} onClick={save}>
+            <Check size={16} /> Enregistrer
+          </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field label="Catégorie" className="col-span-2 sm:col-span-1">
+          <select className={inputClass} aria-label="Catégorie" value={form.category} onChange={(e) => set({ category: e.target.value as Category })}>
+            {CATEGORIES.map((category) => (
+              <option key={category} value={category}>
+                {CATEGORY_LABEL[category]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={isArrival && autoTitle ? "Titre (fabriqué tout seul, modifiable)" : "Titre"} className="col-span-2 sm:col-span-3">
+          <input className={inputClass} aria-label="Titre" maxLength={120} value={title} onChange={(e) => (setAutoTitle(false), set({ title: e.target.value }))} />
+        </Field>
+
+        {isArrival ? (
+          <>
+            <Field label="Transporteur" className="col-span-2">
+              <select className={inputClass} aria-label="Transporteur" value={form.details.transporteur ?? ""} onChange={(e) => setDetails({ transporteur: e.target.value })}>
+                <option value="">À préciser</option>
+                {options(lists.transporteurs, form.details.transporteur).map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Dépôt">
+              <select className={inputClass} aria-label="Dépôt" value={form.details.depot ?? ""} onChange={(e) => setDetails({ depot: e.target.value })}>
+                <option value="">À préciser</option>
+                {options(lists.depots, form.details.depot).map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Statut">
+              <select className={inputClass} aria-label="Statut" value={form.details.statut ?? "prevu"} onChange={(e) => setDetails({ statut: e.target.value as EventDetails["statut"] })}>
+                {STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {STATUS_LABEL[status]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <fieldset className="col-span-2 sm:col-span-4">
+              <legend className="mb-1.5 text-xs font-medium text-slate-700">Véhicules</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {[...new Set([...lists.vehicules, ...vehicles])].map((value) => {
+                  const on = vehicles.includes(value);
+                  return (
+                    <label key={value} className={`${chip} cursor-pointer ${on ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700"}`}>
+                      <input type="checkbox" className="sr-only" checked={on} onChange={() => setDetails({ vehicules: on ? vehicles.filter((v) => v !== value) : [...vehicles, value] })} />
+                      {value}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div className="col-span-2 sm:col-span-4">
+              <p className="mb-1.5 text-xs font-medium text-slate-700">Fournisseurs et produits</p>
+              <div className="space-y-2">
+                {suppliers.map((line, index) => (
+                  <div key={index} className="flex items-center gap-2">
+                    <div className="w-44 shrink-0">
+                      <input className={inputClass} aria-label={`Fournisseur ${index + 1}`} placeholder="Fournisseur" value={line.nom} onChange={(e) => setDetails({ fournisseurs: suppliers.map((l, i) => (i === index ? { ...l, nom: e.target.value } : l)) })} />
+                    </div>
+                    <input className={inputClass} aria-label={`Produits du fournisseur ${index + 1}`} placeholder="Produits : canapés, lits…" value={line.produits} onChange={(e) => setDetails({ fournisseurs: suppliers.map((l, i) => (i === index ? { ...l, produits: e.target.value } : l)) })} />
+                    <button type="button" aria-label={`Retirer le fournisseur ${index + 1}`} onClick={() => setDetails({ fournisseurs: suppliers.filter((_, i) => i !== index) })} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-rose-700">
+                      <X size={16} />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" data-plus-fournisseur className={buttonSecondary} onClick={() => setDetails({ fournisseurs: [...suppliers, { nom: "", produits: "" }] })}>
+                  <Plus size={15} /> Ajouter un fournisseur
+                </button>
+              </div>
+            </div>
+          </>
+        ) : null}
+        {form.category === "travaux" ? (
+          <Field label="Intervenant" className="col-span-2 sm:col-span-4">
+            <select className={inputClass} aria-label="Intervenant" value={form.details.intervenant ?? ""} onChange={(e) => setDetails({ intervenant: e.target.value })}>
+              <option value="">À préciser</option>
+              {options(lists.intervenants, form.details.intervenant).map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          </Field>
+        ) : null}
+
+        <Field label={form.recurrence === "none" ? "Du" : "À partir du"}>
+          <input type="date" className={inputClass} aria-label="Date de début" value={form.start_date} onChange={(e) => set({ start_date: e.target.value, end_date: form.end_date < e.target.value || form.end_date === form.start_date ? e.target.value : form.end_date })} />
+        </Field>
+        <Field label={form.recurrence === "none" ? "Au" : "Fin du premier"}>
+          <input type="date" className={inputClass} aria-label="Date de fin" min={form.start_date} value={form.end_date} onChange={(e) => set({ end_date: e.target.value })} />
+        </Field>
+        <Field label="Heure de début">
+          <input type="time" className={inputClass} aria-label="Heure de début" value={form.start_time} onChange={(e) => set({ start_time: e.target.value })} />
+        </Field>
+        <Field label="Heure de fin">
+          <input type="time" className={inputClass} aria-label="Heure de fin" value={form.end_time} onChange={(e) => set({ end_time: e.target.value })} />
+        </Field>
+        <Field label="Lieu" className="col-span-2">
+          <input className={inputClass} aria-label="Lieu" list="planning-lieux" maxLength={120} value={form.location} onChange={(e) => set({ location: e.target.value })} />
+          <datalist id="planning-lieux">
+            {lists.lieux.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Notes" className="col-span-2">
+          <input className={inputClass} aria-label="Notes" maxLength={1000} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
+        </Field>
+
+        <Field label="Répétition" className="col-span-2">
+          <select className={inputClass} aria-label="Répétition" value={form.recurrence} onChange={(e) => set({ recurrence: e.target.value as EventForm["recurrence"], weekdays: e.target.value === "monthly" ? form.weekdays.slice(0, 1) : form.weekdays })}>
+            <option value="none">Aucune</option>
+            <option value="weekly">Chaque semaine</option>
+            <option value="monthly">Chaque mois</option>
+          </select>
+        </Field>
+        {form.recurrence !== "none" ? (
+          <Field label="Jusqu'au (facultatif)" className="col-span-2">
+            <input type="date" className={inputClass} aria-label="Fin de la répétition" value={form.until} onChange={(e) => set({ until: e.target.value })} />
+          </Field>
+        ) : null}
+        {form.recurrence === "weekly" ? (
+          <fieldset className="col-span-2 sm:col-span-4">
+            <legend className="mb-1.5 text-xs font-medium text-slate-700">Jours</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {DAY_NAMES.map((name, day) => {
+                const on = form.weekdays.includes(day);
+                return (
+                  <label key={name} className={`${chip} cursor-pointer ${on ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700"}`}>
+                    <input type="checkbox" className="sr-only" aria-label={name} checked={on} onChange={() => set({ weekdays: on ? form.weekdays.filter((d) => d !== day) : [...form.weekdays, day] })} />
+                    {name}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : null}
+        {form.recurrence === "monthly" ? (
+          <>
+            <Field label="Le" className="col-span-1">
+              <select className={inputClass} aria-label="Rang dans le mois" value={form.nth} onChange={(e) => set({ nth: Number(e.target.value) })}>
+                {NTH.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Jour" className="col-span-1">
+              <select className={inputClass} aria-label="Jour du mois" value={form.weekdays[0] ?? 0} onChange={(e) => set({ weekdays: [Number(e.target.value)] })}>
+                {DAY_NAMES.map((name, day) => (
+                  <option key={name} value={day}>
+                    {name.toLowerCase()}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <p className="col-span-2 self-end pb-2.5 text-sm text-slate-500">de chaque mois</p>
+          </>
+        ) : null}
+      </div>
+
+      {occurrence ? (
+        <section data-occurrence className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <p className="text-sm font-semibold text-slate-900">
+            Pour le {formatLong(occurrence.date).toLowerCase()}
+            {occurrence.moved ? <span className="font-normal text-slate-500"> (prévu le {formatShort(occurrence.origDate)})</span> : null}
+          </p>
+          <p className="mb-2 mt-2 text-xs font-medium text-slate-700">Personnes affectées ce jour-là</p>
+          <div className="flex flex-wrap gap-1.5">
+            {candidates.map(({ employee, present }) => {
+              const on = staff.includes(employee.id);
+              return (
+                <label key={employee.id} className={`${chip} cursor-pointer ${on ? "border-emerald-700 bg-emerald-600 text-white" : present ? "border-slate-300 bg-white text-slate-800" : "border-slate-200 bg-white text-slate-400"}`} title={present ? "Présent(e) ce jour-là" : "Pas prévu(e) ce jour-là"}>
+                  <input type="checkbox" className="sr-only" aria-label={`Affecter ${employee.name}`} checked={on} onChange={() => setStaff(on ? staff.filter((id) => id !== employee.id) : [...staff, employee.id])} />
+                  {employee.name}
+                </label>
+              );
+            })}
+          </div>
+          {occurrence.recurring ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" data-annuler-date disabled={busy} className={buttonSecondary} onClick={() => act("skip_occurrence", { event_id: occurrence.event.id, orig_date: occurrence.origDate }, `Annulé pour le ${formatShort(occurrence.date)} seulement`)}>
+                Annuler uniquement cette date
+              </button>
+              {occurrence.moved ? (
+                <button type="button" disabled={busy} className={buttonSecondary} onClick={() => act("move_occurrence", { event_id: occurrence.event.id, orig_date: occurrence.origDate, to_date: occurrence.origDate }, `Remis au ${formatShort(occurrence.origDate)}`)}>
+                  <RotateCcw size={15} /> Remettre au {formatShort(occurrence.origDate)}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+      {skipped.length ? (
+        <section data-dates-annulees className="mt-4">
+          <p className="mb-1.5 text-xs font-medium text-slate-700">Dates annulées</p>
+          <div className="flex flex-wrap gap-1.5">
+            {skipped.map((exception) => (
+              <button key={exception.orig_date} type="button" disabled={busy} className={`${chip} border-slate-200 bg-white text-slate-700 hover:border-slate-500`} onClick={() => act("restore_occurrence", { event_id: exception.event_id, orig_date: exception.orig_date }, `Date du ${formatShort(exception.orig_date)} rétablie`)}>
+                <RotateCcw size={12} /> Rétablir le {formatShort(exception.orig_date)}
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </Modal>
+  );
+}
+
+/* ───────────────────────── Personne ───────────────────────── */
+
+const ROLES = ["Salarié(e)", "Alternant(e)", "Stagiaire", "Intérimaire", "Extra", "Responsable"];
+
+export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employeeId: number | null; onClose: () => void }) {
+  const { state } = ctx;
+  const person = employeeId == null ? null : (state.employees.find((employee) => employee.id === employeeId) ?? null);
+  const [form, setForm] = useState(() => ({
+    name: person?.name ?? "",
+    pole_id: person?.pole_id ?? ctx.poles[0]?.id ?? state.poles[0]?.id ?? 0,
+    role: person?.role ?? "Salarié(e)",
+    contract_hours: person?.contract_hours == null ? "" : String(person.contract_hours).replace(".", ","),
+    duo: person?.duo ?? "",
+    phone: person?.phone ?? "",
+    color: person?.color ?? "#2563eb",
+    notes: person?.notes ?? "",
+  }));
+  const [week, setWeek] = useState<Plan[]>(() =>
+    DAY_NAMES.map((_, day) => {
+      const template = person ? state.templates.find((t) => t.employee_id === person.id && t.weekday === day) : null;
+      return template ? { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note } : day < 5 && !person ? { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" } : { ...REST };
+    }),
+  );
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: e.target.value }));
+  const duos = [...new Set(state.employees.map((employee) => employee.duo).filter((duo): duo is string => Boolean(duo)))];
+  const total = week.reduce((sum, plan) => sum + workedMinutes(plan), 0);
+  const contract = Number(form.contract_hours.replace(",", ".")) || 0;
+  const act = async (type: string, payload: unknown, success: string) => {
+    setBusy(true);
+    if (await ctx.run(type, payload, success)) onClose();
+    else setBusy(false);
+  };
+  return (
+    <Modal
+      wide
+      title={person ? `Fiche de ${person.name}` : "Nouvelle personne"}
+      onClose={onClose}
+      footer={
+        <>
+          {person ? (
+            <span className="mr-auto flex flex-wrap gap-2">
+              <button type="button" disabled={busy} className={buttonSecondary} onClick={() => act("set_employee_active", { employee_id: person.id, active: !person.active }, person.active ? `${person.name} archivé(e)` : `${person.name} réactivé(e)`)}>
+                {person.active ? "Archiver" : "Réactiver"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                className={buttonDanger}
+                onClick={async () => {
+                  if (await confirmDialog({ title: `Supprimer ${person.name} pour de bon ?`, message: "Tout son historique de planning sera effacé. Pour quelqu'un qui est parti, il vaut mieux « Archiver » : la personne disparaît du planning mais son historique est gardé.", confirmLabel: "Supprimer définitivement", tone: "danger" })) act("delete_employee", { employee_id: person.id }, `${person.name} supprimé(e)`);
+                }}
+              >
+                <Trash2 size={15} /> Supprimer
+              </button>
+            </span>
+          ) : null}
+          <button type="button" className={buttonSecondary} onClick={onClose}>
+            Annuler
+          </button>
+          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
+            <Check size={16} /> Enregistrer
+          </button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Field label="Nom" className="col-span-2">
+          <input className={inputClass} aria-label="Nom" maxLength={60} autoFocus={!person} value={form.name} onChange={set("name")} />
+        </Field>
+        <Field label="Pôle">
+          <select className={inputClass} aria-label="Pôle" value={form.pole_id} onChange={(e) => setForm({ ...form, pole_id: Number(e.target.value) })}>
+            {state.poles.map((pole) => (
+              <option key={pole.id} value={pole.id}>
+                {pole.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Statut">
+          <input className={inputClass} aria-label="Statut" list="planning-statuts" value={form.role} onChange={set("role")} />
+          <datalist id="planning-statuts">
+            {ROLES.map((role) => (
+              <option key={role} value={role} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Contrat (heures / semaine)">
+          <input className={inputClass} inputMode="decimal" aria-label="Heures de contrat par semaine" placeholder="Facultatif" value={form.contract_hours} onChange={set("contract_hours")} />
+        </Field>
+        <Field label="Binôme">
+          <input className={inputClass} aria-label="Binôme" list="planning-binomes" placeholder="Même nom = même binôme" value={form.duo} onChange={set("duo")} />
+          <datalist id="planning-binomes">
+            {duos.map((duo) => (
+              <option key={duo} value={duo} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Téléphone">
+          <input className={inputClass} type="tel" aria-label="Téléphone" value={form.phone} onChange={set("phone")} />
+        </Field>
+        <Field label="Couleur">
+          <input type="color" aria-label="Couleur" value={form.color} onChange={set("color")} className="h-10 w-full rounded-lg border border-slate-200" />
+        </Field>
+        <Field label="Notes" className="col-span-2 sm:col-span-4">
+          <input className={inputClass} aria-label="Notes" maxLength={500} value={form.notes} onChange={set("notes")} />
+        </Field>
+      </div>
+
+      <div data-semaine-type className="mt-5">
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <p className="text-sm font-semibold text-slate-900">Semaine type</p>
+          <p className="text-sm text-slate-600">
+            Total : <span className="font-semibold text-slate-900">{formatDuration(total)}</span>
+            {contract ? ` / contrat ${formatDuration(contract * 60)}` : ""}
+          </p>
+        </div>
+        <div className="grid grid-cols-[84px_repeat(4,minmax(0,1fr))_56px] items-center gap-x-2 gap-y-1.5 text-xs text-slate-500">
+          <span />
+          <span>Type</span>
+          <span>Début</span>
+          <span>Fin</span>
+          <span>Pause (min)</span>
+          <span className="text-right">Durée</span>
+          {week.map((plan, day) => (
+            <div key={day} className="contents">
+              <span className="text-sm font-medium text-slate-800">{DAY_NAMES[day]}</span>
+              <PlanFields plan={plan} label={DAY_NAMES[day]} onChange={(next) => setWeek(week.map((p, i) => (i === day ? next : p)))} />
+              <span className="text-right text-sm text-slate-800">{timed(plan.kind) ? liveDuration(plan) : "—"}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  );
+}

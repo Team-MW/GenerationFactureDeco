@@ -58,3 +58,40 @@ input[type="time"] {
   min-width: 0;
   max-width: 100%;
 }
+
+/* Planning personnel : impression en A4 paysage, sans le menu ni les boutons, sans couper une ligne entre deux pages. */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+  body:has([data-planning]) aside,
+  body:has([data-planning]) header,
+  body:has([data-planning]) nav {
+    display: none !important;
+  }
+  /* La page défile dans un cadre : à l'impression, tout doit se dérouler sur plusieurs feuilles. */
+  html:has([data-planning]),
+  body:has([data-planning]),
+  body:has([data-planning]) div {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  body:has([data-planning]) main {
+    padding: 0 !important;
+  }
+  [data-planning] table {
+    min-width: 0 !important;
+  }
+  [data-planning] tr {
+    break-inside: avoid;
+  }
+  [data-planning] * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
