@@ -12,6 +12,10 @@ Rien à installer ni à créer dans la base. Au premier affichage, le planning d
 - **Semaine type + modifications ponctuelles.** Chaque personne a une semaine type (une journée par jour de semaine).
   Une modification d'une date précise passe devant la semaine type ; « Revenir à la semaine type » la retire.
   Ordre de lecture d'une journée : modification ponctuelle, sinon semaine type, sinon repos.
+- **Dates de présence et alternance.** Une fiche peut porter une date de début et de fin (stage, contrat court) :
+  hors de ces dates la personne n'est ni au planning ni dans les statistiques. Elle peut aussi porter un rythme
+  d'alternance (n semaines d'école, puis m semaines au magasin) : les semaines d'école, du lundi au vendredi, la
+  journée est « École » sauf modification ponctuelle.
 - **Occurrences + exceptions.** Un événement répété (chaque semaine, ou le n-ième jour du mois) n'est enregistré qu'une
   fois. Déplacer ou annuler une seule date crée une exception pour cette date ; les autres dates ne bougent pas.
   Remettre une date à sa place supprime l'exception.

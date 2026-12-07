@@ -97,7 +97,7 @@ export default function PlanningStats() {
   const rows = useMemo(() => {
     if (!state) return [];
     const resolve = makeResolver(state);
-    const list = state.employees.filter((employee) => employee.active && (!pole || employee.pole_id === pole)).map((employee) => personStats(employee, resolve, days));
+    const list = state.employees.filter((employee) => employee.active && (!pole || employee.pole_id === pole)).map((employee) => personStats(employee, resolve, days)).filter((row) => row.countedDays > 0);
     return list.sort((a, b) => {
       const x = value(a, sort.key);
       const y = value(b, sort.key);

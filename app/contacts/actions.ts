@@ -28,7 +28,7 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
 }
 
 /** Ajoute un numéro utile, ou modifie celui dont l'identifiant est donné. */
-export async function saveContact(input: { id?: string; name: string; role: string; phone: string; note: string }) {
+export async function saveContact(input: { id?: string; name: string; role: string; phone: string; note: string; group: string }) {
   return run(async () => {
     const name = String(input?.name ?? "").trim();
     if (!name) throw new UserError("Indiquez le nom de la personne.");
@@ -36,11 +36,23 @@ export async function saveContact(input: { id?: string; name: string; role: stri
     const digits = phone.replace(/\D/g, "");
     if (phone && !(phone.startsWith("+") ? digits.length >= 8 : digits.length === 10 && digits.startsWith("0"))) throw new UserError("Le numéro doit avoir 10 chiffres (ou commencer par + pour l'étranger).");
     const list = await getContacts();
-    const fields = { name, role: input.role, phone, note: input.note };
+    const fields = { name, role: input.role, phone, note: input.note, group: String(input.group ?? "") };
     const existing = input.id ? list.find((c) => c.id === input.id) : undefined;
     if (input.id && !existing) throw new UserError("Ce contact n'existe plus.");
     if (existing) Object.assign(existing, fields);
     else list.push({ id: randomUUID().replace(/-/g, "").slice(0, 12), ...fields });
+    await saveContacts(list);
+    return undefined;
+  });
+}
+
+/** Range un contact sous un titre (vide = le sortir de son titre). */
+export async function setContactGroup(contactId: string, group: string) {
+  return run(async () => {
+    const list = await getContacts();
+    const contact = list.find((c) => c.id === contactId);
+    if (!contact) throw new UserError("Ce contact n'existe plus.");
+    contact.group = String(group ?? "");
     await saveContacts(list);
     return undefined;
   });

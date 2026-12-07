@@ -21,7 +21,9 @@ import {
   formatDuration,
   formatLong,
   formatShort,
+  isISODate,
   isPresent,
+  isSchoolWeek,
   rangeDays,
   startOfWeek,
   timeToMinutes,
@@ -527,7 +529,14 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
     phone: person?.phone ?? "",
     color: person?.color ?? "#2563eb",
     notes: person?.notes ?? "",
+    start_date: person?.start_date ?? "",
+    end_date: person?.end_date ?? "",
   }));
+  const [rhythm, setRhythm] = useState(() => ({ on: Boolean(person?.rhythm), anchor: person?.rhythm?.anchor ?? startOfWeek(ctx.today), school_weeks: person?.rhythm?.school_weeks ?? 1, work_weeks: person?.rhythm?.work_weeks ?? 3 }));
+  const trainee = /stag/i.test(form.role);
+  const alternating = /altern|apprenti/i.test(form.role) || rhythm.on;
+  // Les prochaines semaines d'école, pour vérifier le rythme d'un coup d'œil.
+  const schoolWeeks = rhythm.on && isISODate(rhythm.anchor) ? Array.from({ length: 26 }, (_, i) => addDays(startOfWeek(ctx.today), 7 * i)).filter((monday) => isSchoolWeek(rhythm, monday)).slice(0, 5) : [];
   const [week, setWeek] = useState<Plan[]>(() =>
     DAY_NAMES.map((_, day) => {
       const template = person ? state.templates.find((t) => t.employee_id === person.id && t.weekday === day) : null;
@@ -571,7 +580,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
           <button type="button" className={buttonSecondary} onClick={onClose}>
             Annuler
           </button>
-          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
+          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, start_date: form.start_date || null, end_date: form.end_date || null, rhythm: rhythm.on ? { anchor: rhythm.anchor, school_weeks: rhythm.school_weeks, work_weeks: rhythm.work_weeks } : null, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
             <Check size={16} /> Enregistrer
           </button>
         </>
@@ -619,6 +628,58 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
           <input className={inputClass} aria-label="Notes" maxLength={500} value={form.notes} onChange={set("notes")} />
         </Field>
       </div>
+
+      <div data-presence-dates className={`mt-4 rounded-xl border p-3 ${trainee ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+        <p className="text-sm font-semibold text-slate-900">{trainee ? "Dates du stage" : "Dates de présence (facultatif)"}</p>
+        <p className="mb-2 text-xs text-slate-600">En dehors de ces dates, la personne n&apos;apparaît pas dans le planning ni dans les statistiques. Laissez vide pour quelqu&apos;un qui reste.</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Field label={trainee ? "Début du stage" : "Arrive le"}>
+            <input type="date" className={inputClass} aria-label="Date de début" value={form.start_date} max={form.end_date || undefined} onChange={set("start_date")} />
+          </Field>
+          <Field label={trainee ? "Fin du stage" : "Part le"}>
+            <input type="date" className={inputClass} aria-label="Date de fin" value={form.end_date} min={form.start_date || undefined} onChange={set("end_date")} />
+          </Field>
+          {form.start_date || form.end_date ? (
+            <div className="col-span-2 flex items-end">
+              <button type="button" className={buttonSecondary} onClick={() => setForm((current) => ({ ...current, start_date: "", end_date: "" }))}>
+                <X size={15} /> Retirer les dates
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {alternating ? (
+        <div data-alternance className="mt-3 rounded-xl border border-sky-200 bg-sky-50 p-3">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-900">
+            <input type="checkbox" className="h-4 w-4" checked={rhythm.on} onChange={(e) => setRhythm({ ...rhythm, on: e.target.checked })} />
+            Alternance : des semaines entières à l&apos;école
+          </label>
+          <p className="mt-1 text-xs text-slate-600">
+            Les semaines d&apos;école, les jours du lundi au vendredi passent tout seuls en « École » (le week-end garde la semaine type). Si l&apos;école tombe les mêmes jours chaque semaine, pas besoin de cocher : mettez « École » sur ces jours dans la semaine type ci-dessous.
+          </p>
+          {rhythm.on ? (
+            <>
+              <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Field label="Semaines d'école à la suite">
+                  <input type="number" min={1} max={26} className={inputClass} aria-label="Semaines d'école à la suite" value={rhythm.school_weeks} onChange={(e) => setRhythm({ ...rhythm, school_weeks: Math.max(1, Math.min(26, Math.round(Number(e.target.value)) || 1)) })} />
+                </Field>
+                <Field label="Puis semaines au magasin">
+                  <input type="number" min={1} max={26} className={inputClass} aria-label="Semaines au magasin à la suite" value={rhythm.work_weeks} onChange={(e) => setRhythm({ ...rhythm, work_weeks: Math.max(1, Math.min(26, Math.round(Number(e.target.value)) || 1)) })} />
+                </Field>
+                <Field label="Une semaine d'école commence le" className="col-span-2">
+                  <input type="date" className={inputClass} aria-label="Lundi d'une semaine d'école" value={rhythm.anchor} onChange={(e) => setRhythm({ ...rhythm, anchor: isISODate(e.target.value) ? startOfWeek(e.target.value) : e.target.value })} />
+                </Field>
+              </div>
+              {schoolWeeks.length ? (
+                <p data-prochaines-ecole className="mt-2 text-xs text-slate-700">
+                  Prochaines semaines d&apos;école : {schoolWeeks.map((monday) => `du ${formatShort(monday)} au ${formatShort(addDays(monday, 4))}`).join(" · ")}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       <div data-semaine-type className="mt-5">
         <div className="mb-2 flex items-baseline justify-between gap-3">

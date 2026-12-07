@@ -42,6 +42,19 @@ export interface Employee {
   notes: string;
   active: boolean;
   position: number;
+  /** Dates de présence (stage, contrat court) : hors de ces dates, la personne n'est pas au planning. Vide = pas de limite. */
+  start_date?: string | null;
+  end_date?: string | null;
+  /** Rythme d'alternance école / magasin, par semaines entières. */
+  rhythm?: Rhythm | null;
+}
+
+/** Alternance : `school_weeks` semaines d'école, puis `work_weeks` semaines au magasin, et ainsi de suite. */
+export interface Rhythm {
+  /** Lundi d'une première semaine d'école. */
+  anchor: string;
+  school_weeks: number;
+  work_weeks: number;
 }
 
 /** Semaine type : une ligne par personne et par jour de semaine. */
@@ -233,16 +246,41 @@ export const REST: Plan = { kind: "repos", start: null, end: null, pause: 0, not
 
 /* ───────────────────────── Planning d'une personne ───────────────────────── */
 
-export type ResolvedPlan = Plan & { overridden: boolean };
+/** `outside` : la date est hors des dates de présence de la personne. `school` : semaine d'école du rythme d'alternance. */
+export type ResolvedPlan = Plan & { overridden: boolean; outside?: boolean; school?: boolean };
+
+type Period = Pick<Employee, "start_date" | "end_date">;
+/** La personne fait-elle partie de l'équipe ce jour-là ? */
+export const inPeriod = (employee: Period, date: string) => (!employee.start_date || date >= employee.start_date) && (!employee.end_date || date <= employee.end_date);
+/** Ses dates de présence croisent-elles la période affichée ? */
+export const overlapsPeriod = (employee: Period, from: string, to: string) => (!employee.start_date || employee.start_date <= to) && (!employee.end_date || employee.end_date >= from);
+
+/** La semaine de cette date est-elle une semaine d'école ? */
+export function isSchoolWeek(rhythm: Rhythm | null | undefined, date: string): boolean {
+  if (!rhythm || !isISODate(rhythm.anchor) || rhythm.school_weeks < 1 || rhythm.work_weeks < 1) return false;
+  const cycle = rhythm.school_weeks + rhythm.work_weeks;
+  const week = Math.round(daysBetween(startOfWeek(rhythm.anchor), startOfWeek(date)) / 7);
+  return (((week % cycle) + cycle) % cycle) < rhythm.school_weeks;
+}
+
+/** « 1 sem. d'école / 3 sem. au magasin ». */
+export const describeRhythm = (rhythm: Rhythm) => `${rhythm.school_weeks} sem. d'école / ${rhythm.work_weeks} sem. au magasin`;
 export type Resolver = (employeeId: number, date: string) => ResolvedPlan;
 
-/** Renvoie la fonction qui donne la journée d'une personne : modification ponctuelle, sinon semaine type, sinon repos. */
-export function makeResolver(state: Pick<PlanningState, "templates" | "shifts">): Resolver {
+/**
+ * Renvoie la fonction qui donne la journée d'une personne : hors de ses dates de présence, rien ; sinon modification
+ * ponctuelle, sinon semaine d'école de son alternance (du lundi au vendredi), sinon semaine type, sinon repos.
+ */
+export function makeResolver(state: Pick<PlanningState, "templates" | "shifts"> & { employees?: Employee[] }): Resolver {
+  const people = new Map((state.employees ?? []).map((employee) => [employee.id, employee]));
   const shifts = new Map(state.shifts.map((shift) => [`${shift.employee_id}:${shift.date}`, shift]));
   const templates = new Map(state.templates.map((template) => [`${template.employee_id}:${template.weekday}`, template]));
   return (employeeId, date) => {
+    const person = people.get(employeeId);
+    if (person && !inPeriod(person, date)) return { ...REST, overridden: false, outside: true };
     const shift = shifts.get(`${employeeId}:${date}`);
     if (shift) return { kind: shift.kind, start: shift.start, end: shift.end, pause: shift.pause, note: shift.note, overridden: true };
+    if (person?.rhythm && weekday(date) < 5 && isSchoolWeek(person.rhythm, date)) return { kind: "ecole", start: null, end: null, pause: 0, note: "", overridden: false, school: true };
     const template = templates.get(`${employeeId}:${weekday(date)}`);
     if (template) return { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note, overridden: false };
     return { ...REST, overridden: false };
@@ -334,7 +372,7 @@ export interface Alert {
 }
 
 /** Alertes d'une personne sur une semaine (`plans` : ses 7 journées, du lundi au dimanche). */
-export function weekAlerts(employee: Pick<Employee, "contract_hours">, plans: Plan[]): Alert[] {
+export function weekAlerts(employee: Pick<Employee, "contract_hours">, plans: (Plan & { outside?: boolean; school?: boolean })[]): Alert[] {
   const alerts: Alert[] = [];
   const perDay = plans.map(workedMinutes);
   const total = perDay.reduce((sum, value) => sum + value, 0);
@@ -343,7 +381,9 @@ export function weekAlerts(employee: Pick<Employee, "contract_hours">, plans: Pl
     if (value > 10 * 60) alerts.push({ level: "danger", text: `${DAY_NAMES[day]} : plus de 10 h (${formatDuration(value)})` });
   });
   if (plans.length === 7 && plans.every(isPresent)) alerts.push({ level: "danger", text: "Aucun jour de repos dans la semaine" });
-  if (employee.contract_hours != null && employee.contract_hours > 0 && Math.abs(total - employee.contract_hours * 60) >= 60) {
+  // Semaine incomplète (début ou fin de stage) ou semaine d'école : le contrat ne se compare pas.
+  const full = !plans.some((plan) => plan.outside || plan.school);
+  if (full && employee.contract_hours != null && employee.contract_hours > 0 && Math.abs(total - employee.contract_hours * 60) >= 60) {
     const gap = total - employee.contract_hours * 60;
     alerts.push({ level: "warning", text: `${formatDuration(Math.abs(gap))} ${gap > 0 ? "de plus" : "de moins"} que le contrat (${formatDuration(employee.contract_hours * 60)})` });
   }
@@ -391,7 +431,9 @@ export interface PersonStats {
   longestDay: number;
   /** Moyenne par semaine : minutes ÷ (jours de la période ÷ 7). */
   weeklyAverage: number;
-  /** Heures dues d'après le contrat sur la période (contrat × jours ÷ 7), et écart. null sans contrat. */
+  /** Jours de la période où la personne fait partie de l'équipe (dates de présence). */
+  countedDays: number;
+  /** Heures dues d'après le contrat sur la période (contrat × jours comptés ÷ 7), et écart. null sans contrat. */
   expectedMinutes: number | null;
   gap: number | null;
 }
@@ -405,8 +447,11 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
   let sundays = 0;
   let overrides = 0;
   let longestDay = 0;
+  let countedDays = 0;
   for (const date of days) {
     const plan = resolve(employee.id, date);
+    if (plan.outside) continue;
+    countedDays += 1;
     count[plan.kind] += 1;
     if (plan.overridden) overrides += 1;
     const worked = workedMinutes(plan);
@@ -418,7 +463,7 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
     }
     longestDay = Math.max(longestDay, worked);
   }
-  const weeks = days.length / 7;
+  const weeks = countedDays / 7;
   const expectedMinutes = employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
-  return { employee, minutes, extraMinutes, workedDays, sundays, days: count, overrides, longestDay, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
+  return { employee, minutes, extraMinutes, workedDays, sundays, days: count, overrides, longestDay, countedDays, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
 }

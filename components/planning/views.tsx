@@ -18,6 +18,7 @@ import {
   addDays,
   daysBetween,
   describeRecurrence,
+  describeRhythm,
   duoAlerts,
   endOfMonth,
   expandEvents,
@@ -220,11 +221,20 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                         <span className="block text-[11px] text-slate-500">
                           {[person.role, person.contract_hours ? `${formatDuration(person.contract_hours * 60)} / sem.` : ""].filter(Boolean).join(" · ")}
                         </span>
+                        {presenceLabel(person) ? <span className="block text-[11px] text-slate-500">{presenceLabel(person)}</span> : null}
                       </th>
                       {days.map((day, index) => {
                         const plan = plans[index];
                         const id = `${person.id}:${day}`;
                         const timed = Boolean(plan.start && plan.end);
+                        if (plan.outside)
+                          return (
+                            <td key={day} className={`p-1 ${todayClass(day)}`}>
+                              <span data-hors-dates className="grid min-h-[58px] place-items-center rounded-lg border border-dashed border-slate-200 text-[11px] text-slate-400" title={`${person.name} n'est pas dans l'équipe à cette date`}>
+                                —
+                              </span>
+                            </td>
+                          );
                         return (
                           <td key={day} className={`p-1 ${todayClass(day)}`}>
                             <button
@@ -582,6 +592,15 @@ export function AgendaView({ ctx }: { ctx: Ctx }) {
 
 const miniPlan = (plan: Plan | undefined) => (!plan ? "Repos" : plan.start && plan.end ? `${formatTime(plan.start)}–${formatTime(plan.end)}` : KIND_LABEL[plan.kind]);
 
+/** « du 5 janv. au 27 févr. », « à partir du… », « jusqu'au… », ou rien sans dates de présence. */
+export function presenceLabel(person: Pick<Employee, "start_date" | "end_date">): string {
+  const { start_date: from, end_date: to } = person;
+  if (from && to) return `du ${formatShort(from)} au ${formatShort(to)}`;
+  if (from) return `à partir du ${formatShort(from)}`;
+  if (to) return `jusqu'au ${formatShort(to)}`;
+  return "";
+}
+
 export function TeamView({ ctx }: { ctx: Ctx }) {
   const { state, run } = ctx;
   const templates = useMemo(() => new Map(state.templates.map((template) => [`${template.employee_id}:${template.weekday}`, template])), [state.templates]);
@@ -597,6 +616,7 @@ export function TeamView({ ctx }: { ctx: Ctx }) {
           <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: person.color }} />
           <span className="font-semibold text-slate-900">{person.name}</span>
           <span className="block text-[11px] text-slate-500">{[person.role, person.duo ? `binôme : ${person.duo}` : "", person.phone].filter(Boolean).join(" · ")}</span>
+          {presenceLabel(person) || person.rhythm ? <span data-presence className="block text-[11px] text-slate-500">{[presenceLabel(person), person.rhythm ? describeRhythm(person.rhythm) : ""].filter(Boolean).join(" · ")}</span> : null}
         </th>
         {week.map((plan, day) => (
           <td key={day} className="px-1 py-2">

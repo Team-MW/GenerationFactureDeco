@@ -3,7 +3,7 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus, Printer, Truck, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/lib/client";
-import { addDays, addMonths, endOfMonth, expandEvents, formatLong, formatMonth, formatShort, isISODate, isoWeekNumber, makeResolver, startOfMonth, startOfWeek, todayISO, type PlanningState } from "@/lib/planning/logic";
+import { addDays, addMonths, endOfMonth, expandEvents, formatLong, formatMonth, formatShort, isISODate, isoWeekNumber, makeResolver, overlapsPeriod, startOfMonth, startOfWeek, todayISO, type PlanningState } from "@/lib/planning/logic";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { inputClass } from "../orders/bits";
 import { EmployeeModal, EventModal, ShiftModal } from "./modals";
@@ -117,7 +117,7 @@ export default function PlanningApp() {
     [load],
   );
 
-  const resolve = useMemo(() => makeResolver(state ?? { templates: [], shifts: [] }), [state]);
+  const resolve = useMemo(() => makeResolver(state ?? { templates: [], shifts: [], employees: [] }), [state]);
   const occurrences = useMemo(() => (state && period ? expandEvents(state.events, state.exceptions, period.from, period.to) : []), [state, period]);
 
   if (!state || !date || !period) {
@@ -140,7 +140,9 @@ export default function PlanningApp() {
   }
 
   const poles = poleFilter ? state.poles.filter((pole) => pole.id === poleFilter) : state.poles;
-  const people = state.employees.filter((employee) => employee.active && (!poleFilter || employee.pole_id === poleFilter));
+  // Un stagiaire n'apparaît que sur les périodes qui croisent ses dates de présence.
+  const shown = view === "jour" ? { from: date, to: date } : view === "mois" ? { from: startOfMonth(date), to: endOfMonth(date) } : { from: startOfWeek(date), to: addDays(startOfWeek(date), 6) };
+  const people = state.employees.filter((employee) => employee.active && (!poleFilter || employee.pole_id === poleFilter) && overlapsPeriod(employee, shown.from, shown.to));
   const ctx: Ctx = {
     state,
     resolve,

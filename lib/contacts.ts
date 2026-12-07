@@ -17,6 +17,8 @@ export interface Contact {
   /** Numéro tel qu'on l'affiche : « 06 12 34 56 78 ». Vide = à compléter. */
   phone: string;
   note: string;
+  /** Titre sous lequel le contact est rangé (« Bazar », « Livreurs »…). Vide = pas encore rangé. */
+  group: string;
 }
 
 const KEY = "gestion_contacts";
@@ -40,6 +42,7 @@ export function cleanContacts(input: unknown): Contact[] {
       role: text(c?.role, 60),
       phone: tidyPhone(c?.phone),
       note: text(c?.note, 200),
+      group: text(c?.group, 40),
     }))
     .filter((c) => c.name !== "");
 }

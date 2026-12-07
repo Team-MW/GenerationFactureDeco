@@ -3,7 +3,7 @@
  * au journal. Les erreurs de saisie lèvent `BadRequest`, avec un message lisible par l'utilisateur.
  * Ce fichier ne touche pas à la base : `store.ts` enregistre le document une fois l'action terminée.
  */
-import { CATEGORIES, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isTime, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlanningEvent } from "./logic";
+import { CATEGORIES, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlanningEvent, type Rhythm } from "./logic";
 import type { PlanningDoc } from "./seed";
 
 export class BadRequest extends Error {}
@@ -173,7 +173,24 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
     if (!doc.poles.some((p) => p.id === poleId)) throw new BadRequest("Choisissez un pôle.");
     const hours = input.contract_hours === null || input.contract_hours === undefined || input.contract_hours === "" ? null : Number(input.contract_hours);
     if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 80)) throw new BadRequest("Heures de contrat : nombre entre 0 et 80.");
-    const fields = { name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
+    const optionalDate = (value: unknown, label: string) => {
+      if (value === null || value === undefined || value === "") return null;
+      if (!isISODate(value)) throw new BadRequest(`${label} : date incorrecte.`);
+      return value;
+    };
+    const start_date = optionalDate(input.start_date, "Date de début");
+    const end_date = optionalDate(input.end_date, "Date de fin");
+    if (start_date && end_date && end_date < start_date) throw new BadRequest("La date de fin doit être après la date de début.");
+    let rhythm: Rhythm | null = null;
+    if (input.rhythm) {
+      const raw = input.rhythm as Payload;
+      if (!isISODate(raw.anchor)) throw new BadRequest("Alternance : indiquez le lundi d'une semaine d'école.");
+      const school_weeks = Number(raw.school_weeks);
+      const work_weeks = Number(raw.work_weeks);
+      if (![school_weeks, work_weeks].every((n) => Number.isInteger(n) && n >= 1 && n <= 26)) throw new BadRequest("Alternance : nombre de semaines entre 1 et 26.");
+      rhythm = { anchor: startOfWeek(raw.anchor), school_weeks, work_weeks };
+    }
+    const fields = { start_date, end_date, rhythm, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
     let person = input.id == null ? undefined : doc.employees.find((e) => e.id === Number(input.id));
     if (person) Object.assign(person, fields);
     else {
