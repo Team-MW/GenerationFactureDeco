@@ -11,7 +11,7 @@ import { EmptyState, inputClass } from "../orders/bits";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 
 /** Titres proposés d'office, dans l'ordre d'affichage. On peut en taper d'autres : ils s'ajoutent à la suite. */
-const CONTACT_GROUPS = ["Direction", "Administration", "Bazar", "Meuble", "Livreurs", "Stagiaires", "Prestataires"];
+const CONTACT_GROUPS = ["Direction", "Administration", "Bazar", "Meuble", "Livreurs", "Alternants", "Stagiaires", "Prestataires"];
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const labelClass = "mb-1 block text-xs font-medium text-slate-700";
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("");

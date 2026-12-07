@@ -33,17 +33,42 @@ export function tidyPhone(value: unknown): string {
   return raw.replace(/\D/g, "").slice(0, 10).replace(/(\d{2})(?=\d)/g, "$1 ");
 }
 
+/**
+ * Premier rangement, donné par le magasin : il ne sert que pour une fiche qui n'a encore jamais eu de titre
+ * (enregistrée avant l'arrivée des titres). Dès qu'un titre est choisi ou retiré à la main, il n'intervient plus.
+ * [début du prénom, titre, rôle mis si le rôle est vide, prénom corrigé]
+ */
+const FIRST_GROUPS: [string, string, string, string?][] = [
+  ["nadia", "Stagiaires", "Stagiaire"],
+  ["zia", "Livreurs", "Livreur"],
+  ["bassir", "Livreurs", "Livreur"],
+  ["fayssal", "Direction", "PDG"],
+  ["aziz", "Prestataires", "Intervenant travaux"],
+  ["hasar", "Bazar", "Vendeuse", "Hajar"],
+  ["hajar", "Bazar", "Vendeuse"],
+  ["myriam", "Bazar", ""],
+  ["mariam", "Bazar", ""],
+  ["mehdi", "Meuble", ""],
+];
+
+function firstGroup(name: string, role: string): { name: string; role: string; group: string } {
+  const key = name.toLowerCase();
+  const found = FIRST_GROUPS.find(([start]) => key.startsWith(start));
+  if (found) return { name: found[3] ?? name, role: role || found[2], group: found[1] };
+  // Le manager : le « Sami / Samy » qui n'est pas le contact des poubelles.
+  if (/^sam[iy]\b/.test(key) && !/poubelle/i.test(role)) return { name, role: /pilotage/i.test(role) || !role ? "Manager" : role, group: "Administration" };
+  return { name, role, group: "" };
+}
+
 export function cleanContacts(input: unknown): Contact[] {
   return (Array.isArray(input) ? input : [])
     .slice(0, 500)
-    .map((c, index) => ({
-      id: text(c?.id, 24).replace(/[^A-Za-z0-9_-]/g, "") || `c${index + 1}`,
-      name: text(c?.name, 80),
-      role: text(c?.role, 60),
-      phone: tidyPhone(c?.phone),
-      note: text(c?.note, 200),
-      group: text(c?.group, 40),
-    }))
+    .map((c, index) => {
+      const base = { id: text(c?.id, 24).replace(/[^A-Za-z0-9_-]/g, "") || `c${index + 1}`, phone: tidyPhone(c?.phone), note: text(c?.note, 200) };
+      const name = text(c?.name, 80);
+      const role = text(c?.role, 60);
+      return typeof c?.group === "string" ? { ...base, name, role, group: text(c.group, 40) } : { ...base, ...firstGroup(name, role) };
+    })
     .filter((c) => c.name !== "");
 }
 
