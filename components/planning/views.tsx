@@ -28,6 +28,7 @@ import {
   formatTime,
   isPresent,
   occurrencesOn,
+  periodsOf,
   rangeDays,
   startOfMonth,
   startOfWeek,
@@ -593,12 +594,11 @@ export function AgendaView({ ctx }: { ctx: Ctx }) {
 const miniPlan = (plan: Plan | undefined) => (!plan ? "Repos" : plan.start && plan.end ? `${formatTime(plan.start)}–${formatTime(plan.end)}` : KIND_LABEL[plan.kind]);
 
 /** « du 5 janv. au 27 févr. », « à partir du… », « jusqu'au… », ou rien sans dates de présence. */
-export function presenceLabel(person: Pick<Employee, "start_date" | "end_date">): string {
-  const { start_date: from, end_date: to } = person;
-  if (from && to) return `du ${formatShort(from)} au ${formatShort(to)}`;
-  if (from) return `à partir du ${formatShort(from)}`;
-  if (to) return `jusqu'au ${formatShort(to)}`;
-  return "";
+export function presenceLabel(person: Pick<Employee, "start_date" | "end_date" | "periods">): string {
+  return periodsOf(person)
+    .map(({ start: from, end: to }) => (from && to ? `du ${formatShort(from)} au ${formatShort(to)}` : from ? `à partir du ${formatShort(from)}` : to ? `jusqu'au ${formatShort(to)}` : ""))
+    .filter(Boolean)
+    .join(", ");
 }
 
 export function TeamView({ ctx }: { ctx: Ctx }) {

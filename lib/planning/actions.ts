@@ -178,9 +178,16 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
       if (!isISODate(value)) throw new BadRequest(`${label} : date incorrecte.`);
       return value;
     };
-    const start_date = optionalDate(input.start_date, "Date de début");
-    const end_date = optionalDate(input.end_date, "Date de fin");
-    if (start_date && end_date && end_date < start_date) throw new BadRequest("La date de fin doit être après la date de début.");
+    // Périodes de présence : la liste « periods », ou à défaut les deux anciennes dates.
+    const rawPeriods: Payload[] = Array.isArray(input.periods) ? (input.periods as Payload[]) : [{ start: input.start_date, end: input.end_date }];
+    if (rawPeriods.length > 30) throw new BadRequest("Trop de périodes : 30 au maximum.");
+    const periods = rawPeriods
+      .map((raw) => ({ start: optionalDate(raw?.start, "Date de début"), end: optionalDate(raw?.end, "Date de fin") }))
+      .filter((period) => period.start || period.end);
+    for (const period of periods) if (period.start && period.end && period.end < period.start) throw new BadRequest("La date de fin doit être après la date de début.");
+    periods.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? ""));
+    const start_date = null;
+    const end_date = null;
     let rhythm: Rhythm | null = null;
     if (input.rhythm) {
       const raw = input.rhythm as Payload;
@@ -190,7 +197,7 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
       if (![school_weeks, work_weeks].every((n) => Number.isInteger(n) && n >= 1 && n <= 26)) throw new BadRequest("Alternance : nombre de semaines entre 1 et 26.");
       rhythm = { anchor: startOfWeek(raw.anchor), school_weeks, work_weeks };
     }
-    const fields = { start_date, end_date, rhythm, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
+    const fields = { start_date, end_date, periods, rhythm, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
     let person = input.id == null ? undefined : doc.employees.find((e) => e.id === Number(input.id));
     if (person) Object.assign(person, fields);
     else {

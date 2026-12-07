@@ -24,6 +24,7 @@ import {
   isISODate,
   isPresent,
   isSchoolWeek,
+  periodsOf,
   rangeDays,
   startOfWeek,
   timeToMinutes,
@@ -529,9 +530,12 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
     phone: person?.phone ?? "",
     color: person?.color ?? "#2563eb",
     notes: person?.notes ?? "",
-    start_date: person?.start_date ?? "",
-    end_date: person?.end_date ?? "",
   }));
+  const [periods, setPeriods] = useState<{ start: string; end: string }[]>(() => {
+    const list = person ? periodsOf(person).map((period) => ({ start: period.start ?? "", end: period.end ?? "" })) : [];
+    return list.length ? list : [{ start: "", end: "" }];
+  });
+  const setPeriod = (index: number, patch: Partial<{ start: string; end: string }>) => setPeriods((current) => current.map((period, i) => (i === index ? { ...period, ...patch } : period)));
   const [rhythm, setRhythm] = useState(() => ({ on: Boolean(person?.rhythm), anchor: person?.rhythm?.anchor ?? startOfWeek(ctx.today), school_weeks: person?.rhythm?.school_weeks ?? 1, work_weeks: person?.rhythm?.work_weeks ?? 3 }));
   const trainee = /stag/i.test(form.role);
   const alternating = /altern|apprenti/i.test(form.role) || rhythm.on;
@@ -580,7 +584,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
           <button type="button" className={buttonSecondary} onClick={onClose}>
             Annuler
           </button>
-          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, start_date: form.start_date || null, end_date: form.end_date || null, rhythm: rhythm.on ? { anchor: rhythm.anchor, school_weeks: rhythm.school_weeks, work_weeks: rhythm.work_weeks } : null, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
+          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, periods: periods.filter((period) => period.start || period.end).map((period) => ({ start: period.start || null, end: period.end || null })), rhythm: rhythm.on ? { anchor: rhythm.anchor, school_weeks: rhythm.school_weeks, work_weeks: rhythm.work_weeks } : null, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
             <Check size={16} /> Enregistrer
           </button>
         </>
@@ -631,22 +635,27 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
 
       <div data-presence-dates className={`mt-4 rounded-xl border p-3 ${trainee ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
         <p className="text-sm font-semibold text-slate-900">{trainee ? "Dates du stage" : "Dates de présence (facultatif)"}</p>
-        <p className="mb-2 text-xs text-slate-600">En dehors de ces dates, la personne n&apos;apparaît pas dans le planning ni dans les statistiques. Laissez vide pour quelqu&apos;un qui reste.</p>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Field label={trainee ? "Début du stage" : "Arrive le"}>
-            <input type="date" className={inputClass} aria-label="Date de début" value={form.start_date} max={form.end_date || undefined} onChange={set("start_date")} />
-          </Field>
-          <Field label={trainee ? "Fin du stage" : "Part le"}>
-            <input type="date" className={inputClass} aria-label="Date de fin" value={form.end_date} min={form.start_date || undefined} onChange={set("end_date")} />
-          </Field>
-          {form.start_date || form.end_date ? (
-            <div className="col-span-2 flex items-end">
-              <button type="button" className={buttonSecondary} onClick={() => setForm((current) => ({ ...current, start_date: "", end_date: "" }))}>
-                <X size={15} /> Retirer les dates
-              </button>
+        <p className="mb-2 text-xs text-slate-600">En dehors de ces dates, la personne n&apos;apparaît pas dans le planning ni dans les statistiques. Laissez vide pour quelqu&apos;un qui reste. Plusieurs périodes possibles (deux stages, une saison puis une autre…).</p>
+        <div className="space-y-2">
+          {periods.map((period, index) => (
+            <div key={index} data-periode className="flex flex-wrap items-end gap-3">
+              <Field label={trainee ? "Début du stage" : "Arrive le"} className="w-44">
+                <input type="date" className={inputClass} aria-label={`Date de début, période ${index + 1}`} value={period.start} max={period.end || undefined} onChange={(e) => setPeriod(index, { start: e.target.value })} />
+              </Field>
+              <Field label={trainee ? "Fin du stage" : "Part le"} className="w-44">
+                <input type="date" className={inputClass} aria-label={`Date de fin, période ${index + 1}`} value={period.end} min={period.start || undefined} onChange={(e) => setPeriod(index, { end: e.target.value })} />
+              </Field>
+              {periods.length > 1 || period.start || period.end ? (
+                <button type="button" className={buttonSecondary} aria-label={`Retirer la période ${index + 1}`} onClick={() => setPeriods((current) => (current.length > 1 ? current.filter((_, i) => i !== index) : [{ start: "", end: "" }]))}>
+                  <X size={15} /> Retirer
+                </button>
+              ) : null}
             </div>
-          ) : null}
+          ))}
         </div>
+        <button type="button" data-ajouter-periode className={`${buttonSecondary} mt-3`} onClick={() => setPeriods((current) => [...current, { start: "", end: "" }])}>
+          <Plus size={15} /> Ajouter une période
+        </button>
       </div>
 
       {alternating ? (

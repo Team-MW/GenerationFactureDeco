@@ -45,8 +45,16 @@ export interface Employee {
   /** Dates de présence (stage, contrat court) : hors de ces dates, la personne n'est pas au planning. Vide = pas de limite. */
   start_date?: string | null;
   end_date?: string | null;
+  /** Plusieurs périodes de présence (plusieurs stages, saisons…). Quand la liste existe, elle remplace les deux dates ci-dessus. */
+  periods?: PresencePeriod[];
   /** Rythme d'alternance école / magasin, par semaines entières. */
   rhythm?: Rhythm | null;
+}
+
+/** Une période de présence : début et fin compris. Un bord vide = pas de limite de ce côté. */
+export interface PresencePeriod {
+  start: string | null;
+  end: string | null;
 }
 
 /** Alternance : `school_weeks` semaines d'école, puis `work_weeks` semaines au magasin, et ainsi de suite. */
@@ -249,11 +257,22 @@ export const REST: Plan = { kind: "repos", start: null, end: null, pause: 0, not
 /** `outside` : la date est hors des dates de présence de la personne. `school` : semaine d'école du rythme d'alternance. */
 export type ResolvedPlan = Plan & { overridden: boolean; outside?: boolean; school?: boolean };
 
-type Period = Pick<Employee, "start_date" | "end_date">;
+type Period = Pick<Employee, "start_date" | "end_date" | "periods">;
+/** Les périodes de présence d'une personne, dans l'ordre. Liste vide = toujours là. */
+export function periodsOf(employee: Period): PresencePeriod[] {
+  if (Array.isArray(employee.periods)) return employee.periods;
+  return employee.start_date || employee.end_date ? [{ start: employee.start_date ?? null, end: employee.end_date ?? null }] : [];
+}
 /** La personne fait-elle partie de l'équipe ce jour-là ? */
-export const inPeriod = (employee: Period, date: string) => (!employee.start_date || date >= employee.start_date) && (!employee.end_date || date <= employee.end_date);
+export function inPeriod(employee: Period, date: string): boolean {
+  const periods = periodsOf(employee);
+  return periods.length === 0 || periods.some((period) => (!period.start || date >= period.start) && (!period.end || date <= period.end));
+}
 /** Ses dates de présence croisent-elles la période affichée ? */
-export const overlapsPeriod = (employee: Period, from: string, to: string) => (!employee.start_date || employee.start_date <= to) && (!employee.end_date || employee.end_date >= from);
+export function overlapsPeriod(employee: Period, from: string, to: string): boolean {
+  const periods = periodsOf(employee);
+  return periods.length === 0 || periods.some((period) => (!period.start || period.start <= to) && (!period.end || period.end >= from));
+}
 
 /** La semaine de cette date est-elle une semaine d'école ? */
 export function isSchoolWeek(rhythm: Rhythm | null | undefined, date: string): boolean {
