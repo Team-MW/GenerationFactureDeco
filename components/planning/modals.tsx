@@ -55,6 +55,21 @@ const SHORTCUTS: [string, Plan][] = [
   ["Maladie", { ...REST, kind: "maladie" }],
 ];
 
+const ADJUST: [string, number][] = [
+  ["− 1 h", -60],
+  ["− 30 min", -30],
+  ["+ 30 min", 30],
+  ["+ 1 h", 60],
+];
+const clock = (total: number) => `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+
+/** Avance ou recule l'heure de fin. Elle reste après le début (au moins 30 minutes) et avant minuit. */
+function adjustEnd(plan: Plan, delta: number): Plan {
+  if (!plan.start || !plan.end) return plan;
+  const end = Math.min(23 * 60 + 30, Math.max(timeToMinutes(plan.start) + 30, timeToMinutes(plan.end) + delta));
+  return { ...plan, end: clock(end) };
+}
+
 /** Champs d'une journée : type, début, fin, pause. Sert à la fenêtre de journée et à la semaine type. */
 function PlanFields({ plan, onChange, label }: { plan: Plan; onChange: (plan: Plan) => void; label: string }) {
   const set = (patch: Partial<Plan>) => onChange({ ...plan, ...patch });
@@ -131,6 +146,19 @@ export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; emplo
         <div className="col-span-2 grid grid-cols-2 gap-3 sm:col-span-4 sm:grid-cols-4">
           <PlanFields plan={plan} onChange={setPlan} label="Journée" />
         </div>
+        {plan.start && plan.end ? (
+          <div data-ajuster className="col-span-2 flex flex-wrap items-center gap-1.5 sm:col-span-4">
+            <span className="mr-1 text-xs font-medium text-slate-700">Retirer ou ajouter des heures</span>
+            {ADJUST.map(([label, delta]) => (
+              <button key={label} type="button" onClick={() => setPlan(adjustEnd(plan, delta))} className={`${chip} border-slate-200 bg-white text-slate-800 hover:border-slate-500`}>
+                {label}
+              </button>
+            ))}
+            <button type="button" data-retirer-journee onClick={() => setPlan({ ...REST, note: plan.note })} className={`${chip} border-rose-200 bg-white text-rose-700 hover:border-rose-500`}>
+              <X size={12} /> Retirer la journée
+            </button>
+          </div>
+        ) : null}
         <p className="col-span-2 -mt-1 text-xs text-slate-500 sm:col-span-4">
           Type, début, fin, pause (minutes) · durée travaillée : <span data-duree className="font-semibold text-slate-900">{timed(plan.kind) ? liveDuration(plan) : "—"}</span>
         </p>
