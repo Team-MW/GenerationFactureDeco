@@ -34,8 +34,8 @@ export function tidyPhone(value: unknown): string {
 }
 
 /**
- * Premier rangement, donné par le magasin : il ne sert que pour une fiche qui n'a encore jamais eu de titre
- * (enregistrée avant l'arrivée des titres). Dès qu'un titre est choisi ou retiré à la main, il n'intervient plus.
+ * Premier rangement, donné par le magasin. Il passe une seule fois (voir `getContacts`) et ne touche que les fiches
+ * sans titre : ensuite, tout se règle à la main sur la page.
  * [début du prénom, titre, rôle mis si le rôle est vide, prénom corrigé]
  */
 const FIRST_GROUPS: [string, string, string, string?][] = [
@@ -51,29 +51,44 @@ const FIRST_GROUPS: [string, string, string, string?][] = [
   ["mehdi", "Meuble", ""],
 ];
 
-function firstGroup(name: string, role: string): { name: string; role: string; group: string } {
-  const key = name.toLowerCase();
-  const found = FIRST_GROUPS.find(([start]) => key.startsWith(start));
-  if (found) return { name: found[3] ?? name, role: role || found[2], group: found[1] };
-  // Le manager : le « Sami / Samy » qui n'est pas le contact des poubelles.
-  if (/^sam[iy]\b/.test(key) && !/poubelle/i.test(role)) return { name, role: /pilotage/i.test(role) || !role ? "Manager" : role, group: "Administration" };
-  return { name, role, group: "" };
+export function firstGroups(list: Contact[]): Contact[] {
+  return list.map((contact) => {
+    if (contact.group) return contact;
+    const key = contact.name.toLowerCase();
+    const found = FIRST_GROUPS.find(([start]) => key.startsWith(start));
+    if (found) return { ...contact, name: found[3] ?? contact.name, role: contact.role || found[2], group: found[1] };
+    // Le manager : le « Sami / Samy » qui n'est pas le contact des poubelles.
+    if (/^sam[iy]\b/.test(key) && !/poubelle/i.test(contact.role)) return { ...contact, role: /pilotage/i.test(contact.role) || !contact.role ? "Manager" : contact.role, group: "Administration" };
+    return contact;
+  });
 }
 
 export function cleanContacts(input: unknown): Contact[] {
   return (Array.isArray(input) ? input : [])
     .slice(0, 500)
-    .map((c, index) => {
-      const base = { id: text(c?.id, 24).replace(/[^A-Za-z0-9_-]/g, "") || `c${index + 1}`, phone: tidyPhone(c?.phone), note: text(c?.note, 200) };
-      const name = text(c?.name, 80);
-      const role = text(c?.role, 60);
-      return typeof c?.group === "string" ? { ...base, name, role, group: text(c.group, 40) } : { ...base, ...firstGroup(name, role) };
-    })
+    .map((c, index) => ({
+      id: text(c?.id, 24).replace(/[^A-Za-z0-9_-]/g, "") || `c${index + 1}`,
+      name: text(c?.name, 80),
+      role: text(c?.role, 60),
+      phone: tidyPhone(c?.phone),
+      note: text(c?.note, 200),
+      group: text(c?.group, 40),
+    }))
     .filter((c) => c.name !== "");
 }
 
+/** Témoin du premier rangement : une fois posé, le rangement automatique ne repasse plus jamais. */
+const SORTED_KEY = "gestion_contacts_ranges";
+
 export async function getContacts(): Promise<Contact[]> {
-  if (USES_SUPABASE) return cleanContacts(await readValue<Contact[]>(KEY));
+  if (USES_SUPABASE) {
+    const list = cleanContacts(await readValue<Contact[]>(KEY));
+    if (list.length === 0 || (await readValue<boolean>(SORTED_KEY))) return list;
+    const sorted = firstGroups(list);
+    await writeValue(KEY, sorted);
+    await writeValue(SORTED_KEY, true);
+    return sorted;
+  }
   if (READ_ONLY) return cleanContacts(memory.__contacts);
   try {
     return cleanContacts(JSON.parse(fs.readFileSync(FILE, "utf8")));
