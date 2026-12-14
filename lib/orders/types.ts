@@ -265,6 +265,8 @@ export interface OrderInput {
   invoice?: boolean;
   /** Envoyer le bon de commande par e-mail au client dès la création. */
   sendEmail?: boolean;
+  /** Date imprimée sur le bon (AAAA-MM-JJ) quand on saisit une ancienne fiche : aujourd'hui ou avant. Vide = aujourd'hui. */
+  bonDate?: string;
 }
 
 export type Result<T = undefined> = { ok: true; data: T } | { ok: false; error: string };

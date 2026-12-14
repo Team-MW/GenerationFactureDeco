@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { createOrder } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, FLOA_TIMES, addDays, articleDetails, articleLabel, dayLabel, hourLabel, orderTotals, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, FLOA_TIMES, addDays, articleDetails, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
 import type { Article, DeliveryMode, OrderInput, Slot } from "@/lib/orders/types";
 
 /** Livraison ou retrait déjà au planning (pour voir la charge d'une journée avant de choisir). */
@@ -51,6 +51,8 @@ function Field({ label, className = "", children }: { label: string; className?:
 
 export default function OrderForm({ articles, agenda, today, mailReady, testMode, customers = [], initialCustomer }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean; customers?: KnownCustomer[]; initialCustomer?: KnownCustomer }) {
   const [sendEmail, setSendEmail] = useState(true);
+  // Date d'origine d'une ancienne fiche papier saisie après coup. Vide = le bon est daté d'aujourd'hui.
+  const [bonDate, setBonDate] = useState("");
   // Facture générée en même temps que le bon de commande.
   const [withInvoice, setWithInvoice] = useState(false);
   // Réduction accordée mais pas imprimée : le bon montre les prix réduction déduite.
@@ -158,6 +160,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     if (lines.length === 0) return toast("Ajoutez au moins un article.", "error");
     const unpriced = lines.find((l) => num(l.price) <= 0);
     if (unpriced) return toast(`Indiquez le prix de « ${unpriced.name || "l'article"} ».`, "error");
+    if (bonDate && bonDate > parisToday()) return toast("La date du bon ne peut pas être dans le futur.", "error");
     const input: OrderInput = {
       shop: "toulouse",
       observations,
@@ -173,6 +176,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       delivery: { mode, adjustment, offered },
       sendEmail: mailReady && sendEmail && Boolean(customer.email.trim()),
       invoice: withInvoice,
+      bonDate: bonDate || undefined,
       hideDiscount: hideDiscount && num(discountValue) > 0,
       scheduledDate: date || null,
       slot: parseMoment(moment).slot,
@@ -658,6 +662,31 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
               {waiting} article{waiting > 1 ? "s" : ""} hors stock pour l&apos;instant : la commande est enregistrée normalement. L&apos;article apparaîtra dans Stock › « À commander » pour le commander au fournisseur.
             </p>
           ) : null}
+          <div data-date-bon className={`mt-4 rounded-lg border px-3 py-2.5 text-sm ${bonDate ? "border-amber-300 bg-amber-50" : "border-slate-200"}`}>
+            <label className="block">
+              <span className="font-medium text-slate-900">Date du bon</span>
+              <span className="block text-xs text-slate-500">Laissez vide pour aujourd&apos;hui. Pour saisir une ancienne fiche, mettez sa vraie date.</span>
+              <input
+                type="date"
+                aria-label="Date du bon"
+                className={`${inputClass} mt-2`}
+                value={bonDate}
+                onChange={(e) => {
+                  setBonDate(e.target.value);
+                  // Une ancienne fiche : on n'écrit pas au client sans que ce soit voulu.
+                  if (e.target.value) setSendEmail(false);
+                }}
+              />
+            </label>
+            {bonDate ? (
+              <p className="mt-2 text-xs text-amber-900">
+                Ancienne fiche : le bon{withInvoice ? " et la facture seront datés" : " sera daté"} du {bonDate.split("-").reverse().join("/")}. L&apos;e-mail au client est décoché.{" "}
+                <button type="button" className="font-medium underline" onClick={() => setBonDate("")}>
+                  Remettre aujourd&apos;hui
+                </button>
+              </p>
+            ) : null}
+          </div>
           <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={withInvoice} onChange={(e) => setWithInvoice(e.target.checked)} />
             <span>

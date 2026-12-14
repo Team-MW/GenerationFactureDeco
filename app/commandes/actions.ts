@@ -659,10 +659,20 @@ export async function createOrder(input: OrderInput) {
     const scope = await currentScope();
     // Les postes de coût du magasin entrent dans le coût de revient figé sur chaque ligne du bon.
     const pricing = await getPricing().catch(() => null);
+    // Ancienne fiche saisie après coup : le bon (et la facture créée avec) porte la date d'origine, comme avec « Modifier la date ».
+    const bonDate = input.bonDate && input.bonDate !== parisToday() ? input.bonDate : "";
+    if (bonDate && !isDate(bonDate)) throw new UserError("Date du bon invalide.");
+    if (bonDate > parisToday()) throw new UserError("La date du bon ne peut pas être dans le futur.");
     const orderId = await mutate((db) => {
       const order = insertOrder(db, input, scope === "test" ? "TEST" : "BL", pricing?.costItems ?? [], pricing?.transports ?? []);
       // Facture demandée en même temps que le bon : son numéro est pris dans le même enregistrement.
       if (input.invoice) issueInvoice(db, order, invoicePrefix(scope));
+      if (bonDate) {
+        order.bonDate = bonDate;
+        // Midi : la date reste la même quel que soit le fuseau horaire où elle est relue.
+        if (order.invoice) order.invoice.at = new Date(`${bonDate}T12:00:00+01:00`).toISOString();
+        log(order, `Ancienne fiche saisie après coup : bon${order.invoice ? " et facture" : ""} daté${order.invoice ? "s" : ""} du ${frDate(bonDate)}`);
+      }
       return order.id;
     });
     await locate(orderId);
