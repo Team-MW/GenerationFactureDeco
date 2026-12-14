@@ -355,12 +355,26 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                           </Field>
                         </div>
                       )}
-                      <div className="mt-3 flex items-center justify-between gap-3">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-1">
+                          <span className="mr-1 text-xs font-medium text-slate-600">Quantité</span>
                           <button type="button" aria-label="Diminuer la quantité" onClick={() => update(line.key, { quantity: Math.max(1, line.quantity - 1) })} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
                             <Minus size={16} />
                           </button>
-                          <span className="tabular w-9 text-center text-sm font-semibold">{line.quantity}</span>
+                          <input
+                            data-quantite
+                            aria-label={`Quantité de ${line.name || "l'article"}`}
+                            inputMode="numeric"
+                            value={line.quantity}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => update(line.key, { quantity: Math.min(999, Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1)) })}
+                            className="tabular h-9 w-14 rounded-lg border border-slate-200 text-center text-sm font-semibold text-slate-900 focus:border-black focus:outline-none"
+                          />
+                          {line.quantity > 1 && num(line.price) > 0 ? (
+                            <span data-detail-quantite className="tabular ml-2 text-xs text-slate-500">
+                              {line.quantity} × {eur(num(line.price))} = <span className="font-semibold text-slate-900">{eur(num(line.price) * line.quantity)}</span>
+                            </span>
+                          ) : null}
                           <button type="button" aria-label="Augmenter la quantité" onClick={() => update(line.key, { quantity: line.quantity + 1 })} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
                             <Plus size={16} />
                           </button>
