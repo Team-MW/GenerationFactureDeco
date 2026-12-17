@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
+import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, dimensionsWithSide, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
-import type { Article, Db, Order, OrderInput } from "./types";
+import type { Article, Db, Order, OrderInput, VariantInput } from "./types";
 
 /** Briques communes à la création d'articles et de commandes (utilisées par les actions et par la simulation). */
 
@@ -90,6 +90,35 @@ export function makeArticle(db: Db, input: { name: unknown; reference: unknown; 
   return article;
 }
 
+
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const slug = (s: string) => plain(s).replace(/[’']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase();
+
+/**
+ * Ajoute d'autres versions d'un produit (autre couleur, autre côté), chacune avec sa propre quantité.
+ * Nom, catégorie, prix, coûts, fournisseur et dépôt sont repris du produit ; son camion et ses pièces en showroom ne le sont pas.
+ */
+export function makeVariants(db: Db, base: Article, variants: VariantInput[]): Article[] {
+  return (Array.isArray(variants) ? variants : []).slice(0, 30).map((variant) => {
+    const color = clean(variant.color, 80) || base.color;
+    const orientation = ANGLE_SIDES[variant.orientation] ? variant.orientation : "";
+    const dimensions = dimensionsWithSide(base.dimensions, orientation);
+    const same = (a: Article) => [a.name, a.category, a.dimensions, a.color].map(plain).join("|") === [base.name, base.category, dimensions, color].map(plain).join("|") && plain(a.supplier) === plain(base.supplier);
+    if (db.articles.some(same)) throw new UserError(`« ${articleLabel({ name: base.name, dimensions, color })} » existe déjà : choisissez une autre couleur ou un autre côté, ou changez sa quantité dans le stock.`);
+    const sameColor = plain(color) === plain(base.color);
+    // Le tissu n'est repris que s'il va avec la nouvelle couleur (« Cremona 06 » → « Cremona 02 », mais pas « Soft 03 »).
+    const keepsFabric = sameColor || !plain(base.color).includes(plain(base.fabric)) || plain(color).includes(plain(base.fabric));
+    let reference = "";
+    if (base.reference) {
+      const root = `DS-${slug([base.category, base.name, dimensions, color].filter(Boolean).join(" "))}`.slice(0, 110);
+      reference = root;
+      for (let n = 2; db.articles.some((a) => a.reference.toLowerCase() === reference.toLowerCase()); n++) reference = `${root}-${n}`;
+    }
+    const stock = Math.floor(Number(variant.stock));
+    if (!Number.isFinite(stock) || stock < 0 || stock > 99999) throw new UserError("Quantité invalide.");
+    return makeArticle(db, { ...base, reference, dimensions, color, orientation, fabric: keepsFabric ? base.fabric : "", colorCode: sameColor ? base.colorCode : "", showroom: 0, truckId: "", truckQty: 0, stock });
+  });
+}
 
 /** Ajoute une commande à la base en mémoire : contrôle les données, réserve le stock, attribue le numéro. */
 export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems: CostItem[] = [], transports: Transport[] = []): Order {

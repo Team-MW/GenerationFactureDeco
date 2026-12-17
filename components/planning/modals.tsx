@@ -34,6 +34,7 @@ import {
   type EventDetails,
   type Kind,
   type Plan,
+  type PlannedDay,
   type PlanningEvent,
 } from "@/lib/planning/logic";
 import { Field, Modal, buttonDanger, chip, type Ctx, type EventTarget } from "./shared";
@@ -47,6 +48,7 @@ function liveDuration(plan: Plan): string {
 }
 
 const timed = (kind: Kind) => TIMED_KINDS.includes(kind);
+const FULL_DAY: Plan = { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" };
 const SHORTCUTS: [string, Plan][] = [
   ["10h–19h", { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" }],
   ["10h–18h", { kind: "travail", start: "10:00", end: "18:00", pause: 60, note: "" }],
@@ -106,7 +108,9 @@ function PlanFields({ plan, onChange, label }: { plan: Plan; onChange: (plan: Pl
 export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; employeeId: number; date: string; onClose: () => void }) {
   const person = ctx.state.employees.find((employee) => employee.id === employeeId);
   const current = ctx.resolve(employeeId, date);
-  const [plan, setPlan] = useState<Plan>({ kind: current.kind, start: current.start, end: current.end, pause: current.pause, note: current.note });
+  const [plan, setPlan] = useState<Plan>(current.outside ? { ...FULL_DAY } : { kind: current.kind, start: current.start, end: current.end, pause: current.pause, note: current.note });
+  // Intérimaire à la journée : pas de semaine type, donc ni « Tous les lundis » ni retour à la semaine type.
+  const byDay = Boolean(person?.days);
   const [also, setAlso] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   if (!person) return null;
@@ -129,9 +133,14 @@ export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; emplo
               <RotateCcw size={15} /> Revenir à la semaine type
             </button>
           ) : null}
-          <button type="button" disabled={busy} className={buttonSecondary} onClick={() => send("set_template", { employee_id: employeeId, weekday: weekday(date), plan, date }, `Tous les ${dayName}s de ${person.name} modifiés`)}>
+          {byDay && !current.outside ? (
+            <button type="button" disabled={busy} className={`${buttonSecondary} mr-auto`} onClick={() => send("set_shift", { employee_id: employeeId, dates: [date], plan: REST }, "Jour retiré du planning")}>
+              <X size={15} /> Retirer ce jour
+            </button>
+          ) : null}
+          {byDay ? null : <button type="button" disabled={busy} className={buttonSecondary} onClick={() => send("set_template", { employee_id: employeeId, weekday: weekday(date), plan, date }, `Tous les ${dayName}s de ${person.name} modifiés`)}>
             Tous les {dayName}s
-          </button>
+          </button>}
           <button type="button" data-ce-jour disabled={busy} className={buttonPrimary} onClick={() => send("set_shift", { employee_id: employeeId, dates: [date, ...also], plan }, also.length ? `${also.length + 1} jours modifiés` : "Journée modifiée")}>
             <Check size={16} /> {also.length ? `Ces ${also.length + 1} jours` : "Ce jour"}
           </button>
@@ -517,6 +526,7 @@ export function EventModal({ ctx, target, onClose }: { ctx: Ctx; target: EventTa
 /* ───────────────────────── Personne ───────────────────────── */
 
 const ROLES = ["Salarié(e)", "Alternant(e)", "Stagiaire", "Intérimaire", "Extra", "Responsable"];
+const OTHER_ROLE = "__autre__";
 
 export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employeeId: number | null; onClose: () => void }) {
   const { state } = ctx;
@@ -537,6 +547,9 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
   });
   const setPeriod = (index: number, patch: Partial<{ start: string; end: string }>) => setPeriods((current) => current.map((period, i) => (i === index ? { ...period, ...patch } : period)));
   const [rhythm, setRhythm] = useState(() => ({ on: Boolean(person?.rhythm), anchor: person?.rhythm?.anchor ?? startOfWeek(ctx.today), school_weeks: person?.rhythm?.school_weeks ?? 1, work_weeks: person?.rhythm?.work_weeks ?? 3 }));
+  // Statuts proposés : la liste habituelle, plus ceux déjà écrits à la main pour quelqu'un de l'équipe.
+  const roles = [...new Set([...ROLES, ...state.employees.map((employee) => employee.role.trim()).filter(Boolean), ...(person?.role ? [person.role] : [])])];
+  const [otherRole, setOtherRole] = useState(false);
   const trainee = /stag/i.test(form.role);
   const alternating = /altern|apprenti/i.test(form.role) || rhythm.on;
   // Les prochaines semaines d'école, pour vérifier le rythme d'un coup d'œil.
@@ -547,6 +560,20 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
       return template ? { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note } : day < 5 && !person ? { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" } : { ...REST };
     }),
   );
+  // Intérimaire : programmé par défaut à la journée. Celui qui a déjà une semaine type la garde tant qu'on ne change pas.
+  const interim = /int[ée]rim/i.test(form.role);
+  const [onlyDays, setOnlyDays] = useState(person ? Boolean(person.days) || !/int[ée]rim/i.test(person.role) : true);
+  const byDay = interim && onlyDays;
+  const [days, setDays] = useState<PlannedDay[]>(() => person?.days ?? []);
+  const setDay = (index: number, patch: Partial<PlannedDay>) => setDays((current) => current.map((day, i) => (i === index ? { ...day, ...patch } : day)));
+  // Jour suivant, avec les mêmes heures que le dernier : trois clics suffisent pour trois jours de suite.
+  const addDay = () =>
+    setDays((current) => {
+      const last = current.reduce<PlannedDay | null>((max, day) => (!max || day.date > max.date ? day : max), null);
+      return [...current, last && isISODate(last.date) ? { ...last, date: last.date < ctx.today ? ctx.today : addDays(last.date, 1), note: "" } : { ...FULL_DAY, date: ctx.today }];
+    });
+  const pastDays = days.filter((day) => day.date && day.date < ctx.today && person?.days?.some((known) => known.date === day.date)).length;
+  const [showPast, setShowPast] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: e.target.value }));
   const duos = [...new Set(state.employees.map((employee) => employee.duo).filter((duo): duo is string => Boolean(duo)))];
@@ -584,7 +611,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
           <button type="button" className={buttonSecondary} onClick={onClose}>
             Annuler
           </button>
-          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, periods: periods.filter((period) => period.start || period.end).map((period) => ({ start: period.start || null, end: period.end || null })), rhythm: rhythm.on ? { anchor: rhythm.anchor, school_weeks: rhythm.school_weeks, work_weeks: rhythm.work_weeks } : null, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
+          <button type="button" data-enregistrer-personne disabled={busy} className={buttonPrimary} onClick={() => act("save_employee", { employee: { id: person?.id, ...form, periods: periods.filter((period) => period.start || period.end).map((period) => ({ start: period.start || null, end: period.end || null })), rhythm: rhythm.on ? { anchor: rhythm.anchor, school_weeks: rhythm.school_weeks, work_weeks: rhythm.work_weeks } : null, days: byDay ? days : null, contract_hours: form.contract_hours.trim() ? Number(form.contract_hours.replace(",", ".")) : null }, week }, person ? "Fiche enregistrée" : `${form.name.trim() || "Personne"} ajouté(e)`)}>
             <Check size={16} /> Enregistrer
           </button>
         </>
@@ -604,12 +631,41 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
           </select>
         </Field>
         <Field label="Statut">
-          <input className={inputClass} aria-label="Statut" list="planning-statuts" value={form.role} onChange={set("role")} />
-          <datalist id="planning-statuts">
-            {ROLES.map((role) => (
-              <option key={role} value={role} />
-            ))}
-          </datalist>
+          {otherRole ? (
+            <span className="flex gap-2">
+              <input className={inputClass} aria-label="Statut" placeholder="Écrire le statut" maxLength={40} autoFocus value={form.role} onChange={set("role")} />
+              <button
+                type="button"
+                className={`${buttonSecondary} shrink-0 px-3`}
+                onClick={() => {
+                  setOtherRole(false);
+                  if (!roles.includes(form.role)) setForm({ ...form, role: person?.role || ROLES[0] });
+                }}
+              >
+                Liste
+              </button>
+            </span>
+          ) : (
+            <select
+              className={inputClass}
+              aria-label="Statut"
+              value={form.role}
+              onChange={(e) => {
+                if (e.target.value === OTHER_ROLE) {
+                  setOtherRole(true);
+                  setForm({ ...form, role: "" });
+                } else setForm({ ...form, role: e.target.value });
+              }}
+            >
+              {form.role ? null : <option value="">Choisir…</option>}
+              {roles.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+              <option value={OTHER_ROLE}>Autre…</option>
+            </select>
+          )}
         </Field>
         <Field label="Contrat (heures / semaine)">
           <input className={inputClass} inputMode="decimal" aria-label="Heures de contrat par semaine" placeholder="Facultatif" value={form.contract_hours} onChange={set("contract_hours")} />
@@ -633,7 +689,65 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
         </Field>
       </div>
 
-      <div data-presence-dates className={`mt-4 rounded-xl border p-3 ${trainee ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+      {interim ? (
+        <div data-interim className="mt-4 rounded-xl border border-violet-200 bg-violet-50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900">Jours de l&apos;intérimaire</p>
+            <span className="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs font-medium" role="group" aria-label="Programmation de l'intérimaire">
+              {(
+                [
+                  [true, "Quelques jours"],
+                  [false, "Toutes les semaines"],
+                ] as const
+              ).map(([value, label]) => (
+                <button key={label} type="button" aria-pressed={onlyDays === value} onClick={() => setOnlyDays(value)} className={`px-3 py-1.5 transition ${onlyDays === value ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
+                  {label}
+                </button>
+              ))}
+            </span>
+          </div>
+          {byDay ? (
+            <>
+              <p className="mt-1 text-xs text-slate-600">Cette personne n&apos;est au planning que les jours ci-dessous. Rien ne se répète.</p>
+              {person && !person.days ? <p className="mt-1 text-xs font-medium text-amber-800">Sa semaine type sera remplacée par ces jours, y compris pour les semaines passées.</p> : null}
+              {pastDays ? (
+                <button type="button" className="mt-2 text-xs font-medium text-slate-700 underline underline-offset-2" onClick={() => setShowPast(!showPast)}>
+                  {showPast ? "Cacher" : "Voir"} {pastDays > 1 ? `les ${pastDays} jours passés` : "le jour passé"}
+                </button>
+              ) : null}
+              <div className="mt-2 space-y-2">
+                {days.map((day, index) =>
+                  !showPast && day.date && day.date < ctx.today && person?.days?.some((known) => known.date === day.date) ? null : (
+                    <div key={index} data-jour-interim className="flex flex-wrap items-end gap-2">
+                      <Field label={isISODate(day.date) ? DAY_NAMES[weekday(day.date)] : "Jour"} className="w-40">
+                        <input type="date" className={inputClass} aria-label={`Date du jour ${index + 1}`} value={day.date} onChange={(e) => setDay(index, { date: e.target.value })} />
+                      </Field>
+                      <Field label="Début" className="w-28">
+                        <input type="time" className={inputClass} aria-label={`Début du jour ${index + 1}`} disabled={!timed(day.kind)} value={day.start ?? ""} onChange={(e) => setDay(index, { start: e.target.value || null })} />
+                      </Field>
+                      <Field label="Fin" className="w-28">
+                        <input type="time" className={inputClass} aria-label={`Fin du jour ${index + 1}`} disabled={!timed(day.kind)} value={day.end ?? ""} onChange={(e) => setDay(index, { end: e.target.value || null })} />
+                      </Field>
+                      <Field label="Pause (min)" className="w-24">
+                        <input className={inputClass} inputMode="numeric" aria-label={`Pause du jour ${index + 1}`} disabled={!timed(day.kind)} value={String(day.pause)} onChange={(e) => setDay(index, { pause: Math.min(600, Number(e.target.value.replace(/\D/g, "")) || 0) })} />
+                      </Field>
+                      <span className="w-16 pb-2.5 text-sm text-slate-800">{timed(day.kind) ? liveDuration(day) : KIND_LABEL[day.kind]}</span>
+                      <button type="button" className={`${buttonSecondary} px-3`} aria-label={`Retirer le jour ${index + 1}`} onClick={() => setDays((current) => current.filter((_, i) => i !== index))}>
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ),
+                )}
+              </div>
+              <button type="button" data-ajouter-jour-interim className={`${buttonSecondary} mt-3`} onClick={addDay}>
+                <Plus size={15} /> Ajouter un jour
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {byDay ? null : <div data-presence-dates className={`mt-4 rounded-xl border p-3 ${trainee ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
         <p className="text-sm font-semibold text-slate-900">{trainee ? "Dates du stage" : "Dates de présence (facultatif)"}</p>
         <p className="mb-2 text-xs text-slate-600">En dehors de ces dates, la personne n&apos;apparaît pas dans le planning ni dans les statistiques. Laissez vide pour quelqu&apos;un qui reste. Plusieurs périodes possibles (deux stages, une saison puis une autre…).</p>
         <div className="space-y-2">
@@ -656,9 +770,9 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
         <button type="button" data-ajouter-periode className={`${buttonSecondary} mt-3`} onClick={() => setPeriods((current) => [...current, { start: "", end: "" }])}>
           <Plus size={15} /> Ajouter une période
         </button>
-      </div>
+      </div>}
 
-      {alternating ? (
+      {alternating && !byDay ? (
         <div data-alternance className="mt-3 rounded-xl border border-sky-200 bg-sky-50 p-3">
           <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-900">
             <input type="checkbox" className="h-4 w-4" checked={rhythm.on} onChange={(e) => setRhythm({ ...rhythm, on: e.target.checked })} />
@@ -690,7 +804,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
         </div>
       ) : null}
 
-      <div data-semaine-type className="mt-5">
+      {byDay ? null : <div data-semaine-type className="mt-5">
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <p className="text-sm font-semibold text-slate-900">Semaine type</p>
           <p className="text-sm text-slate-600">
@@ -713,7 +827,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
             </div>
           ))}
         </div>
-      </div>
+      </div>}
     </Modal>
   );
 }

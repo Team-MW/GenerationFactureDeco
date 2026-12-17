@@ -3,7 +3,7 @@
  * au journal. Les erreurs de saisie lèvent `BadRequest`, avec un message lisible par l'utilisateur.
  * Ce fichier ne touche pas à la base : `store.ts` enregistre le document une fois l'action terminée.
  */
-import { CATEGORIES, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlanningEvent, type Rhythm } from "./logic";
+import { CATEGORIES, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlannedDay, type PlanningEvent, type Rhythm } from "./logic";
 import type { PlanningDoc } from "./seed";
 
 export class BadRequest extends Error {}
@@ -72,6 +72,12 @@ function log(doc: PlanningDoc, action: string, summary: string) {
 }
 
 const setShift = (doc: PlanningDoc, employeeId: number, day: string, p: Plan) => {
+  // Intérimaire à la journée : le jour est ajouté, changé ou (repos) retiré directement dans sa liste.
+  const person = doc.employees.find((e) => e.id === employeeId);
+  if (person?.days) {
+    person.days = [...person.days.filter((d) => d.date !== day), ...(p.kind === "repos" ? [] : [{ date: day, ...p }])].sort((a, b) => a.date.localeCompare(b.date));
+    return;
+  }
   doc.shifts = doc.shifts.filter((s) => !(s.employee_id === employeeId && s.date === day));
   doc.shifts.push({ employee_id: employeeId, date: day, ...p });
 };
@@ -121,6 +127,7 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
     const person = employee(doc, payload.employee_id);
     const day = integer(payload.weekday, "Jour");
     if (day < 0 || day > 6) throw new BadRequest("Jour de la semaine invalide.");
+    if (person.days) throw new BadRequest(`${person.name} est programmé(e) à la journée : pas de semaine type.`);
     const p = plan(payload.plan);
     doc.templates = doc.templates.filter((t) => !(t.employee_id === person.id && t.weekday === day));
     doc.templates.push({ employee_id: person.id, weekday: day, ...p });
@@ -197,14 +204,25 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
       if (![school_weeks, work_weeks].every((n) => Number.isInteger(n) && n >= 1 && n <= 26)) throw new BadRequest("Alternance : nombre de semaines entre 1 et 26.");
       rhythm = { anchor: startOfWeek(raw.anchor), school_weeks, work_weeks };
     }
-    const fields = { start_date, end_date, periods, rhythm, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
+    // Intérimaire à la journée : des dates précises, à la place de la semaine type, des périodes et de l'alternance.
+    let days: PlannedDay[] | null = null;
+    if (Array.isArray(input.days)) {
+      if (input.days.length > 400) throw new BadRequest("Trop de jours : 400 au maximum.");
+      days = (input.days as Payload[]).map((raw) => ({ date: date(raw?.date, "La date d'un jour de travail"), ...plan(raw) })).sort((a, b) => a.date.localeCompare(b.date));
+      const twice = days.find((day, index) => index > 0 && days?.[index - 1].date === day.date);
+      if (twice) throw new BadRequest(`Le ${formatShort(twice.date)} est noté deux fois.`);
+    }
+    const fields = { start_date, end_date, periods: days ? [] : periods, rhythm: days ? null : rhythm, days, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
     let person = input.id == null ? undefined : doc.employees.find((e) => e.id === Number(input.id));
+    // Retour à une semaine type : les jours déjà programmés restent au planning, comme modifications ponctuelles.
+    const before = person?.days && !days ? person.days : [];
     if (person) Object.assign(person, fields);
     else {
       person = { id: doc.nextId++, ...fields, active: true, position: Math.max(0, ...doc.employees.map((e) => e.position)) + 1 };
       doc.employees.push(person);
     }
-    if (Array.isArray(payload.week)) {
+    for (const { date: day, ...p } of before) setShift(doc, person.id, day, p);
+    if (!days && Array.isArray(payload.week)) {
       if (payload.week.length !== 7) throw new BadRequest("La semaine type doit compter 7 jours.");
       const week = payload.week.map(plan);
       const id = person.id;

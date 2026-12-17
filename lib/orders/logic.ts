@@ -233,6 +233,21 @@ export const articleDetails = (article: { dimensions?: string; color?: string })
 /** Désignation complète, telle qu'elle s'imprime sur le bon de commande. */
 export const articleLabel = (article: { name: string; dimensions?: string; color?: string }) => [article.name, articleDetails(article)].filter(Boolean).join(" · ");
 
+/** Côté d'un angle, tel qu'il s'écrit dans les dimensions (c'est là qu'on le lit dans le stock et sur le bon). */
+export const ANGLE_SIDES: Record<string, string> = { AD: "Angle droit", AG: "Angle gauche" };
+
+/** Écrit (ou remplace, ou retire) le côté dans les dimensions : « 310 × 240 cm » + AD → « Angle droit · 310 × 240 cm ». */
+export function dimensionsWithSide(dimensions: string, orientation: string): string {
+  const side = ANGLE_SIDES[orientation];
+  const parts = dimensions.split(" · ").map((part) => part.trim()).filter(Boolean);
+  const at = parts.findIndex((part) => /^angle( droit| gauche)?$/i.test(part));
+  if (side) {
+    if (at >= 0) parts[at] = side;
+    else parts.unshift(side);
+  } else if (at >= 0 && !/^angle$/i.test(parts[at])) parts.splice(at, 1);
+  return parts.join(" · ");
+}
+
 export { landedCost as unitCost } from "./pricing";
 
 /** Marge brute d'un produit, hors taxes (prix de vente HT − coût de revient). null tant qu'un prix manque. */

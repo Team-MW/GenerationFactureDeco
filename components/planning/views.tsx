@@ -228,6 +228,14 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                         const plan = plans[index];
                         const id = `${person.id}:${day}`;
                         const timed = Boolean(plan.start && plan.end);
+                        if (plan.outside && person.days)
+                          return (
+                            <td key={day} className={`p-1 ${todayClass(day)}`}>
+                              <button type="button" data-ajouter-jour={id} onClick={() => ctx.openShift(person.id, day)} aria-label={`Programmer ${person.name} le ${formatShort(day)}`} className="grid min-h-[58px] w-full place-items-center rounded-lg border border-dashed border-slate-200 text-slate-300 hover:border-slate-400 hover:text-slate-700">
+                                <Plus size={15} />
+                              </button>
+                            </td>
+                          );
                         if (plan.outside)
                           return (
                             <td key={day} className={`p-1 ${todayClass(day)}`}>
@@ -594,7 +602,8 @@ export function AgendaView({ ctx }: { ctx: Ctx }) {
 const miniPlan = (plan: Plan | undefined) => (!plan ? "Repos" : plan.start && plan.end ? `${formatTime(plan.start)}–${formatTime(plan.end)}` : KIND_LABEL[plan.kind]);
 
 /** « du 5 janv. au 27 févr. », « à partir du… », « jusqu'au… », ou rien sans dates de présence. */
-export function presenceLabel(person: Pick<Employee, "start_date" | "end_date" | "periods">): string {
+export function presenceLabel(person: Pick<Employee, "start_date" | "end_date" | "periods" | "days">): string {
+  if (person.days) return "à la journée";
   return periodsOf(person)
     .map(({ start: from, end: to }) => (from && to ? `du ${formatShort(from)} au ${formatShort(to)}` : from ? `à partir du ${formatShort(from)}` : to ? `jusqu'au ${formatShort(to)}` : ""))
     .filter(Boolean)
@@ -609,7 +618,8 @@ export function TeamView({ ctx }: { ctx: Ctx }) {
 
   const row = (person: Employee) => {
     const week = DAY_SHORT.map((_, day) => templates.get(`${person.id}:${day}`));
-    const total = week.reduce((sum, plan) => sum + (plan ? workedMinutes(plan) : 0), 0);
+    const upcoming = (person.days ?? []).filter((day) => day.date >= ctx.today);
+    const total = (person.days ? upcoming : week).reduce((sum, plan) => sum + (plan ? workedMinutes(plan) : 0), 0);
     return (
       <tr key={person.id} data-fiche={person.name} className="border-b border-slate-100">
         <th scope="row" className="px-3 py-2 text-left font-normal">
@@ -618,14 +628,20 @@ export function TeamView({ ctx }: { ctx: Ctx }) {
           <span className="block text-[11px] text-slate-500">{[person.role, person.duo ? `binôme : ${person.duo}` : "", person.phone].filter(Boolean).join(" · ")}</span>
           {presenceLabel(person) || person.rhythm ? <span data-presence className="block text-[11px] text-slate-500">{[presenceLabel(person), person.rhythm ? describeRhythm(person.rhythm) : ""].filter(Boolean).join(" · ")}</span> : null}
         </th>
-        {week.map((plan, day) => (
-          <td key={day} className="px-1 py-2">
-            <span className={`block rounded border px-1.5 py-1 text-center text-[11px] ${KIND_STYLE[plan?.kind ?? "repos"]}`}>{miniPlan(plan)}</span>
+        {person.days ? (
+          <td colSpan={7} data-jours-programmes className="px-2 py-2 text-xs text-slate-700">
+            {upcoming.length ? `Jours programmés : ${upcoming.slice(0, 6).map((day) => `${DAY_SHORT[weekday(day.date)].toLowerCase()} ${formatShort(day.date)} ${miniPlan(day)}`).join(" · ")}${upcoming.length > 6 ? ` · et ${upcoming.length - 6} de plus` : ""}` : "Aucun jour programmé à venir"}
           </td>
-        ))}
+        ) : (
+          week.map((plan, day) => (
+            <td key={day} className="px-1 py-2">
+              <span className={`block rounded border px-1.5 py-1 text-center text-[11px] ${KIND_STYLE[plan?.kind ?? "repos"]}`}>{miniPlan(plan)}</span>
+            </td>
+          ))
+        )}
         <td className="whitespace-nowrap px-3 py-2 text-right text-sm">
           <span className="font-semibold text-slate-900">{formatDuration(total)}</span>
-          {person.contract_hours ? <span className="text-slate-500"> / {formatDuration(person.contract_hours * 60)}</span> : null}
+          {person.contract_hours && !person.days ? <span className="text-slate-500"> / {formatDuration(person.contract_hours * 60)}</span> : null}
         </td>
         <td className="no-print whitespace-nowrap px-2 py-2 text-right">
           {person.active ? (

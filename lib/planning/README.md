@@ -41,3 +41,9 @@ Rien à installer ni à créer dans la base. Au premier affichage, le planning d
 | `components/planning/views.tsx` | Vues Semaine, Jour, Mois, Agenda & camions, Équipe, Réglages. |
 | `components/planning/modals.tsx` | Fenêtres : journée, événement ou camion, personne. |
 | `components/planning/shared.tsx` | Types, couleurs et petits composants communs. |
+
+## Intérimaire à la journée
+
+Une personne au statut « Intérimaire » peut porter une liste `days` (dates précises, avec leurs heures). Quand elle existe, elle
+remplace la semaine type, les périodes de présence et l'alternance : hors de ces dates, la personne n'est pas au planning et rien
+ne se répète. Modifier un de ces jours depuis la semaine change directement la liste (`setShift` dans `actions.ts`).

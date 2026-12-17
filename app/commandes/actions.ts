@@ -4,10 +4,10 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
-import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, now, parsePrice, round2, signToken } from "@/lib/orders/build";
+import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
-import type { Article, ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot } from "@/lib/orders/types";
+import type { Article, ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
 import { landedCost, priceAfterCost, withTransports } from "@/lib/orders/pricing";
@@ -69,20 +69,22 @@ function allocate(db: Db) {
 
 /* ───────────────────────── Articles & stock ───────────────────────── */
 
-export async function createArticle(input: ArticleInput & { stock: number }) {
+/** Crée un produit et, au besoin, ses autres versions (couleur, côté) : tout est enregistré, ou rien. */
+export async function createArticle(input: ArticleInput & { stock: number }, variants: VariantInput[] = []) {
   return run(async () => {
     const { saleCoefficient } = await getPricing();
     return mutate((db) => {
       const article = makeArticle(db, input);
       // Prix de vente laissé vide : il est calculé d'office (prix d'achat × coefficient de vente).
       article.price = priceAfterCost(article.price, 0, article.cost, saleCoefficient);
+      const others = makeVariants(db, article, variants);
       allocate(db);
-      return article.id;
+      return { id: article.id, variants: others.map((a) => a.id) };
     });
   });
 }
 
-export async function updateArticle(articleId: string, input: ArticleInput) {
+export async function updateArticle(articleId: string, input: ArticleInput, variants: VariantInput[] = []) {
   return run(async () => {
     const { saleCoefficient } = await getPricing();
     return mutate((db) => {
@@ -95,7 +97,7 @@ export async function updateArticle(articleId: string, input: ArticleInput) {
       Object.assign(article, articleFields(db, { ...article, ...input }, articleId));
       // Le prix de vente suit le prix d'achat tant qu'il n'a pas été fixé à la main (dans ce formulaire ou avant).
       if (article.price === before.price || article.price <= 0) article.price = priceAfterCost(article.price, before.cost, article.cost, saleCoefficient);
-      return undefined;
+      return { id: article.id, variants: makeVariants(db, article, variants).map((a) => a.id) };
     });
   });
 }

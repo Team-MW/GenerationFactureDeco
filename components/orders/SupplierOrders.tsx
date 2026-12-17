@@ -111,7 +111,7 @@ function NewProductForm({ catalog, initialName, onCreated, onCancel }: { catalog
             run(async () => {
               const item = { name, category: form.category.trim(), dimensions: form.dimensions.trim(), color: form.color.trim(), supplier: form.supplier.trim(), reference: "" };
               const result = await createArticle({ ...item, cost: amount(form.cost), price: amount(form.price), stock: 0 });
-              if (result.ok) onCreated({ ...item, id: result.data });
+              if (result.ok) onCreated({ ...item, id: result.data.id });
               return result;
             }, `${name} ajouté au stock`)
           }

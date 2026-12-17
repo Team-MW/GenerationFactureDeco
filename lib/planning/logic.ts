@@ -49,6 +49,13 @@ export interface Employee {
   periods?: PresencePeriod[];
   /** Rythme d'alternance école / magasin, par semaines entières. */
   rhythm?: Rhythm | null;
+  /** Intérimaire « à la journée » : seuls ces jours existent, rien ne se répète. Remplace la semaine type et les dates de présence. */
+  days?: PlannedDay[] | null;
+}
+
+/** Une journée programmée à une date précise. */
+export interface PlannedDay extends Plan {
+  date: string;
 }
 
 /** Une période de présence : début et fin compris. Un bord vide = pas de limite de ce côté. */
@@ -257,7 +264,7 @@ export const REST: Plan = { kind: "repos", start: null, end: null, pause: 0, not
 /** `outside` : la date est hors des dates de présence de la personne. `school` : semaine d'école du rythme d'alternance. */
 export type ResolvedPlan = Plan & { overridden: boolean; outside?: boolean; school?: boolean };
 
-type Period = Pick<Employee, "start_date" | "end_date" | "periods">;
+type Period = Pick<Employee, "start_date" | "end_date" | "periods" | "days">;
 /** Les périodes de présence d'une personne, dans l'ordre. Liste vide = toujours là. */
 export function periodsOf(employee: Period): PresencePeriod[] {
   if (Array.isArray(employee.periods)) return employee.periods;
@@ -265,11 +272,13 @@ export function periodsOf(employee: Period): PresencePeriod[] {
 }
 /** La personne fait-elle partie de l'équipe ce jour-là ? */
 export function inPeriod(employee: Period, date: string): boolean {
+  if (employee.days) return employee.days.some((day) => day.date === date);
   const periods = periodsOf(employee);
   return periods.length === 0 || periods.some((period) => (!period.start || date >= period.start) && (!period.end || date <= period.end));
 }
 /** Ses dates de présence croisent-elles la période affichée ? */
 export function overlapsPeriod(employee: Period, from: string, to: string): boolean {
+  if (employee.days) return employee.days.some((day) => day.date >= from && day.date <= to);
   const periods = periodsOf(employee);
   return periods.length === 0 || periods.some((period) => (!period.start || period.start <= to) && (!period.end || period.end >= from));
 }
@@ -297,6 +306,8 @@ export function makeResolver(state: Pick<PlanningState, "templates" | "shifts"> 
   return (employeeId, date) => {
     const person = people.get(employeeId);
     if (person && !inPeriod(person, date)) return { ...REST, overridden: false, outside: true };
+    const planned = person?.days?.find((day) => day.date === date);
+    if (planned) return { kind: planned.kind, start: planned.start, end: planned.end, pause: planned.pause, note: planned.note, overridden: false };
     const shift = shifts.get(`${employeeId}:${date}`);
     if (shift) return { kind: shift.kind, start: shift.start, end: shift.end, pause: shift.pause, note: shift.note, overridden: true };
     if (person?.rhythm && weekday(date) < 5 && isSchoolWeek(person.rhythm, date)) return { kind: "ecole", start: null, end: null, pause: 0, note: "", overridden: false, school: true };
@@ -482,7 +493,8 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
     }
     longestDay = Math.max(longestDay, worked);
   }
-  const weeks = countedDays / 7;
-  const expectedMinutes = employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
+  // À la journée : la moyenne se fait sur les semaines où la personne est venue, et il n'y a pas d'heures de contrat dues.
+  const weeks = employee.days ? new Set(days.filter((date) => inPeriod(employee, date)).map(startOfWeek)).size : countedDays / 7;
+  const expectedMinutes = !employee.days && employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
   return { employee, minutes, extraMinutes, workedDays, sundays, days: count, overrides, longestDay, countedDays, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
 }

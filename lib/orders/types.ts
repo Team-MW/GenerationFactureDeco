@@ -79,6 +79,15 @@ export interface ArticleInput {
   color?: string;
 }
 
+/** Autre version d'un produit ajoutée depuis sa fiche : mêmes nom, prix et fournisseur, autre couleur et/ou autre côté. */
+export interface VariantInput {
+  /** Vide = même couleur que le produit. */
+  color: string;
+  /** « AD », « AG » ou vide (sans côté). */
+  orientation: string;
+  stock: number;
+}
+
 export interface OrderLine {
   id: string;
   articleId: string;

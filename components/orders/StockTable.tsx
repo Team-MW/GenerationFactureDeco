@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, Loader2, Plus } from "lucide-react";
+import { Check, Loader2, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { adjustStock, createArticle, saveTransport, setArticleTransport, updateArticle } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
-import { LOCATIONS } from "@/lib/orders/logic";
+import { LOCATIONS, dimensionsWithSide } from "@/lib/orders/logic";
 import { coefficientPrice, priceAfterCost, recommend, type ChargeRate, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import type { Article } from "@/lib/orders/types";
@@ -91,6 +91,17 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
   const [showroom, setShowroom] = useState(article?.showroom ? String(article.showroom) : "");
   const [location, setLocation] = useState(article?.location ?? "");
   const [stock, setStock] = useState("0");
+  // Autres versions du même produit (couleur, côté) créées en même temps que l'enregistrement, chacune avec sa quantité.
+  const [variants, setVariants] = useState<{ key: number; color: string; orientation: string; stock: string }[]>([]);
+  const addVariant = () => setVariants((list) => [...list, { key: (list.at(-1)?.key ?? 0) + 1, color: "", orientation: list.at(-1)?.orientation ?? orientation, stock: "1" }]);
+  const setVariant = (key: number, change: { color?: string; orientation?: string; stock?: string }) => setVariants((list) => list.map((v) => (v.key === key ? { ...v, ...change } : v)));
+  // Le côté ne se pose que pour ce qui peut être un angle : pas pour une chaise ou une table.
+  const hasSides = !category || /canap|angle|salon/i.test(category) || orientation !== "";
+  // Le côté est aussi écrit dans les dimensions : c'est là qu'on le lit dans le stock et sur le bon de commande.
+  const changeSide = (next: string) => {
+    setOrientation(next);
+    setDimensions(dimensionsWithSide(dimensions, next));
+  };
   // Prix de vente : il suit le prix d'achat (× coefficient du magasin) tant que personne ne l'a saisi à la main.
   // Tous les chiffres viennent du moteur (lib/orders/pricing.ts) : la fiche ne fait que les afficher.
   const coefficient = engine?.pricing.saleCoefficient ?? 2;
@@ -134,19 +145,29 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
           truckId = created.data;
           setTruck(truckId);
         }
+        const attach = truckId !== knownTruck && truckId !== "";
+        // Arrivage à venir : les autres versions entreront en stock à sa réception, comme le produit.
+        const others = variants.map((v) => ({ color: v.color, orientation: hasSides ? v.orientation : "", stock: attach && upcoming ? 0 : Math.floor(num(v.stock)) }));
         const result = article
-          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location })
-          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location, stock: upcoming ? 0 : Math.floor(num(stock)) });
+          ? await updateArticle(article.id, { name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location }, others)
+          : await createArticle({ name, reference, category, dimensions, color, price: num(price), cost: num(cost), supplier, fabric, colorCode, orientation, showroom: Math.floor(num(showroom)), location, stock: upcoming ? 0 : Math.floor(num(stock)) }, others);
         if (!result.ok) return result;
-        const articleId = article ? article.id : (result.data as string);
+        const articleId = result.data.id;
         if (truckId !== knownTruck || (truckId && pieces !== article?.truckQty)) {
           const attached = await setArticleTransport(articleId, truckId, pieces);
           if (!attached.ok) return attached;
         }
+        if (attach)
+          for (const [index, variantId] of result.data.variants.entries()) {
+            const quantity = Math.floor(num(variants[index].stock));
+            if (quantity <= 0) continue;
+            const attached = await setArticleTransport(variantId, truckId, quantity);
+            if (!attached.ok) return attached;
+          }
         onClose();
         return result;
       },
-      article ? "Produit modifié" : "Produit ajouté au stock",
+      `${article ? "Produit modifié" : "Produit ajouté au stock"}${variants.length ? ` + ${variants.length} autre${variants.length > 1 ? "s" : ""} version${variants.length > 1 ? "s" : ""}` : ""}`,
     );
   };
   return (
@@ -192,7 +213,7 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
       </label>
       <label>
         <span className="mb-1 block text-xs font-medium text-slate-700">Côté de l&apos;angle</span>
-        <select className={inputClass} value={orientation} onChange={(e) => setOrientation(e.target.value)}>
+        <select className={inputClass} value={orientation} aria-label="Côté de l'angle" onChange={(e) => changeSide(e.target.value)}>
           <option value="">Sans objet</option>
           <option value="AD">Angle droit (AD)</option>
           <option value="AG">Angle gauche (AG)</option>
@@ -303,6 +324,40 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
           Le prix global du camion est divisé entre toutes les pièces qu&apos;il contenait. Il se complète ou se corrige dans Stock › Transports.
         </p>
       ) : null}
+      <div data-versions className="col-span-2 rounded-lg border border-slate-200 bg-white p-3 sm:col-span-6">
+        <p className="text-sm font-medium text-slate-900">{hasSides ? "Autres couleurs ou autre côté disponibles" : "Autres couleurs disponibles"}</p>
+        <p className="mt-0.5 text-xs text-slate-600">
+          Une ligne par version, avec sa quantité. Le nom, le prix, le fournisseur et les dimensions sont repris de cette fiche.
+        </p>
+        {variants.map((variant, index) => (
+          <div key={variant.key} data-version className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="w-full sm:w-72">
+              <span className="mb-1 block text-xs font-medium text-slate-700">Couleur</span>
+              <input className={inputClass} aria-label={`Couleur de la version ${index + 1}`} placeholder={color ? `Même couleur (${color})` : "Ex. : Gris"} value={variant.color} onChange={(e) => setVariant(variant.key, { color: e.target.value })} autoFocus />
+            </label>
+            {hasSides ? (
+              <label className="w-36 sm:w-40">
+                <span className="mb-1 block text-xs font-medium text-slate-700">Côté</span>
+                <select className={inputClass} aria-label={`Côté de la version ${index + 1}`} value={variant.orientation} onChange={(e) => setVariant(variant.key, { orientation: e.target.value })}>
+                  <option value="">Sans côté</option>
+                  <option value="AD">Angle droit</option>
+                  <option value="AG">Angle gauche</option>
+                </select>
+              </label>
+            ) : null}
+            <label className="w-20 sm:w-24">
+              <span className="mb-1 block text-xs font-medium text-slate-700">Quantité</span>
+              <input className={`${inputClass} text-center`} inputMode="numeric" aria-label={`Quantité de la version ${index + 1}`} value={variant.stock} onChange={(e) => setVariant(variant.key, { stock: e.target.value.replace(/\D/g, "").slice(0, 5) })} />
+            </label>
+            <button type="button" onClick={() => setVariants((list) => list.filter((v) => v.key !== variant.key))} className={`${buttonSecondary} px-3`} aria-label={`Retirer la version ${index + 1}`}>
+              <X size={16} />
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={addVariant} className={`${buttonSecondary} mt-2`}>
+          <Plus size={16} /> {hasSides ? "Ajouter une couleur ou un côté" : "Ajouter une couleur"}
+        </button>
+      </div>
       <div className="col-span-2 flex gap-2 sm:col-span-6">
         <button type="submit" disabled={pending} className={buttonPrimary}>
           {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {article ? "Enregistrer" : "Ajouter le produit"}
