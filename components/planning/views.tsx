@@ -32,6 +32,7 @@ import {
   rangeDays,
   startOfMonth,
   startOfWeek,
+  statusLabel,
   timeToMinutes,
   weekAlerts,
   weekday,
@@ -220,7 +221,7 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                           <span className="font-semibold text-slate-900">{person.name}</span>
                         </button>
                         <span className="block text-[11px] text-slate-500">
-                          {[person.role, person.contract_hours ? `${formatDuration(person.contract_hours * 60)} / sem.` : ""].filter(Boolean).join(" · ")}
+                          {[statusLabel(person), person.contract_hours ? `${formatDuration(person.contract_hours * 60)} / sem.` : ""].filter(Boolean).join(" · ")}
                         </span>
                         {presenceLabel(person) ? <span className="block text-[11px] text-slate-500">{presenceLabel(person)}</span> : null}
                       </th>
@@ -411,6 +412,7 @@ export function DayView({ ctx }: { ctx: Ctx }) {
               <div key={person.id} data-barre={person.name} className="flex items-center border-b border-slate-100 py-1.5" style={{ breakInside: "avoid" }}>
                 <button type="button" onClick={() => ctx.openShift(person.id, date)} className="w-36 shrink-0 truncate pr-2 text-left text-sm font-medium text-slate-900 hover:underline">
                   {person.name}
+                  {person.job ? <span className="font-normal text-slate-500"> · {person.job}</span> : null}
                 </button>
                 <div className="relative h-8 flex-1 rounded bg-slate-50">
                   <div className="absolute inset-y-0 flex items-center overflow-hidden rounded px-2 text-xs font-semibold text-white" style={{ left: `${((start - DAY_START) / (DAY_END - DAY_START)) * 100}%`, width: `${(Math.max(0, end - start) / (DAY_END - DAY_START)) * 100}%`, background: person.color, printColorAdjust: "exact" }}>
@@ -625,7 +627,7 @@ export function TeamView({ ctx }: { ctx: Ctx }) {
         <th scope="row" className="px-3 py-2 text-left font-normal">
           <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: person.color }} />
           <span className="font-semibold text-slate-900">{person.name}</span>
-          <span className="block text-[11px] text-slate-500">{[person.role, person.duo ? `binôme : ${person.duo}` : "", person.phone].filter(Boolean).join(" · ")}</span>
+          <span className="block text-[11px] text-slate-500">{[statusLabel(person), person.duo ? `binôme : ${person.duo}` : "", person.phone].filter(Boolean).join(" · ")}</span>
           {presenceLabel(person) || person.rhythm ? <span data-presence className="block text-[11px] text-slate-500">{[presenceLabel(person), person.rhythm ? describeRhythm(person.rhythm) : ""].filter(Boolean).join(" · ")}</span> : null}
         </th>
         {person.days ? (

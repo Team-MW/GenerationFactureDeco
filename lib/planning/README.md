@@ -46,4 +46,5 @@ Rien à installer ni à créer dans la base. Au premier affichage, le planning d
 
 Une personne au statut « Intérimaire » peut porter une liste `days` (dates précises, avec leurs heures). Quand elle existe, elle
 remplace la semaine type, les périodes de présence et l'alternance : hors de ces dates, la personne n'est pas au planning et rien
-ne se répète. Modifier un de ces jours depuis la semaine change directement la liste (`setShift` dans `actions.ts`).
+ne se répète. Un intérimaire n'a pas de pôle à choisir mais un rôle (`job` : « Travaux »…) ; il est rangé dans la section
+« Intérimaires », créée toute seule. Modifier un de ces jours depuis la semaine change directement la liste (`setShift` dans `actions.ts`).

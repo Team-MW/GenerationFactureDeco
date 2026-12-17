@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Loader2, Printer } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { addDays, addMonths, endOfMonth, formatDuration, formatMonth, formatShort, isISODate, isoWeekNumber, makeResolver, personStats, rangeDays, startOfMonth, startOfWeek, todayISO, type PersonStats, type PlanningState } from "@/lib/planning/logic";
+import { addDays, addMonths, endOfMonth, formatDuration, formatMonth, formatShort, isISODate, isoWeekNumber, makeResolver, personStats, rangeDays, startOfMonth, startOfWeek, statusLabel, todayISO, type PersonStats, type PlanningState } from "@/lib/planning/logic";
 import { Card, CardHeader, buttonSecondary } from "../ui";
 import { inputClass } from "../orders/bits";
 
@@ -122,7 +122,7 @@ export default function PlanningStats() {
     const cell = (text: string | number) => `"${String(text).replace(/"/g, '""')}"`;
     const decimal = (minutes: number) => (minutes / 60).toFixed(2).replace(".", ",");
     const header = ["Personne", "Pôle", "Statut", "Heures travaillées", "Jours travaillés", "Moyenne par semaine (h)", "Contrat sur la période (h)", "Écart au contrat (h)", "Dont extras (h)", "Plus longue journée (h)", "Dimanches travaillés", "Repos", "Congés", "Maladie", "École", "Formation", "Changements"];
-    const lines = rows.map((row) => [row.employee.name, poleName(row.employee.pole_id), row.employee.role, decimal(row.minutes), row.workedDays, decimal(row.weeklyAverage), row.expectedMinutes == null ? "" : decimal(row.expectedMinutes), row.gap == null ? "" : decimal(row.gap), decimal(row.extraMinutes), decimal(row.longestDay), row.sundays, row.days.repos, row.days.conge, row.days.maladie, row.days.ecole, row.days.formation, row.overrides]);
+    const lines = rows.map((row) => [row.employee.name, poleName(row.employee.pole_id), statusLabel(row.employee), decimal(row.minutes), row.workedDays, decimal(row.weeklyAverage), row.expectedMinutes == null ? "" : decimal(row.expectedMinutes), row.gap == null ? "" : decimal(row.gap), decimal(row.extraMinutes), decimal(row.longestDay), row.sundays, row.days.repos, row.days.conge, row.days.maladie, row.days.ecole, row.days.formation, row.overrides]);
     const blob = new Blob(["﻿" + [header, ...lines].map((line) => line.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -241,7 +241,7 @@ export default function PlanningStats() {
                     <th scope="row" className="whitespace-nowrap px-3 py-2.5 text-left font-normal">
                       <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: row.employee.color }} />
                       <span className="font-semibold text-slate-900">{row.employee.name}</span>
-                      <span className="block text-[11px] text-slate-500">{[poleName(row.employee.pole_id), row.employee.role].filter(Boolean).join(" · ")}</span>
+                      <span className="block text-[11px] text-slate-500">{[poleName(row.employee.pole_id), statusLabel(row.employee)].filter(Boolean).join(" · ")}</span>
                     </th>
                     <td data-heures className="px-3 py-2.5">
                       <div className="flex items-center gap-2">

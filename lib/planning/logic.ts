@@ -51,7 +51,14 @@ export interface Employee {
   rhythm?: Rhythm | null;
   /** Intérimaire « à la journée » : seuls ces jours existent, rien ne se répète. Remplace la semaine type et les dates de présence. */
   days?: PlannedDay[] | null;
+  /** Intérimaire : ce qu'il vient faire (« Travaux », « Livraison »…). Il est rangé à part, dans la section « Intérimaires ». */
+  job?: string;
 }
+
+export const INTERIM_POLE = "Intérimaires";
+export const isInterim = (role: string) => /int[ée]rim/i.test(role);
+/** « Salarié(e) », ou « Intérimaire · Travaux ». */
+export const statusLabel = (person: Pick<Employee, "role" | "job">) => [person.role, person.job].filter(Boolean).join(" · ");
 
 /** Une journée programmée à une date précise. */
 export interface PlannedDay extends Plan {

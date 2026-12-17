@@ -22,6 +22,7 @@ import {
   formatLong,
   formatShort,
   isISODate,
+  isInterim,
   isPresent,
   isSchoolWeek,
   periodsOf,
@@ -124,7 +125,7 @@ export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; emplo
   };
   return (
     <Modal
-      title={`${person.name} · ${formatLong(date)}`}
+      title={`${person.name}${person.job ? ` (${person.job})` : ""} · ${formatLong(date)}`}
       onClose={onClose}
       footer={
         <>
@@ -526,15 +527,59 @@ export function EventModal({ ctx, target, onClose }: { ctx: Ctx; target: EventTa
 /* ───────────────────────── Personne ───────────────────────── */
 
 const ROLES = ["Salarié(e)", "Alternant(e)", "Stagiaire", "Intérimaire", "Extra", "Responsable"];
-const OTHER_ROLE = "__autre__";
+// Ce que vient faire un intérimaire : proposé à la place du pôle.
+const JOBS = ["Travaux", "Livraison", "Montage", "Manutention", "Vente", "Ménage"];
+const OTHER = "__autre__";
+
+/** Menu déroulant avec « Autre… », qui laisse écrire une valeur libre. */
+function ChoiceField({ label, placeholder, choices, value, fallback, onChange }: { label: string; placeholder: string; choices: string[]; value: string; fallback: string; onChange: (value: string) => void }) {
+  const [typing, setTyping] = useState(false);
+  if (typing)
+    return (
+      <span className="flex gap-2">
+        <input className={inputClass} aria-label={label} placeholder={placeholder} maxLength={40} autoFocus value={value} onChange={(e) => onChange(e.target.value)} />
+        <button
+          type="button"
+          className={`${buttonSecondary} shrink-0 px-3`}
+          onClick={() => {
+            setTyping(false);
+            if (!choices.includes(value)) onChange(fallback);
+          }}
+        >
+          Liste
+        </button>
+      </span>
+    );
+  return (
+    <select
+      className={inputClass}
+      aria-label={label}
+      value={value}
+      onChange={(e) => {
+        const other = e.target.value === OTHER;
+        setTyping(other);
+        onChange(other ? "" : e.target.value);
+      }}
+    >
+      {value ? null : <option value="">Choisir…</option>}
+      {choices.map((choice) => (
+        <option key={choice} value={choice}>
+          {choice}
+        </option>
+      ))}
+      <option value={OTHER}>Autre…</option>
+    </select>
+  );
+}
 
 export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employeeId: number | null; onClose: () => void }) {
   const { state } = ctx;
   const person = employeeId == null ? null : (state.employees.find((employee) => employee.id === employeeId) ?? null);
   const [form, setForm] = useState(() => ({
     name: person?.name ?? "",
-    pole_id: person?.pole_id ?? ctx.poles[0]?.id ?? state.poles[0]?.id ?? 0,
+    pole_id: person?.pole_id ?? [...ctx.poles, ...state.poles].find((pole) => !isInterim(pole.name))?.id ?? 0,
     role: person?.role ?? "Salarié(e)",
+    job: person?.job ?? "",
     contract_hours: person?.contract_hours == null ? "" : String(person.contract_hours).replace(".", ","),
     duo: person?.duo ?? "",
     phone: person?.phone ?? "",
@@ -549,7 +594,10 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
   const [rhythm, setRhythm] = useState(() => ({ on: Boolean(person?.rhythm), anchor: person?.rhythm?.anchor ?? startOfWeek(ctx.today), school_weeks: person?.rhythm?.school_weeks ?? 1, work_weeks: person?.rhythm?.work_weeks ?? 3 }));
   // Statuts proposés : la liste habituelle, plus ceux déjà écrits à la main pour quelqu'un de l'équipe.
   const roles = [...new Set([...ROLES, ...state.employees.map((employee) => employee.role.trim()).filter(Boolean), ...(person?.role ? [person.role] : [])])];
-  const [otherRole, setOtherRole] = useState(false);
+  const jobs = [...new Set([...JOBS, ...state.employees.map((employee) => employee.job?.trim() ?? "").filter(Boolean)])];
+  // Les intérimaires ont leur section à part : elle ne se choisit pas comme pôle pour les autres.
+  const poles = state.poles.filter((pole) => !isInterim(pole.name));
+  const changeRole = (role: string) => setForm((current) => ({ ...current, role, pole_id: isInterim(role) || poles.some((pole) => pole.id === current.pole_id) ? current.pole_id : (poles[0]?.id ?? 0) }));
   const trainee = /stag/i.test(form.role);
   const alternating = /altern|apprenti/i.test(form.role) || rhythm.on;
   // Les prochaines semaines d'école, pour vérifier le rythme d'un coup d'œil.
@@ -561,8 +609,8 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
     }),
   );
   // Intérimaire : programmé par défaut à la journée. Celui qui a déjà une semaine type la garde tant qu'on ne change pas.
-  const interim = /int[ée]rim/i.test(form.role);
-  const [onlyDays, setOnlyDays] = useState(person ? Boolean(person.days) || !/int[ée]rim/i.test(person.role) : true);
+  const interim = isInterim(form.role);
+  const [onlyDays, setOnlyDays] = useState(person ? Boolean(person.days) || !isInterim(person.role) : true);
   const byDay = interim && onlyDays;
   const [days, setDays] = useState<PlannedDay[]>(() => person?.days ?? []);
   const setDay = (index: number, patch: Partial<PlannedDay>) => setDays((current) => current.map((day, i) => (i === index ? { ...day, ...patch } : day)));
@@ -621,51 +669,23 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
         <Field label="Nom" className="col-span-2">
           <input className={inputClass} aria-label="Nom" maxLength={60} autoFocus={!person} value={form.name} onChange={set("name")} />
         </Field>
+        {interim ? (
+          <Field label="Rôle">
+            <ChoiceField key="job" label="Rôle" placeholder="Écrire le rôle" choices={jobs} value={form.job} fallback={person?.job ?? ""} onChange={(job) => setForm((current) => ({ ...current, job }))} />
+          </Field>
+        ) : (
         <Field label="Pôle">
           <select className={inputClass} aria-label="Pôle" value={form.pole_id} onChange={(e) => setForm({ ...form, pole_id: Number(e.target.value) })}>
-            {state.poles.map((pole) => (
+            {poles.map((pole) => (
               <option key={pole.id} value={pole.id}>
                 {pole.name}
               </option>
             ))}
           </select>
         </Field>
+        )}
         <Field label="Statut">
-          {otherRole ? (
-            <span className="flex gap-2">
-              <input className={inputClass} aria-label="Statut" placeholder="Écrire le statut" maxLength={40} autoFocus value={form.role} onChange={set("role")} />
-              <button
-                type="button"
-                className={`${buttonSecondary} shrink-0 px-3`}
-                onClick={() => {
-                  setOtherRole(false);
-                  if (!roles.includes(form.role)) setForm({ ...form, role: person?.role || ROLES[0] });
-                }}
-              >
-                Liste
-              </button>
-            </span>
-          ) : (
-            <select
-              className={inputClass}
-              aria-label="Statut"
-              value={form.role}
-              onChange={(e) => {
-                if (e.target.value === OTHER_ROLE) {
-                  setOtherRole(true);
-                  setForm({ ...form, role: "" });
-                } else setForm({ ...form, role: e.target.value });
-              }}
-            >
-              {form.role ? null : <option value="">Choisir…</option>}
-              {roles.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-              <option value={OTHER_ROLE}>Autre…</option>
-            </select>
-          )}
+          <ChoiceField label="Statut" placeholder="Écrire le statut" choices={roles} value={form.role} fallback={person?.role || ROLES[0]} onChange={changeRole} />
         </Field>
         <Field label="Contrat (heures / semaine)">
           <input className={inputClass} inputMode="decimal" aria-label="Heures de contrat par semaine" placeholder="Facultatif" value={form.contract_hours} onChange={set("contract_hours")} />

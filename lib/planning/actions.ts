@@ -3,7 +3,7 @@
  * au journal. Les erreurs de saisie lèvent `BadRequest`, avec un message lisible par l'utilisateur.
  * Ce fichier ne touche pas à la base : `store.ts` enregistre le document une fois l'action terminée.
  */
-import { CATEGORIES, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlannedDay, type PlanningEvent, type Rhythm } from "./logic";
+import { CATEGORIES, INTERIM_POLE, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isInterim, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlannedDay, type PlanningEvent, type Rhythm } from "./logic";
 import type { PlanningDoc } from "./seed";
 
 export class BadRequest extends Error {}
@@ -176,8 +176,10 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
   save_employee(doc, payload) {
     const input = (payload.employee ?? {}) as Payload;
     const name = required(input.name, "Nom", 60);
-    const poleId = integer(input.pole_id, "Pôle");
-    if (!doc.poles.some((p) => p.id === poleId)) throw new BadRequest("Choisissez un pôle.");
+    const interim = isInterim(text(input.role, 40));
+    const job = interim ? required(input.job, "Rôle de l'intérimaire", 40) : "";
+    let poleId = interim ? 0 : integer(input.pole_id, "Pôle");
+    if (!interim && !doc.poles.some((p) => p.id === poleId)) throw new BadRequest("Choisissez un pôle.");
     const hours = input.contract_hours === null || input.contract_hours === undefined || input.contract_hours === "" ? null : Number(input.contract_hours);
     if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours > 80)) throw new BadRequest("Heures de contrat : nombre entre 0 et 80.");
     const optionalDate = (value: unknown, label: string) => {
@@ -212,7 +214,16 @@ const ACTIONS: Record<string, (doc: PlanningDoc, payload: Payload) => void> = {
       const twice = days.find((day, index) => index > 0 && days?.[index - 1].date === day.date);
       if (twice) throw new BadRequest(`Le ${formatShort(twice.date)} est noté deux fois.`);
     }
-    const fields = { start_date, end_date, periods: days ? [] : periods, rhythm: days ? null : rhythm, days, name, pole_id: poleId, role: text(input.role, 40), contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
+    // Les intérimaires ont leur propre section du planning, créée au premier enregistrement.
+    if (interim) {
+      let section = doc.poles.find((p) => isInterim(p.name));
+      if (!section) {
+        section = { id: doc.nextId++, name: INTERIM_POLE, color: "#7c3aed", position: Math.max(0, ...doc.poles.map((p) => p.position)) + 1 };
+        doc.poles.push(section);
+      }
+      poleId = section.id;
+    }
+    const fields = { start_date, end_date, periods: days ? [] : periods, rhythm: days ? null : rhythm, days, name, pole_id: poleId, role: text(input.role, 40), job, contract_hours: hours, color: /^#[0-9a-fA-F]{6}$/.test(String(input.color)) ? String(input.color) : "#475569", duo: text(input.duo, 60) || null, phone: text(input.phone, 30), notes: text(input.notes, 500) };
     let person = input.id == null ? undefined : doc.employees.find((e) => e.id === Number(input.id));
     // Retour à une semaine type : les jours déjà programmés restent au planning, comme modifications ponctuelles.
     const before = person?.days && !days ? person.days : [];
