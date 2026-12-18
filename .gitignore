@@ -50,3 +50,7 @@ Import prix*.csv
 PHOTO-*.jpg
 A coller dans Supabase*.sql
 Capture d*.png
+
+# Plan de la maquette 3D (sans base de données)
+data/magasin_plan.json
+data/magasin_plan_test.json

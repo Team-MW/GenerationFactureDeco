@@ -131,7 +131,7 @@ class Item{
  geo(g,mat,col,x,y,z,r,s){const q=new T.Quaternion();if(r)q.setFromEuler(new T.Euler(r[0]||0,r[1]||0,r[2]||0));
   const m=this.m.clone().multiply(new T.Matrix4().compose(new T.Vector3(x,y,z),q,s?new T.Vector3(...s):new T.Vector3(1,1,1)));
   (this.b[mat]=this.b[mat]||[]).push([g,m,lin(col)]);
-  if(mat!='rug'&&!this.o.nofoot){if(!g.boundingBox)g.computeBoundingBox();const b=g.boundingBox.clone().applyMatrix4(m);if(b.min.y<.3&&b.max.y>.1)feet.push([b.min.x,b.min.z,b.max.x,b.max.z,b.max.y,this.o.walk?1:0])}return this}
+  if(mat!='rug'&&!this.o.nofoot){if(!g.boundingBox)g.computeBoundingBox();const b=g.boundingBox.clone().applyMatrix4(m);if(b.min.y<.3&&b.max.y>.1)feet.push([b.min.x,b.min.z,b.max.x,b.max.z,b.max.y,this.ref])}return this}
  box(w,h,d,x,y,z,mat,col,r){return this.geo(unitBox(),mat,col,x,y+h/2,z,r,[w,h,d])}
  soft(w,h,d,x,y,z,col,o={}){return this.geo(rgeo(w,h,d,o.r||.06,o.puff||0),o.mat||'fabric',col,x,y+h/2,z,o.rot)}
  cyl(r,h,x,y,z,mat,col,r2=r,n=28,rot){return this.geo(get('c'+[(r2/r).toFixed(3),n],()=>new T.CylinderGeometry(1,r2/r,1,n)),mat,col,x,y+h/2,z,rot,[r,h,r])}
