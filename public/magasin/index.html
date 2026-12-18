@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<base href="/magasin/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maquette 3D Decoshop</title>
+<style>
+:root{color-scheme:light dark;--blue:#1c4c9c;--deep:light-dark(#1c4c9c,#0c2148);--panel:light-dark(#fff,#101b33);--ink:light-dark(#0e1a33,#eef2fb);--soft:light-dark(#e9eef8,#1d2c4e);--acc:#f3ea2c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--deep);color:var(--ink);font:500 16px/1.4 Archivo,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;border:0;padding:0;cursor:pointer;background:none}:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap">
+</head><body>
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:100%}
+#stage{position:relative;overflow:hidden;user-select:none;-webkit-user-select:none}
+#stage canvas{position:absolute;inset:0;touch-action:none;cursor:grab;outline:0}#stage canvas:active{cursor:grabbing}
+header{position:absolute;z-index:5;left:16px;right:16px;top:14px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;pointer-events:none}
+h1{margin:0;font-size:26px;line-height:1;font-weight:900;font-stretch:125%;color:var(--acc)}h1{background:var(--blue);padding:9px 12px;border-radius:8px}
+#back{pointer-events:auto;min-height:40px;display:flex;align-items:center;padding:0 13px;border-radius:8px;background:var(--panel);color:var(--ink);font-weight:650;text-decoration:none}
+.seg{display:flex;gap:4px;background:var(--panel);padding:4px;border-radius:10px;pointer-events:auto}.seg button{min-height:40px;padding:0 13px;border-radius:7px;font-weight:650;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--acc);color:#0e1a33}
+#bar{position:absolute;z-index:5;left:10px;right:10px;bottom:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;pointer-events:none}
+#vtour{background:var(--acc);color:#0e1a33;border-radius:10px;padding:0 18px;min-height:48px;font-weight:800;pointer-events:auto}
+#tags{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+#tags button{position:absolute;left:0;top:0;pointer-events:auto;white-space:nowrap;background:#fff;color:#0e1a33;font-size:13px;line-height:21px;padding:1px 8px;border-radius:6px;font-weight:600;box-shadow:0 1px 5px #0005}
+#tags b{font-weight:850}#tags span{margin-left:6px}#tags .s span{display:none}#tags em{display:none}#tags .on{background:var(--acc)}
+#tags .rm{font-size:17px;line-height:34px;font-weight:800;background:var(--acc);padding:2px 14px 2px 5px;border-radius:9px}#tags .rm b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:var(--blue);color:var(--acc);line-height:1}
+#card,#ph{position:absolute;z-index:6;left:16px;bottom:80px;background:var(--panel);border-radius:12px;padding:14px;width:270px}
+#card p{margin:2px 0 10px;font-size:14px}#cn{display:block;font-size:19px;line-height:1.15;font-weight:800;padding-right:34px}
+#cp{display:flex;gap:6px}#cp img{width:56px;height:56px;object-fit:cover;border-radius:6px;display:block}
+#cw{margin-top:10px;width:100%;min-height:44px;border-radius:8px;background:var(--blue);color:#fff;font-weight:700}
+.x{position:absolute;right:4px;top:4px;width:44px;height:44px;font-size:24px;line-height:1}
+#ph{padding:0;width:min(250px,42%);overflow:hidden;bottom:80px}#ph img{display:block;width:100%;max-height:46vh;object-fit:cover;cursor:zoom-in}#ph div{display:flex;align-items:center;font-size:14px;font-weight:650}#ph div span{flex:1;padding:8px 2px;line-height:1.2}#ph div button{width:44px;min-height:48px;font-size:20px}
+#ph .x{background:#0e1a33cc;color:#fff;border-radius:8px}#ph.big{inset:70px 16px 80px;width:auto;display:flex;flex-direction:column}#ph.big img{flex:1;min-height:0;max-height:none;object-fit:contain;background:#0e1a33;cursor:zoom-out}
+#cap{position:absolute;z-index:6;left:50%;bottom:82px;transform:translateX(-50%);width:max-content;max-width:min(560px,92%);background:var(--blue);color:#fff;padding:12px 18px;border-radius:10px;font-size:17px;font-weight:650;text-align:center}
+#pad{position:absolute;z-index:6;right:16px;bottom:80px;display:none;grid-template-columns:repeat(3,48px);gap:5px;touch-action:none}.walking #pad{display:grid}#pad button{height:48px;border-radius:10px;background:var(--panel);font-size:20px;touch-action:none}#pad button:active{background:var(--acc);color:#0e1a33}#pad [data-k=f]{grid-column:2}#pad [data-k=l]{grid-column:1;grid-row:2}#pad [data-k=b]{grid-column:2;grid-row:2}#pad [data-k=r]{grid-column:3;grid-row:2}
+#load{position:absolute;inset:0;z-index:9;display:grid;place-content:center;gap:12px;text-align:center;color:#fff;font-weight:650;background:var(--deep);padding:24px}#load i{display:block;width:260px;height:8px;border-radius:4px;background:#ffffff33;overflow:hidden}#pb{display:block;height:100%;width:3%;background:var(--acc)}
+</style>
+<main><section id="stage" aria-label="Maquette 3D du magasin">
+<div id="load"><strong style="font-size:22px">Construction du magasin</strong><i><b id="pb"></b></i><span id="pt">Chargement</span></div>
+<header><a id="back" href="/">← Gestion</a><h1>Decoshop</h1><div class="seg" id="rooms"><button data-room="0" aria-pressed="true">Tout</button><button data-room="1" aria-pressed="false">Salle 1</button><button data-room="2" aria-pressed="false">Salle 2</button><button data-room="3" aria-pressed="false">Salle 3</button></div></header>
+<div id="tags" aria-hidden="true"></div>
+<div id="card" hidden><strong id="cn"></strong><p id="cr"></p><div id="cp"></div><button id="cw">Y aller à pied</button><button class="x" id="cx" aria-label="Fermer">×</button></div>
+<div id="ph" hidden><img id="phi" alt=""><div><button id="php" aria-label="Photo précédente">‹</button><span id="pht"></span><button id="phn" aria-label="Photo suivante">›</button></div><button class="x" id="phx" aria-label="Fermer la photo">×</button></div>
+<p id="cap" role="status" hidden style="margin:0"></p>
+<div id="pad"><button data-k="f" aria-label="Avancer">↑</button><button data-k="l" aria-label="Tourner à gauche">←</button><button data-k="b" aria-label="Reculer">↓</button><button data-k="r" aria-label="Tourner à droite">→</button></div>
+<div id="bar"><div class="seg"><button id="v3d" aria-pressed="true">Maquette</button><button id="vtop" aria-pressed="false">Dessus</button><button id="vwalk" aria-pressed="false">À pied</button><button id="lab" aria-pressed="true">Noms</button></div><button id="vtour">Visite guidée</button></div></section>
+<style>
+aside{background:var(--panel);overflow-y:auto;padding:0 18px 22px}
+#tabs{position:sticky;top:0;z-index:2;background:var(--panel);display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:14px 0 10px}#tabs button{min-height:44px;border-radius:8px;background:var(--soft);font-weight:700}#tabs [aria-pressed=true]{background:var(--blue);color:#fff}
+aside h2{display:flex;align-items:center;gap:10px;font-size:19px;line-height:1.15;font-weight:850;margin:18px 0 8px}aside h2 b{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:7px;background:var(--acc);color:#0e1a33}
+aside h3{font-size:14px;font-weight:650;margin:14px 0 4px}
+.l{display:grid}.l button{display:flex;align-items:center;gap:10px;min-height:44px;padding:3px 8px 3px 3px;border-radius:8px;text-align:left;font-weight:600;line-height:1.2}.l b{flex:none;min-width:40px;height:32px;display:grid;place-items:center;border-radius:6px;background:var(--soft);font-weight:800;font-size:14px}
+.n{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.n button{min-height:44px;border-radius:7px;background:var(--soft);font-weight:800;font-size:15px}
+#items button:hover{background:var(--soft)}#items button.on{background:var(--acc);color:#0e1a33}#items .on b{background:#fff}
+#photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}#photos img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:8px}#photos span{display:block;font-size:14px;line-height:1.2;font-weight:600;padding-top:5px}#photos button{text-align:left;align-self:start}#photos .on img{outline:4px solid var(--acc)}
+aside>p{font-size:14px;margin:20px 0 0}
+@media(max-width:820px){#tags .rm span{display:none}#tags .rm em{display:inline;font-style:normal;margin-left:6px}#tags .rm{font-size:15px}html,body{height:auto}main{display:block}#stage{height:86vh;height:86svh;min-height:480px}h1{font-size:20px}header{left:10px;right:10px;top:10px;gap:8px 10px}.seg button{padding:0 10px;font-size:15px}#vtour{min-height:44px}#bar{bottom:10px;gap:6px}#card,#ph{left:10px;bottom:120px}#card{width:230px}#ph{width:40%}#pad{right:10px;bottom:120px}#cap{bottom:240px;font-size:16px;width:92%}#ph.big{inset:110px 10px 120px;width:auto}aside{padding:0 16px 32px}#photos{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<aside><div id="tabs"><button id="tabi" aria-pressed="true">Emplacements</button><button id="tabp" aria-pressed="false">Photos</button></div><div id="items"></div><div id="photos" hidden></div><p>Dimensions estimées d'après le plan et les photos. Pour se promener : touchez le sol, ou utilisez les flèches du clavier.</p></aside></main>
+<script src="code/three.min.js"></script>
+<script src="code/OrbitControls.js"></script>
+<script src="code/kit.js"></script><script src="code/meubles.js"></script><script src="code/salles.js"></script><script src="code/app.js"></script>
+</body></html>

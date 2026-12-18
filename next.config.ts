@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/chiffre-affaire", destination: "/chiffre-affaire/index.html" },
       { source: "/chiffre-affaire/:path*", destination: "/chiffre-affaire/index.html" },
+      // Maquette 3D du magasin (fichiers tout prêts dans public/magasin).
+      { source: "/magasin", destination: "/magasin/index.html" },
     ];
   },
   // Les fichiers source et le logo doivent accompagner les fonctions serveur une fois déployé.

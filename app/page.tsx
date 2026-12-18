@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Box,
   Boxes,
   CalendarDays,
   CreditCard,
@@ -53,6 +54,15 @@ const SPACES = [
     description:
       "Stock, coûts et marges, transports, prix de vente et charges du magasin : tous les tableaux au même endroit.",
     icon: Boxes,
+  },
+  {
+    // Maquette 3D du magasin (fichiers dans public/magasin).
+    href: "/magasin",
+    title: "Magasin en 3D",
+    description:
+      "Plan des trois salles, emplacement des rayons et des meubles, visite à pied.",
+    icon: Box,
+    plain: true,
   },
   {
     href: "/planning",

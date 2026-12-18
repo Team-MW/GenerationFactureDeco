@@ -55,7 +55,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 
 export const config = {
   // Tout sauf les fichiers internes de Next (scripts, images optimisées, rechargement à chaud en développement)
-  // et l'habillage de l'application « chiffre d'affaires » (scripts et mise en forme, sans aucune donnée) :
+  // et l'habillage de l'application « chiffre d'affaires » et les scripts de la maquette 3D (sans aucune donnée client) :
   // contrôlés un par un, il arrivait que la mise en forme soit refusée et que la page s'affiche brute.
-  matcher: ["/((?!_next/|__nextjs|favicon.ico|chiffre-affaire/assets/).*)"],
+  matcher: ["/((?!_next/|__nextjs|favicon.ico|chiffre-affaire/assets/|magasin/code/).*)"],
 };
