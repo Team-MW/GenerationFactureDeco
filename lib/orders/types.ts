@@ -258,6 +258,8 @@ export interface OrderInput {
     newArticle?: ArticleInput & { stock: number };
     /** Prix saisi sur le bon pour un article de l'inventaire qui n'en a pas encore : il est enregistré sur l'article. */
     price?: number;
+    /** Prix à l'unité accordé pour cette vente seulement (TTC) : il va sur le bon, le prix de la fiche produit ne change pas. */
+    unitPrice?: number;
     quantity: number;
   }[];
   discount: Discount;

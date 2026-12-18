@@ -1189,21 +1189,31 @@ export async function completeOrder(orderId: string) {
   );
 }
 
-export async function cancelOrder(orderId: string) {
+/**
+ * Annule un bon : en cours, ou déjà marqué livré / retiré quand il a été fait par erreur.
+ * Les pièces sorties du stock pour ce bon y reviennent, et le bon sort des ventes et des encaissements.
+ */
+export async function cancelOrder(orderId: string, reason = "") {
   return run(() =>
     mutate((db) => {
       const order = findOrder(db, orderId);
-      if (order.status !== "active") throw new UserError("Cette commande est déjà clôturée.");
+      if (order.status === "cancelled") throw new UserError("Ce bon est déjà annulé.");
+      const wasDone = order.status === "done";
       // Les articles réservés retournent en stock, puis servent les autres commandes en attente.
+      let pieces = 0;
       for (const line of order.lines) {
         if (!line.reserved) continue;
         const article = db.articles.find((a) => a.id === line.articleId);
-        if (article) article.stock += line.quantity;
+        if (article) {
+          article.stock += line.quantity;
+          pieces += line.quantity;
+        }
         line.reserved = false;
       }
       order.status = "cancelled";
       order.doneAt = now();
-      log(order, "Commande annulée, articles remis en stock");
+      const why = clean(reason, 120);
+      log(order, `${wasDone ? `Bon annulé après avoir été marqué ${isPickup(order) ? "retiré" : "livré"}` : "Commande annulée"}${pieces ? `, ${pieces} pièce${pieces > 1 ? "s" : ""} remise${pieces > 1 ? "s" : ""} en stock` : ""}${why ? ` (motif : ${why})` : ""}`);
       allocate(db);
       return undefined;
     }),

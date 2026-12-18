@@ -182,9 +182,63 @@ export function PaymentControl({ order }: { order: Order }) {
   );
 }
 
+/**
+ * Annulation d'un bon fait par erreur : le bouton ouvre un encadré qui dit ce qui va se passer,
+ * laisse noter le motif, puis demande de confirmer. Sert aussi pour un bon déjà marqué livré ou retiré.
+ */
+export function CancelControl({ order, full = false }: { order: Order; full?: boolean }) {
+  const { pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  if (order.status === "cancelled") return null;
+  const done = order.status === "done";
+  const pieces = order.lines.filter((l) => l.reserved).reduce((sum, l) => sum + l.quantity, 0);
+  const paid = orderBalance(order).paid;
+  if (!open) {
+    return (
+      <button type="button" data-annuler-bon disabled={pending} onClick={() => setOpen(true)} className={`${buttonSecondary} justify-center text-rose-700 hover:bg-rose-50 ${full ? "w-full sm:w-auto" : ""}`}>
+        <Ban size={16} /> Annuler le bon
+      </button>
+    );
+  }
+  return (
+    <div data-annulation className="rounded-lg border border-rose-200 bg-rose-50 p-3 sm:col-span-3">
+      <div className="text-sm font-semibold text-rose-900">Annuler le bon {order.number} ?</div>
+      <ul className="mt-1.5 list-disc pl-5 text-sm text-rose-900">
+        <li>{pieces > 0 ? `${pieces} pièce${pieces > 1 ? "s" : ""} ${pieces > 1 ? "reviennent" : "revient"} dans le stock.` : "Aucune pièce n'était sortie du stock pour ce bon."}</li>
+        <li>Le bon reste dans la liste, marqué « Annulée », et ne compte plus dans les ventes.</li>
+        {paid > 0 ? <li>{eur(paid)} étaient notés comme encaissés : ils ne sont plus comptés. Pensez à rendre l&apos;argent au client si besoin.</li> : null}
+        {done ? <li>Ce bon était marqué {isPickup(order) ? "retiré" : "livré"} : à annuler seulement s&apos;il a été fait par erreur.</li> : null}
+        {order.invoice ? <li>La facture {order.invoice.number} garde son numéro, mais n&apos;est plus proposée sur ce bon.</li> : null}
+      </ul>
+      <label className="mt-3 block">
+        <span className="mb-1.5 block text-xs font-medium text-rose-900">Motif (facultatif)</span>
+        <input className={inputClass} aria-label="Motif de l'annulation" placeholder="Erreur de saisie, bon fait en double…" maxLength={120} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" data-confirmer-annulation disabled={pending} onClick={() => run(() => cancelOrder(order.id, reason), "Bon annulé")} className="inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50">
+          {pending ? <Loader2 size={16} className="animate-spin" /> : <Ban size={16} />} Oui, annuler ce bon
+        </button>
+        <button type="button" disabled={pending} onClick={() => setOpen(false)} className={buttonSecondary}>
+          Ne pas annuler
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function OrderActions({ order }: { order: Order }) {
   const { pending, run } = useAction();
-  if (order.status !== "active") return null;
+  if (order.status === "cancelled") return null;
+  // Bon déjà livré ou retiré : il ne reste que l'annulation, pour corriger une erreur.
+  if (order.status === "done") {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-slate-600">Ce bon est clôturé. S&apos;il a été fait par erreur, vous pouvez encore l&apos;annuler. Pour un retour du client, ouvrez plutôt un SAV.</p>
+        <CancelControl order={order} full />
+      </div>
+    );
+  }
   const complete = isStockComplete(order);
   const pickup = isPickup(order);
   return (
@@ -207,22 +261,7 @@ export default function OrderActions({ order }: { order: Order }) {
         >
           <Check size={16} /> {pickup ? "Marquer retirée" : "Marquer livrée"}
         </button>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            void confirmDialog({
-              title: `Annuler le bon ${order.number} ?`,
-              message: "Les articles réservés seront remis en stock. Cette action est définitive.",
-              confirmLabel: "Annuler la commande",
-              cancelLabel: "Ne pas annuler",
-              tone: "danger",
-            }).then((ok) => ok && run(() => cancelOrder(order.id), "Commande annulée"));
-          }}
-          className={`${buttonSecondary} justify-center text-rose-700 hover:bg-rose-50`}
-        >
-          <Ban size={16} /> Annuler la commande
-        </button>
+        <CancelControl order={order} />
       </div>
       {!complete ? <p className="text-xs text-slate-500">Un article n&apos;est pas compté en stock : la commande peut quand même être préparée et livrée.</p> : null}
     </div>

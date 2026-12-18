@@ -147,6 +147,8 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   }
   if (!Array.isArray(input.lines) || input.lines.length === 0) throw new UserError("Ajoutez au moins un article.");
 
+  // Prix changés à la vente, gardés dans l'historique du bon.
+  const priceNotes: string[] = [];
   const lines: Order["lines"] = input.lines.map((line) => {
     const quantity = parseQuantity(line.quantity);
     const article = line.newArticle
@@ -156,6 +158,16 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     // Article de l'inventaire encore sans prix : celui saisi sur le bon est enregistré sur sa fiche.
     if (article.price === 0 && line.price !== undefined) article.price = parsePrice(line.price, `Prix de « ${article.name} »`);
     if (article.price <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
+    // Prix à l'unité accordé pour cette vente : il ne va que sur le bon, la fiche produit garde son prix.
+    let unitPrice = article.price;
+    if (line.unitPrice !== undefined && !line.newArticle) {
+      const custom = parsePrice(line.unitPrice, `Prix de « ${articleLabel(article)} »`);
+      if (custom <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
+      if (custom !== article.price) {
+        priceNotes.push(`${articleLabel(article)} vendu ${euros(custom)} l'unité au lieu de ${euros(article.price)}`);
+        unitPrice = custom;
+      }
+    }
     // Le stock est réservé tout de suite s'il suffit ; sinon la ligne passe « en attente ».
     const reserved = article.stock >= quantity;
     if (reserved) article.stock -= quantity;
@@ -164,7 +176,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
       articleId: article.id,
       name: articleLabel(article),
       reference: article.reference,
-      unitPrice: article.price,
+      unitPrice,
       unitCost: unitCost(resolved(article), costItems),
       salesRate: costBreakdown(article, costItems).salesRate,
       quantity,
@@ -224,6 +236,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     order.paid = round2(order.paid + floaAmount);
   }
   log(order, "Bon de commande créé");
+  if (priceNotes.length) log(order, `Prix modifié à la vente : ${priceNotes.join(" ; ")}`);
   if (floaAmount > 0) log(order, `Paiement Floa en ${cleanFloaTimes(input.floa?.times)} fois : ${floaAmount.toFixed(2).replace(".", ",")} € financés`);
   if (deposit > 0) log(order, order.paid >= total ? "Commande réglée en totalité" : `Acompte de ${deposit.toFixed(2).replace(".", ",")} € reçu`);
   const missing = lines.filter((l) => !l.reserved);

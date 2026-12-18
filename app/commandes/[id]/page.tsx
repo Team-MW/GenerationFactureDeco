@@ -74,9 +74,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="flex flex-col gap-4 xl:col-span-2">
-          {order.status === "active" ? (
+          {order.status !== "cancelled" ? (
             <Card className="p-4 md:p-5">
-              {order.scheduledDate && !isStockComplete(order) ? (
+              {order.status === "active" && order.scheduledDate && !isStockComplete(order) ? (
                 <div className="mb-4">
                   <Warning>Une date est fixée et un article n&apos;est pas compté en stock : la commande reste préparable et livrable.</Warning>
                 </div>

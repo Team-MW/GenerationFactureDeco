@@ -32,6 +32,8 @@ interface FormLine {
   name: string;
   reference: string;
   price: string;
+  /** Prix habituel de la fiche produit (0 pour un article créé à la volée) : sert à voir qu'on a changé le prix pour cette vente. */
+  basePrice: number;
   stock: string;
   quantity: number;
   /** Article de l'inventaire sans prix : le vendeur le saisit ici, il est enregistré sur la fiche. */
@@ -116,13 +118,13 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const addExisting = (article: Article) => {
     setLines((list) => [
       ...list,
-      { key: nextKey, articleId: article.id, name: articleLabel(article), reference: article.reference, price: article.price > 0 ? String(article.price) : "", stock: "", quantity: 1, needsPrice: article.price === 0 },
+      { key: nextKey, articleId: article.id, name: articleLabel(article), reference: article.reference, price: article.price > 0 ? String(article.price) : "", basePrice: article.price, stock: "", quantity: 1, needsPrice: article.price === 0 },
     ]);
     setNextKey((k) => k + 1);
     setQuery("");
   };
   const addNew = () => {
-    setLines((list) => [...list, { key: nextKey, articleId: null, name: query.trim(), reference: "", price: "", stock: "0", quantity: 1 }]);
+    setLines((list) => [...list, { key: nextKey, articleId: null, name: query.trim(), reference: "", price: "", basePrice: 0, stock: "0", quantity: 1 }]);
     setNextKey((k) => k + 1);
     setQuery("");
   };
@@ -170,7 +172,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       customer,
       lines: lines.map((l) =>
         l.articleId
-          ? { articleId: l.articleId, quantity: l.quantity, ...(l.needsPrice ? { price: num(l.price) } : {}) }
+          ? { articleId: l.articleId, quantity: l.quantity, ...(l.needsPrice ? { price: num(l.price) } : num(l.price) !== l.basePrice ? { unitPrice: num(l.price) } : {}) }
           : { newArticle: { name: l.name, reference: l.reference, price: num(l.price), stock: Math.floor(num(l.stock)) }, quantity: l.quantity },
       ),
       discount: { type: discountType, value: num(discountValue) },
@@ -331,16 +333,37 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <div className="truncate text-sm font-medium text-slate-900">{line.name}</div>
-                            <div className="tabular truncate text-xs text-slate-500">
-                              {line.reference ? `${line.reference}` : ""}
-                              {line.needsPrice ? "" : `${line.reference ? " · " : ""}${eur(num(line.price))} l'unité`}
-                            </div>
+                            {line.reference ? <div className="tabular truncate text-xs text-slate-500">{line.reference}</div> : null}
                             {line.needsPrice ? (
                               <label className="mt-2 flex items-center gap-2 text-xs font-medium text-amber-800">
                                 Prix TTC (€) à définir
                                 <input className={`${inputClass} w-28`} inputMode="decimal" aria-label={`Prix de ${line.name}`} value={line.price} onChange={(e) => update(line.key, { price: e.target.value })} required />
                               </label>
-                            ) : null}
+                            ) : (
+                              <div data-prix-unite className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                                  <span className="shrink-0 whitespace-nowrap">Prix à l&apos;unité (€)</span>
+                                  <input
+                                    className={`${inputClass} max-w-28 ${num(line.price) !== line.basePrice ? "border-amber-400 bg-amber-50" : ""}`}
+                                    inputMode="decimal"
+                                    aria-label={`Prix à l'unité de ${line.name}`}
+                                    value={line.price}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) => update(line.key, { price: e.target.value })}
+                                    required
+                                  />
+                                </label>
+                                {num(line.price) !== line.basePrice ? (
+                                  <span data-prix-modifie className="tabular flex flex-wrap items-center gap-x-2 text-xs text-amber-800">
+                                    Prix habituel {eur(line.basePrice)}
+                                    {num(line.price) > 0 ? ` (${num(line.price) < line.basePrice ? "−" : "+"}${eur(Math.abs(num(line.price) - line.basePrice))})` : ""}
+                                    <button type="button" onClick={() => update(line.key, { price: String(line.basePrice) })} className="font-medium underline hover:text-amber-950">
+                                      Remettre
+                                    </button>
+                                  </span>
+                                ) : null}
+                              </div>
+                            )}
                           </div>
                           <div className="tabular shrink-0 text-sm font-semibold text-slate-900">{eur(num(line.price) * line.quantity)}</div>
                         </div>
