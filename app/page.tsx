@@ -4,7 +4,6 @@ import {
   Boxes,
   CalendarDays,
   CreditCard,
-  Map as MapIcon,
   TrendingUp,
   Package,
   PackageCheck,
@@ -99,13 +98,6 @@ const SPACES = [
     description:
       "Les numéros de l'équipe et des prestataires, à appeler d'un clic.",
     icon: Phone,
-  },
-  {
-    href: "/plans",
-    title: "Plans",
-    description:
-      "Plan 2D et plan 3D du magasin entier, du showroom et des dépôts, à dessiner en mètres.",
-    icon: MapIcon,
   },
   {
     href: "/lenbox",
