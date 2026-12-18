@@ -14,9 +14,14 @@ const MODES: [Mode, string][] = [
   ["libre", "Dates au choix"],
 ];
 
-type SortKey = "name" | "minutes" | "workedDays" | "weeklyAverage" | "gap" | "repos" | "conge" | "maladie" | "ecole" | "formation" | "sundays" | "extraMinutes" | "longestDay" | "overrides";
+type SortKey = "name" | "hoursD" | "hoursB" | "supD" | "supB" | "untagged" | "minutes" | "workedDays" | "weeklyAverage" | "gap" | "repos" | "conge" | "maladie" | "ecole" | "formation" | "sundays" | "extraMinutes" | "longestDay" | "overrides";
 const COLUMNS: [SortKey, string, string][] = [
   ["minutes", "Heures travaillées", "Travail et extras, pauses déduites"],
+  ["hoursD", "Heures D", "Heures des journées étiquetées D, heures supplémentaires D comprises"],
+  ["hoursB", "Heures B", "Heures des journées étiquetées B, heures supplémentaires B comprises"],
+  ["supD", "Dont sup D", "Heures supplémentaires étiquetées D (déjà comptées dans les heures D)"],
+  ["supB", "Dont sup B", "Heures supplémentaires étiquetées B (déjà comptées dans les heures B)"],
+  ["untagged", "Sans étiquette", "Heures travaillées sans étiquette D ou B"],
   ["workedDays", "Jours travaillés", "Jours avec une présence"],
   ["weeklyAverage", "Moyenne / semaine", "Heures travaillées ramenées à une semaine"],
   ["gap", "Écart au contrat", "Heures travaillées moins les heures du contrat sur la période"],
@@ -110,6 +115,7 @@ export default function PlanningStats() {
   const step = (dir: number) => setAnchor(mode === "semaine" ? addDays(anchor, 7 * dir) : mode === "mois" ? addMonths(anchor, dir) : `${Number(anchor.slice(0, 4)) + dir}-${anchor.slice(5)}`);
   const total = rows.reduce((sum, row) => sum + row.minutes, 0);
   const workedDays = rows.reduce((sum, row) => sum + row.workedDays, 0);
+  const sumOf = (key: "hoursD" | "hoursB" | "supD" | "supB" | "untagged") => rows.reduce((sum, row) => sum + row[key], 0);
   const sick = rows.reduce((sum, row) => sum + row.days.maladie, 0);
   const leave = rows.reduce((sum, row) => sum + row.days.conge, 0);
   const max = Math.max(1, ...rows.map((row) => row.minutes));
@@ -121,8 +127,8 @@ export default function PlanningStats() {
   const download = () => {
     const cell = (text: string | number) => `"${String(text).replace(/"/g, '""')}"`;
     const decimal = (minutes: number) => (minutes / 60).toFixed(2).replace(".", ",");
-    const header = ["Personne", "Pôle", "Statut", "Heures travaillées", "Jours travaillés", "Moyenne par semaine (h)", "Contrat sur la période (h)", "Écart au contrat (h)", "Dont extras (h)", "Plus longue journée (h)", "Dimanches travaillés", "Repos", "Congés", "Maladie", "École", "Formation", "Changements"];
-    const lines = rows.map((row) => [row.employee.name, poleName(row.employee.pole_id), statusLabel(row.employee), decimal(row.minutes), row.workedDays, decimal(row.weeklyAverage), row.expectedMinutes == null ? "" : decimal(row.expectedMinutes), row.gap == null ? "" : decimal(row.gap), decimal(row.extraMinutes), decimal(row.longestDay), row.sundays, row.days.repos, row.days.conge, row.days.maladie, row.days.ecole, row.days.formation, row.overrides]);
+    const header = ["Personne", "Pôle", "Statut", "Heures travaillées", "Heures D", "Heures B", "Dont heures sup D", "Dont heures sup B", "Heures sans étiquette", "Jours travaillés", "Moyenne par semaine (h)", "Contrat sur la période (h)", "Écart au contrat (h)", "Dont extras (h)", "Plus longue journée (h)", "Dimanches travaillés", "Repos", "Congés", "Maladie", "École", "Formation", "Changements"];
+    const lines = rows.map((row) => [row.employee.name, poleName(row.employee.pole_id), statusLabel(row.employee), decimal(row.minutes), decimal(row.hoursD), decimal(row.hoursB), decimal(row.supD), decimal(row.supB), decimal(row.untagged), row.workedDays, decimal(row.weeklyAverage), row.expectedMinutes == null ? "" : decimal(row.expectedMinutes), row.gap == null ? "" : decimal(row.gap), decimal(row.extraMinutes), decimal(row.longestDay), row.sundays, row.days.repos, row.days.conge, row.days.maladie, row.days.ecole, row.days.formation, row.overrides]);
     const blob = new Blob(["﻿" + [header, ...lines].map((line) => line.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -208,10 +214,16 @@ export default function PlanningStats() {
             <Tile label="Jours de congé" value={String(leave)} hint="sur la période" />
             <Tile label="Jours de maladie" value={String(sick)} hint="sur la période" />
           </div>
+          <div data-compta className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <Tile label="Heures D" value={formatDuration(sumOf("hoursD"))} hint={sumOf("supD") ? `dont ${formatDuration(sumOf("supD"))} d'heures sup` : "heures sup comprises"} />
+            <Tile label="Heures B" value={formatDuration(sumOf("hoursB"))} hint={sumOf("supB") ? `dont ${formatDuration(sumOf("supB"))} d'heures sup` : "heures sup comprises"} />
+            <Tile label="Heures sup" value={formatDuration(sumOf("supD") + sumOf("supB"))} hint={`D ${formatDuration(sumOf("supD"))} · B ${formatDuration(sumOf("supB"))}`} />
+            <Tile label="Sans étiquette" value={formatDuration(sumOf("untagged"))} hint="heures ni D ni B" />
+          </div>
 
           <Card className="overflow-x-auto">
             <CardHeader title="Par personne" hint="Cliquez sur un titre de colonne pour trier" />
-            <table data-tableau-stats className="w-full min-w-[1500px] border-collapse text-sm">
+            <table data-tableau-stats className="w-full min-w-[1900px] border-collapse text-sm">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50 text-xs text-slate-600">
                   <th scope="col" className="px-3 py-2 text-left font-medium">
@@ -251,6 +263,11 @@ export default function PlanningStats() {
                         </span>
                       </div>
                     </td>
+                    <td data-heures-d className="tabular px-3 py-2.5 text-right font-semibold text-slate-900">{hours(row.hoursD)}</td>
+                    <td data-heures-b className="tabular px-3 py-2.5 text-right font-semibold text-slate-900">{hours(row.hoursB)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-700">{hours(row.supD)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-700">{hours(row.supB)}</td>
+                    <td className={`tabular px-3 py-2.5 text-right ${row.untagged && (row.hoursD || row.hoursB) ? "text-amber-700" : "text-slate-700"}`}>{hours(row.untagged)}</td>
                     <td className="tabular px-3 py-2.5 text-right text-slate-900">{count(row.workedDays)}</td>
                     <td className="tabular px-3 py-2.5 text-right text-slate-900">{hours(row.weeklyAverage)}</td>
                     <td data-ecart className="tabular whitespace-nowrap px-3 py-2.5 text-right" title={row.expectedMinutes == null ? "Pas d'heures de contrat renseignées dans la fiche" : `Contrat sur la période : ${formatDuration(row.expectedMinutes)}`}>
@@ -282,6 +299,11 @@ export default function PlanningStats() {
                       Total
                     </th>
                     <td className="tabular px-3 py-2.5">{formatDuration(total)}</td>
+                    {(["hoursD", "hoursB", "supD", "supB", "untagged"] as const).map((key) => (
+                      <td key={key} className="tabular px-3 py-2.5 text-right">
+                        {hours(sumOf(key))}
+                      </td>
+                    ))}
                     <td className="tabular px-3 py-2.5 text-right">{workedDays}</td>
                     <td colSpan={2} />
                     <td className="tabular px-3 py-2.5 text-right">{hours(rows.reduce((sum, row) => sum + row.extraMinutes, 0))}</td>

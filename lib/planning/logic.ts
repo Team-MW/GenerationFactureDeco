@@ -21,7 +21,18 @@ export interface Plan {
   /** Pause, en minutes. */
   pause: number;
   note: string;
+  /** Étiquette comptable de la journée : « D » ou « B ». Vide = sans étiquette. */
+  tag?: Tag | "";
+  /** Heures supplémentaires, en minutes : elles s'ajoutent aux heures de la journée. */
+  sup?: number;
+  /** Étiquette des heures supplémentaires. Vide = celle de la journée. */
+  sup_tag?: Tag | "";
 }
+
+export const TAGS = ["D", "B"] as const;
+export type Tag = (typeof TAGS)[number];
+/** Une journée, sans rien d'autre : type, heures, pause, note, étiquette et heures supplémentaires. */
+export const planOf = (p: Plan): Plan => ({ kind: p.kind, start: p.start, end: p.end, pause: p.pause, note: p.note, ...(p.tag ? { tag: p.tag } : {}), ...(p.sup ? { sup: p.sup, ...(p.sup_tag ? { sup_tag: p.sup_tag } : {}) } : {}) });
 
 export interface Pole {
   id: number;
@@ -242,12 +253,26 @@ export function formatMonth(date: string): string {
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 export const timeToMinutes = minutes;
 
-/** Minutes travaillées : fin − début − pause. 0 si le type ne compte pas, si une heure manque ou si la fin n'est pas après le début. */
-export function workedMinutes(plan: Plan): number {
+/** Minutes de la journée, sans les heures supplémentaires : fin − début − pause. 0 si le type ne compte pas, si une heure manque ou si la fin n'est pas après le début. */
+export function baseMinutes(plan: Plan): number {
   if (plan.kind !== "travail" && plan.kind !== "extra") return 0;
   if (!plan.start || !plan.end) return 0;
   const span = minutes(plan.end) - minutes(plan.start);
   return span <= 0 ? 0 : Math.max(0, span - Math.max(0, plan.pause || 0));
+}
+/** Heures supplémentaires de la journée, en minutes (seulement un jour de travail ou d'extra). */
+export const supMinutes = (plan: Plan) => (plan.kind === "travail" || plan.kind === "extra" ? Math.max(0, Math.round(plan.sup || 0)) : 0);
+/** Minutes travaillées : heures de la journée + heures supplémentaires. */
+export const workedMinutes = (plan: Plan) => baseMinutes(plan) + supMinutes(plan);
+/** Répartition des minutes travaillées par étiquette : D, B, et sans étiquette. */
+export function taggedMinutes(plan: Plan): { D: number; B: number; none: number; supD: number; supB: number } {
+  const result = { D: 0, B: 0, none: 0, supD: 0, supB: 0 };
+  const sup = supMinutes(plan);
+  const supTag = plan.sup_tag || plan.tag || "";
+  result[plan.tag || "none"] += baseMinutes(plan);
+  result[supTag || "none"] += sup;
+  if (supTag) result[`sup${supTag}`] += sup;
+  return result;
 }
 export const isPresent = (plan: Plan) => (plan.kind === "travail" || plan.kind === "extra") && Boolean(plan.start && plan.end);
 
@@ -314,12 +339,12 @@ export function makeResolver(state: Pick<PlanningState, "templates" | "shifts"> 
     const person = people.get(employeeId);
     if (person && !inPeriod(person, date)) return { ...REST, overridden: false, outside: true };
     const planned = person?.days?.find((day) => day.date === date);
-    if (planned) return { kind: planned.kind, start: planned.start, end: planned.end, pause: planned.pause, note: planned.note, overridden: false };
+    if (planned) return { ...planOf(planned), overridden: false };
     const shift = shifts.get(`${employeeId}:${date}`);
-    if (shift) return { kind: shift.kind, start: shift.start, end: shift.end, pause: shift.pause, note: shift.note, overridden: true };
+    if (shift) return { ...planOf(shift), overridden: true };
     if (person?.rhythm && weekday(date) < 5 && isSchoolWeek(person.rhythm, date)) return { kind: "ecole", start: null, end: null, pause: 0, note: "", overridden: false, school: true };
     const template = templates.get(`${employeeId}:${weekday(date)}`);
-    if (template) return { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note, overridden: false };
+    if (template) return { ...planOf(template), overridden: false };
     return { ...REST, overridden: false };
   };
 }
@@ -457,6 +482,12 @@ export interface PersonStats {
   /** Minutes travaillées sur la période (travail + extra), dont celles des journées « extra ». */
   minutes: number;
   extraMinutes: number;
+  /** Heures par étiquette comptable (heures supplémentaires comprises), dont les heures supplémentaires, et heures sans étiquette. */
+  hoursD: number;
+  hoursB: number;
+  supD: number;
+  supB: number;
+  untagged: number;
   /** Jours avec présence, dont les dimanches. */
   workedDays: number;
   sundays: number;
@@ -485,6 +516,7 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
   let overrides = 0;
   let longestDay = 0;
   let countedDays = 0;
+  const tags = { D: 0, B: 0, none: 0, supD: 0, supB: 0 };
   for (const date of days) {
     const plan = resolve(employee.id, date);
     if (plan.outside) continue;
@@ -493,6 +525,8 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
     if (plan.overridden) overrides += 1;
     const worked = workedMinutes(plan);
     minutes += worked;
+    const split = taggedMinutes(plan);
+    for (const key of ["D", "B", "none", "supD", "supB"] as const) tags[key] += split[key];
     if (plan.kind === "extra") extraMinutes += worked;
     if (isPresent(plan)) {
       workedDays += 1;
@@ -503,5 +537,5 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
   // À la journée : la moyenne se fait sur les semaines où la personne est venue, et il n'y a pas d'heures de contrat dues.
   const weeks = employee.days ? new Set(days.filter((date) => inPeriod(employee, date)).map(startOfWeek)).size : countedDays / 7;
   const expectedMinutes = !employee.days && employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
-  return { employee, minutes, extraMinutes, workedDays, sundays, days: count, overrides, longestDay, countedDays, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
+  return { employee, minutes, extraMinutes, hoursD: tags.D, hoursB: tags.B, supD: tags.supD, supB: tags.supB, untagged: tags.none, workedDays, sundays, days: count, overrides, longestDay, countedDays, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
 }

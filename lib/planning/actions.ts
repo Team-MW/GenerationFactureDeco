@@ -3,7 +3,7 @@
  * au journal. Les erreurs de saisie lèvent `BadRequest`, avec un message lisible par l'utilisateur.
  * Ce fichier ne touche pas à la base : `store.ts` enregistre le document une fois l'action terminée.
  */
-import { CATEGORIES, INTERIM_POLE, KINDS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatShort, formatTime, isISODate, isInterim, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlannedDay, type PlanningEvent, type Rhythm } from "./logic";
+import { CATEGORIES, INTERIM_POLE, KINDS, TAGS, KIND_LABEL, LIST_KEYS, STATUSES, TIMED_KINDS, addDays, daysBetween, formatDuration, formatShort, formatTime, isISODate, isInterim, isTime, startOfWeek, DAY_NAMES, type Category, type EventDetails, type Kind, type Plan, type PlannedDay, type PlanningEvent, type Rhythm } from "./logic";
 import type { PlanningDoc } from "./seed";
 
 export class BadRequest extends Error {}
@@ -45,10 +45,17 @@ function plan(value: unknown): Plan {
   if (kind === "travail" && (!start || !end)) throw new BadRequest("Indiquez l'heure de début et l'heure de fin.");
   if (start && end && end <= start) throw new BadRequest("L'heure de fin doit être après l'heure de début.");
   const pause = Math.max(0, Math.min(600, Math.round(Number(input.pause) || 0)));
-  return { kind, start, end, pause, note };
+  if (kind !== "travail" && kind !== "extra") return { kind, start, end, pause, note };
+  // Étiquette comptable (D ou B) et heures supplémentaires : seulement sur un jour travaillé.
+  const label = (value: unknown) => (TAGS as readonly unknown[]).includes(value) ? (value as (typeof TAGS)[number]) : "";
+  const tag = label(input.tag);
+  const sup = Math.round(Number(input.sup) || 0);
+  if (sup < 0 || sup > 720) throw new BadRequest("Heures supplémentaires : entre 0 et 12 heures.");
+  const supTag = label(input.sup_tag);
+  return { kind, start, end, pause, note, ...(tag ? { tag } : {}), ...(sup ? { sup, ...(supTag ? { sup_tag: supTag } : {}) } : {}) };
 }
 
-const describe = (p: Plan) => (p.start && p.end ? `${formatTime(p.start)}–${formatTime(p.end)}${p.kind === "travail" ? "" : ` (${KIND_LABEL[p.kind]})`}` : KIND_LABEL[p.kind]);
+const describe = (p: Plan) => `${p.start && p.end ? `${formatTime(p.start)}–${formatTime(p.end)}${p.kind === "travail" ? "" : ` (${KIND_LABEL[p.kind]})`}` : KIND_LABEL[p.kind]}${p.tag ? ` · ${p.tag}` : ""}${p.sup ? ` · + ${formatDuration(p.sup)} sup ${p.sup_tag || p.tag || ""}`.trimEnd() : ""}`;
 
 function employee(doc: PlanningDoc, value: unknown) {
   const id = integer(value, "Personne");

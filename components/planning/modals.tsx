@@ -26,6 +26,9 @@ import {
   isPresent,
   isSchoolWeek,
   periodsOf,
+  planOf,
+  supMinutes,
+  TAGS,
   rangeDays,
   startOfWeek,
   timeToMinutes,
@@ -37,6 +40,7 @@ import {
   type Plan,
   type PlannedDay,
   type PlanningEvent,
+  type Tag,
 } from "@/lib/planning/logic";
 import { Field, Modal, buttonDanger, chip, type Ctx, type EventTarget } from "./shared";
 
@@ -49,6 +53,36 @@ function liveDuration(plan: Plan): string {
 }
 
 const timed = (kind: Kind) => TIMED_KINDS.includes(kind);
+/** Seuls les jours travaillés portent une étiquette comptable et des heures supplémentaires. */
+const worked = (kind: Kind) => kind === "travail" || kind === "extra";
+const TAG_CHOICES: [Tag | "", string][] = [["", "Aucune"], ...TAGS.map((tag): [Tag, string] => [tag, tag])];
+
+/** Choix de l'étiquette comptable : D, B, ou aucune. */
+function TagPicker({ label, value, onChange, choices = TAG_CHOICES }: { label: string; value: Tag | "" | null; onChange: (tag: Tag | "") => void; choices?: [Tag | "", string][] }) {
+  return (
+    <span className="inline-flex overflow-hidden rounded-lg border border-slate-200 text-sm font-semibold" role="group" aria-label={label}>
+      {choices.map(([tag, text]) => (
+        <button key={text} type="button" data-etiquette-choix={tag || "aucune"} aria-pressed={value === tag} onClick={() => onChange(tag)} className={`min-w-10 px-3 py-1.5 transition ${value === tag ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
+          {text}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** Étiquette commune à tous les jours travaillés de la semaine type ; null s'ils diffèrent. */
+function weekTag(week: Plan[]): Tag | "" | null {
+  const days = week.filter((p) => worked(p.kind));
+  const first = days[0]?.tag ?? "";
+  return days.every((p) => (p.tag ?? "") === first) ? first : null;
+}
+
+/** « 1,5 » ou « 1h30 » → minutes. */
+function parseHours(text: string): number {
+  const clock = text.trim().match(/^(\d{1,2})\s*h\s*(\d{1,2})?$/i);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2] ?? 0);
+  return Math.round((Number(text.replace(",", ".")) || 0) * 60);
+}
 const FULL_DAY: Plan = { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" };
 const SHORTCUTS: [string, Plan][] = [
   ["10h–19h", { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" }],
@@ -74,6 +108,20 @@ function adjustEnd(plan: Plan, delta: number): Plan {
   if (!plan.start || !plan.end) return plan;
   const end = Math.min(23 * 60 + 30, Math.max(timeToMinutes(plan.start) + 30, timeToMinutes(plan.end) + delta));
   return { ...plan, end: clock(end) };
+}
+
+/** Petit menu de l'étiquette comptable, pour les lignes de la semaine type. */
+function TagSelect({ label, value, onChange, disabled }: { label: string; value: Tag | ""; onChange: (tag: Tag | "") => void; disabled?: boolean }) {
+  return (
+    <select className={inputClass} aria-label={label} disabled={disabled} value={disabled ? "" : value} onChange={(e) => onChange(e.target.value as Tag | "")}>
+      <option value="">—</option>
+      {TAGS.map((tag) => (
+        <option key={tag} value={tag}>
+          {tag}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 /** Champs d'une journée : type, début, fin, pause. Sert à la fenêtre de journée et à la semaine type. */
@@ -109,7 +157,8 @@ function PlanFields({ plan, onChange, label }: { plan: Plan; onChange: (plan: Pl
 export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; employeeId: number; date: string; onClose: () => void }) {
   const person = ctx.state.employees.find((employee) => employee.id === employeeId);
   const current = ctx.resolve(employeeId, date);
-  const [plan, setPlan] = useState<Plan>(current.outside ? { ...FULL_DAY } : { kind: current.kind, start: current.start, end: current.end, pause: current.pause, note: current.note });
+  const [plan, setPlan] = useState<Plan>(current.outside ? { ...FULL_DAY } : planOf(current));
+  const [supText, setSupText] = useState(current.sup ? String(current.sup / 60).replace(".", ",") : "");
   // Intérimaire à la journée : pas de semaine type, donc ni « Tous les lundis » ni retour à la semaine type.
   const byDay = Boolean(person?.days);
   const [also, setAlso] = useState<string[]>([]);
@@ -150,7 +199,7 @@ export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; emplo
     >
       <div className="mb-4 flex flex-wrap gap-1.5">
         {SHORTCUTS.map(([label, shortcut]) => (
-          <button key={label} type="button" onClick={() => setPlan({ ...shortcut, note: plan.note })} className={`${chip} border-slate-200 bg-white text-slate-800 hover:border-slate-500`}>
+          <button key={label} type="button" onClick={() => setPlan(worked(shortcut.kind) ? { ...plan, ...shortcut, note: plan.note } : { ...shortcut, note: plan.note })} className={`${chip} border-slate-200 bg-white text-slate-800 hover:border-slate-500`}>
             {label}
           </button>
         ))}
@@ -174,7 +223,35 @@ export function ShiftModal({ ctx, employeeId, date, onClose }: { ctx: Ctx; emplo
         ) : null}
         <p className="col-span-2 -mt-1 text-xs text-slate-500 sm:col-span-4">
           Type, début, fin, pause (minutes) · durée travaillée : <span data-duree className="font-semibold text-slate-900">{timed(plan.kind) ? liveDuration(plan) : "—"}</span>
+          {supMinutes(plan) ? ` (dont ${formatDuration(supMinutes(plan))} sup)` : ""}
         </p>
+        {worked(plan.kind) ? (
+          <div data-comptabilite className="col-span-2 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:col-span-4 sm:grid-cols-2">
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-slate-700">Étiquette de la journée</p>
+              <TagPicker label="Étiquette de la journée" value={plan.tag ?? ""} onChange={(tag) => setPlan({ ...plan, tag })} />
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-slate-700">Heures supplémentaires</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-24">
+                  <input
+                    className={`${inputClass} text-center`}
+                    inputMode="decimal"
+                    aria-label="Heures supplémentaires"
+                    placeholder="0 h"
+                    value={supText}
+                    onChange={(e) => {
+                      setSupText(e.target.value);
+                      setPlan({ ...plan, sup: Math.min(720, Math.max(0, parseHours(e.target.value))) });
+                    }}
+                  />
+                </div>
+                {plan.sup ? <TagPicker label="Étiquette des heures supplémentaires" value={plan.sup_tag || plan.tag || ""} onChange={(tag) => setPlan({ ...plan, sup_tag: tag })} choices={TAG_CHOICES.slice(1)} /> : <span className="text-xs text-slate-500">en heures : 2 ou 1,5</span>}
+              </div>
+            </div>
+          </div>
+        ) : null}
         <Field label="Note" className="col-span-2 sm:col-span-4">
           <input className={inputClass} aria-label="Note de la journée" maxLength={200} value={plan.note} onChange={(e) => setPlan({ ...plan, note: e.target.value })} />
         </Field>
@@ -605,7 +682,7 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
   const [week, setWeek] = useState<Plan[]>(() =>
     DAY_NAMES.map((_, day) => {
       const template = person ? state.templates.find((t) => t.employee_id === person.id && t.weekday === day) : null;
-      return template ? { kind: template.kind, start: template.start, end: template.end, pause: template.pause, note: template.note } : day < 5 && !person ? { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" } : { ...REST };
+      return template ? planOf(template) : day < 5 && !person ? { kind: "travail", start: "10:00", end: "19:00", pause: 60, note: "" } : { ...REST };
     }),
   );
   // Intérimaire : programmé par défaut à la journée. Celui qui a déjà une semaine type la garde tant qu'on ne change pas.
@@ -751,6 +828,9 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
                       <Field label="Pause (min)" className="w-24">
                         <input className={inputClass} inputMode="numeric" aria-label={`Pause du jour ${index + 1}`} disabled={!timed(day.kind)} value={String(day.pause)} onChange={(e) => setDay(index, { pause: Math.min(600, Number(e.target.value.replace(/\D/g, "")) || 0) })} />
                       </Field>
+                      <Field label="Étiquette" className="w-20">
+                        <TagSelect label={`Étiquette du jour ${index + 1}`} disabled={!worked(day.kind)} value={day.tag ?? ""} onChange={(tag) => setDay(index, { tag })} />
+                      </Field>
                       <span className="w-16 pb-2.5 text-sm text-slate-800">{timed(day.kind) ? liveDuration(day) : KIND_LABEL[day.kind]}</span>
                       <button type="button" className={`${buttonSecondary} px-3`} aria-label={`Retirer le jour ${index + 1}`} onClick={() => setDays((current) => current.filter((_, i) => i !== index))}>
                         <X size={15} />
@@ -832,17 +912,23 @@ export function EmployeeModal({ ctx, employeeId, onClose }: { ctx: Ctx; employee
             {contract ? ` / contrat ${formatDuration(contract * 60)}` : ""}
           </p>
         </div>
-        <div className="grid grid-cols-[84px_repeat(4,minmax(0,1fr))_56px] items-center gap-x-2 gap-y-1.5 text-xs text-slate-500">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          Étiquette de tous les jours travaillés :
+          <TagPicker label="Étiquette de toute la semaine type" value={weekTag(week)} onChange={(tag) => setWeek(week.map((p) => (worked(p.kind) ? { ...p, tag } : p)))} />
+        </div>
+        <div className="grid grid-cols-[84px_repeat(4,minmax(0,1fr))_64px_56px] items-center gap-x-2 gap-y-1.5 text-xs text-slate-500">
           <span />
           <span>Type</span>
           <span>Début</span>
           <span>Fin</span>
           <span>Pause (min)</span>
+          <span>Étiquette</span>
           <span className="text-right">Durée</span>
           {week.map((plan, day) => (
             <div key={day} className="contents">
               <span className="text-sm font-medium text-slate-800">{DAY_NAMES[day]}</span>
               <PlanFields plan={plan} label={DAY_NAMES[day]} onChange={(next) => setWeek(week.map((p, i) => (i === day ? next : p)))} />
+              <TagSelect label={`${DAY_NAMES[day]} : étiquette`} disabled={!worked(plan.kind)} value={plan.tag ?? ""} onChange={(tag) => setWeek(week.map((p, i) => (i === day ? { ...p, tag } : p)))} />
               <span className="text-right text-sm text-slate-800">{timed(plan.kind) ? liveDuration(plan) : "—"}</span>
             </div>
           ))}

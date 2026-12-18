@@ -32,7 +32,10 @@ import {
   rangeDays,
   startOfMonth,
   startOfWeek,
+  planOf,
   statusLabel,
+  supMinutes,
+  taggedMinutes,
   timeToMinutes,
   weekAlerts,
   weekday,
@@ -46,7 +49,10 @@ import {
 } from "@/lib/planning/logic";
 import { CATEGORY_STYLE, KIND_STYLE, MIME_OCC, MIME_SHIFT, type Ctx } from "./shared";
 
-const barePlan = (plan: Plan): Plan => ({ kind: plan.kind, start: plan.start, end: plan.end, pause: plan.pause, note: plan.note });
+const barePlan = planOf;
+
+/** Pastille de l'étiquette comptable : D en noir, B en clair. */
+export const tagBadge = (tag: string) => `inline-block rounded px-1 text-[10px] font-bold leading-4 align-[1px] ${tag === "D" ? "bg-slate-900 text-white" : "border border-slate-900 bg-white text-slate-900"}`;
 const occLabel = (occ: Occurrence) => `${occ.event.start_time ? `${formatTime(occ.event.start_time)} ` : ""}${occ.event.title}`;
 
 /* ───────────────────────── Agenda : étiquette d'une occurrence, déplaçable ───────────────────────── */
@@ -211,6 +217,7 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                 {members.map((person) => {
                   const plans = days.map((day) => resolve(person.id, day));
                   const total = plans.reduce((sum, plan) => sum + workedMinutes(plan), 0);
+                  const byTag = plans.reduce((sum, plan) => ((sum.D += taggedMinutes(plan).D), (sum.B += taggedMinutes(plan).B), sum), { D: 0, B: 0 });
                   const alerts = weekAlerts(person, plans);
                   const danger = alerts.some((alert) => alert.level === "danger");
                   return (
@@ -271,7 +278,13 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                                 <>
                                   <span className="block text-[13px] font-semibold leading-tight">
                                     {formatTime(plan.start)}–{formatTime(plan.end)}
+                                    {plan.tag && isPresent(plan) ? <span data-etiquette={plan.tag} className={`ml-1 ${tagBadge(plan.tag)}`} style={{ printColorAdjust: "exact" }}>{plan.tag}</span> : null}
                                   </span>
+                                  {supMinutes(plan) ? (
+                                    <span data-sup className="block text-[11px] font-semibold leading-tight">
+                                      + {formatDuration(supMinutes(plan))} sup {plan.sup_tag || plan.tag || ""}
+                                    </span>
+                                  ) : null}
                                   <span className="block text-[11px] leading-tight opacity-70">
                                     {plan.kind === "travail" ? "" : `${KIND_LABEL[plan.kind]} · `}
                                     {workedMinutes(plan) ? formatDuration(workedMinutes(plan)) : formatDuration(Math.max(0, timeToMinutes(plan.end as string) - timeToMinutes(plan.start as string) - plan.pause))}
@@ -294,6 +307,11 @@ export function WeekView({ ctx }: { ctx: Ctx }) {
                       <td data-total className="px-2 py-2 text-right">
                         <span className="block text-sm font-semibold text-slate-900">{formatDuration(total)}</span>
                         {person.contract_hours ? <span className="block text-[11px] text-slate-500">/ {formatDuration(person.contract_hours * 60)}</span> : null}
+                        {byTag.D || byTag.B ? (
+                          <span data-total-etiquettes className="block whitespace-nowrap text-[11px] text-slate-600">
+                            {[byTag.D ? `D ${formatDuration(byTag.D)}` : "", byTag.B ? `B ${formatDuration(byTag.B)}` : ""].filter(Boolean).join(" · ")}
+                          </span>
+                        ) : null}
                         {alerts.length ? (
                           <span data-alerte={danger ? "danger" : "warning"} title={alerts.map((alert) => alert.text).join("\n")} className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${danger ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
                             <AlertTriangle size={11} /> {alerts.length}
@@ -418,6 +436,8 @@ export function DayView({ ctx }: { ctx: Ctx }) {
                   <div className="absolute inset-y-0 flex items-center overflow-hidden rounded px-2 text-xs font-semibold text-white" style={{ left: `${((start - DAY_START) / (DAY_END - DAY_START)) * 100}%`, width: `${(Math.max(0, end - start) / (DAY_END - DAY_START)) * 100}%`, background: person.color, printColorAdjust: "exact" }}>
                     <span className="truncate">
                       {formatTime(plan.start)}–{formatTime(plan.end)} · {formatDuration(workedMinutes(plan))}
+                      {plan.tag ? ` · ${plan.tag}` : ""}
+                      {supMinutes(plan) ? ` · + ${formatDuration(supMinutes(plan))} sup ${plan.sup_tag || plan.tag || ""}` : ""}
                       {plan.note ? ` · ${plan.note}` : ""}
                     </span>
                   </div>
@@ -601,7 +621,7 @@ export function AgendaView({ ctx }: { ctx: Ctx }) {
 
 /* ───────────────────────── Équipe ───────────────────────── */
 
-const miniPlan = (plan: Plan | undefined) => (!plan ? "Repos" : plan.start && plan.end ? `${formatTime(plan.start)}–${formatTime(plan.end)}` : KIND_LABEL[plan.kind]);
+const miniPlan = (plan: Plan | undefined) => (!plan ? "Repos" : plan.start && plan.end ? `${formatTime(plan.start)}–${formatTime(plan.end)}${plan.tag ? ` ${plan.tag}` : ""}` : KIND_LABEL[plan.kind]);
 
 /** « du 5 janv. au 27 févr. », « à partir du… », « jusqu'au… », ou rien sans dates de présence. */
 export function presenceLabel(person: Pick<Employee, "start_date" | "end_date" | "periods" | "days">): string {

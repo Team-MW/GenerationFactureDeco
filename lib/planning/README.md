@@ -42,6 +42,13 @@ Rien à installer ni à créer dans la base. Au premier affichage, le planning d
 | `components/planning/modals.tsx` | Fenêtres : journée, événement ou camion, personne. |
 | `components/planning/shared.tsx` | Types, couleurs et petits composants communs. |
 
+## Étiquettes D / B et heures supplémentaires
+
+Chaque journée travaillée peut porter une étiquette comptable `tag` (« D » ou « B ») et des heures supplémentaires `sup` (en minutes,
+avec leur propre étiquette `sup_tag`, par défaut celle de la journée). Les heures supplémentaires s'ajoutent aux heures travaillées
+(`workedMinutes`). `taggedMinutes` et `personStats` donnent les heures D, les heures B, les heures sup de chaque étiquette et les
+heures sans étiquette : ce sont les colonnes de la page Statistiques et de son export.
+
 ## Intérimaire à la journée
 
 Une personne au statut « Intérimaire » peut porter une liste `days` (dates précises, avec leurs heures). Quand elle existe, elle

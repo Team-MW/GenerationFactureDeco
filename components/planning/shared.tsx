@@ -60,7 +60,7 @@ export const CATEGORY_STYLE: Record<Category, string> = {
 export const MIME_OCC = "application/x-occ";
 export const MIME_SHIFT = "application/x-shift";
 
-export const samePlan = (a: Plan, b: Plan) => a.kind === b.kind && a.start === b.start && a.end === b.end && a.pause === b.pause && a.note === b.note;
+export const samePlan = (a: Plan, b: Plan) => a.kind === b.kind && a.start === b.start && a.end === b.end && a.pause === b.pause && a.note === b.note && (a.tag ?? "") === (b.tag ?? "") && (a.sup ?? 0) === (b.sup ?? 0) && (a.sup_tag ?? "") === (b.sup_tag ?? "");
 
 /** Fenêtre posée par-dessus la page. Échap ou un clic à côté la ferme. */
 export function Modal({ title, onClose, wide = false, children, footer }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode; footer?: ReactNode }) {
