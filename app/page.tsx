@@ -60,7 +60,7 @@ const SPACES = [
     href: "/magasin",
     title: "Magasin en 3D",
     description:
-      "Plan des trois salles, emplacement des rayons et des meubles, visite à pied.",
+      "Plan des salles et de la façade, emplacement des rayons et des meubles, visite à pied.",
     icon: Box,
     plain: true,
   },
