@@ -47,7 +47,8 @@ Rien à installer ni à créer dans la base. Au premier affichage, le planning d
 Chaque journée travaillée peut porter une étiquette comptable `tag` (« D » ou « B ») et des heures supplémentaires `sup` (en minutes,
 avec leur propre étiquette `sup_tag`, par défaut celle de la journée). Les heures supplémentaires s'ajoutent aux heures travaillées
 (`workedMinutes`). `taggedMinutes` et `personStats` donnent les heures D, les heures B, les heures sup de chaque étiquette et les
-heures sans étiquette : ce sont les colonnes de la page Statistiques et de son export.
+heures sans étiquette : ce sont les colonnes de la page Statistiques et de son export. La page a aussi deux vues, « Statistiques D » et
+« Statistiques B » : `personStats(…, only)` ne compte alors que les heures de cette étiquette (heures, jours, moyenne, dimanches).
 
 ## Intérimaire à la journée
 

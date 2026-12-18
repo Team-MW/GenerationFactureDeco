@@ -506,8 +506,11 @@ export interface PersonStats {
   gap: number | null;
 }
 
-/** Bilan d'une personne sur une liste de jours. */
-export function personStats(employee: Employee, resolve: Resolver, days: string[]): PersonStats {
+/**
+ * Bilan d'une personne sur une liste de jours.
+ * Avec `only` (« D » ou « B »), le bilan ne compte que les heures de cette étiquette : heures, jours, dimanches, moyenne, plus longue journée.
+ */
+export function personStats(employee: Employee, resolve: Resolver, days: string[], only?: Tag): PersonStats {
   const count = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<Kind, number>;
   let minutes = 0;
   let extraMinutes = 0;
@@ -523,12 +526,12 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
     countedDays += 1;
     count[plan.kind] += 1;
     if (plan.overridden) overrides += 1;
-    const worked = workedMinutes(plan);
-    minutes += worked;
     const split = taggedMinutes(plan);
+    const worked = only ? split[only] : workedMinutes(plan);
+    minutes += worked;
     for (const key of ["D", "B", "none", "supD", "supB"] as const) tags[key] += split[key];
     if (plan.kind === "extra") extraMinutes += worked;
-    if (isPresent(plan)) {
+    if (only ? worked > 0 : isPresent(plan)) {
       workedDays += 1;
       if (weekday(date) === 6) sundays += 1;
     }
@@ -536,6 +539,6 @@ export function personStats(employee: Employee, resolve: Resolver, days: string[
   }
   // À la journée : la moyenne se fait sur les semaines où la personne est venue, et il n'y a pas d'heures de contrat dues.
   const weeks = employee.days ? new Set(days.filter((date) => inPeriod(employee, date)).map(startOfWeek)).size : countedDays / 7;
-  const expectedMinutes = !employee.days && employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
+  const expectedMinutes = !only && !employee.days && employee.contract_hours != null && employee.contract_hours > 0 ? Math.round(employee.contract_hours * 60 * weeks) : null;
   return { employee, minutes, extraMinutes, hoursD: tags.D, hoursB: tags.B, supD: tags.supD, supB: tags.supB, untagged: tags.none, workedDays, sundays, days: count, overrides, longestDay, countedDays, weeklyAverage: weeks > 0 ? Math.round(minutes / weeks) : 0, expectedMinutes, gap: expectedMinutes == null ? null : minutes - expectedMinutes };
 }
