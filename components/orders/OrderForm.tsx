@@ -9,7 +9,8 @@ import { useMemo, useState } from "react";
 import { createOrder } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, FLOA_TIMES, addDays, articleDetails, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
+import { modelOf } from "@/lib/orders/models";
+import { DELIVERY_MODES, FLOA_TIMES, addDays, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
 import type { Article, DeliveryMode, OrderInput, Slot } from "@/lib/orders/types";
 
 /** Livraison ou retrait déjà au planning (pour voir la charge d'une journée avant de choisir). */
@@ -108,7 +109,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
     const used = new Set(lines.map((l) => l.articleId));
     return articles
-      .filter((a) => !used.has(a.id) && words.every((w) => normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference}`).includes(w)))
+      .filter((a) => !used.has(a.id) && words.every((w) => normalize(`${modelOf(a).title} ${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference}`).includes(w)))
       .slice(0, 8);
   }, [articles, lines, query]);
 
@@ -296,9 +297,9 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                     <li key={article.id}>
                       <button type="button" onClick={() => addExisting(article)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-slate-50">
                         <span className="min-w-0">
-                          <span className="block truncate font-medium text-slate-900">{article.name}</span>
+                          <span data-titre className="block truncate font-medium text-slate-900">{modelOf(article).title}</span>
                           <span className="tabular block truncate text-xs text-slate-500">
-                            {[article.category, articleDetails(article)].filter(Boolean).join(" · ") || article.reference}
+                            {[modelOf(article).detail, article.color].filter(Boolean).join(" · ") || article.reference}
                             {" · "}
                             {article.stock > 0 ? `${article.stock} en stock` : "Hors stock · à commander"}
                           </span>

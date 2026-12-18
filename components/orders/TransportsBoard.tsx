@@ -1,15 +1,18 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Loader2, PackageCheck, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
+import { modelOf, modelTitle } from "@/lib/orders/models";
+import { ChevronDown, ChevronRight, ClipboardCheck, Loader2, Plus, Save, Search, Trash2, Truck, Undo2, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { deleteTransport, receiveTransport, saveTransport, setArrivalItem, setArticleTransport } from "@/app/commandes/actions";
+import { deleteTransport, saveTransport, setArrivalItem, setArticleTransport, undoTransportArrival } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { dateFr, eur } from "@/lib/format";
+import { arrivalStatus } from "@/lib/orders/arrivals";
 import { parseProducts } from "@/lib/orders/csv";
 import { transportTotals, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
+import { ArrivalBadge, ArrivalCheckModal } from "./ArrivalCheck";
 import { useAction } from "./OrderActions";
 import { QuickEdit } from "./StockGrid";
 import { inputClass } from "./bits";
@@ -96,7 +99,7 @@ function TransportForm({ transport, suggestion, rows = [], onClose }: { transpor
         <label className="flex w-full cursor-pointer items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-black" checked={expected} onChange={(e) => setExpected(e.target.checked)} />
           <span>
-            Arrivage à venir : les pièces entreront en stock quand je cliquerai sur « Arrivé ».
+            Arrivage à venir : les pièces entreront en stock après le contrôle de l&apos;arrivage.
             <span className="block text-xs text-slate-500">Décochez si la marchandise est déjà en stock (le transport ne sert alors qu&apos;au calcul des coûts).</span>
           </span>
         </label>
@@ -148,8 +151,8 @@ function AddProduct({ transport, rows, onClose }: { transport: Transport; rows: 
                 className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50"
               >
                 <span className="min-w-0">
-                  <span className="font-medium text-slate-900">{row.name}</span>
-                  <span className="ml-2 text-xs text-slate-500">{[row.category, row.dimensions, row.color].filter(Boolean).join(" · ")}</span>
+                  <span className="font-medium text-slate-900">{modelTitle(row)}</span>
+                  <span className="ml-2 text-xs text-slate-500">{[modelOf(row).detail, row.color].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="shrink-0 text-xs text-slate-500">{row.truckId && !transport.expected ? "déjà dans un autre transport : sera déplacé" : "ajouter"}</span>
               </button>
@@ -162,24 +165,39 @@ function AddProduct({ transport, rows, onClose }: { transport: Transport; rows: 
 }
 
 /** Liste des transports (camions, conteneurs) avec leur contenu et la part de coût de chaque article. */
-export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; pricing: PricingSettings }) {
+export default function TransportsBoard({ rows, pricing, today }: { rows: StockRow[]; pricing: PricingSettings; today: string }) {
   const { pending, run } = useAction();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  // Local où chaque arrivage sera déchargé (identifiant du transport → « portet », « mirail » ou vide).
-  const [dock, setDock] = useState<Record<string, string>>({});
-  // Camions repliés à la main : tous les autres sont dépliés, y compris celui qu'on vient de créer.
-  const [closed, setOpen] = useState<Set<string>>(() => new Set());
+  // Arrivage en cours de contrôle (ce qui est arrivé, ce qui manque).
+  const [checking, setChecking] = useState<string | null>(null);
+  // Lignes dont on a changé l'état à la main. Sans y toucher : les arrivages à venir sont dépliés, les camions arrivés repliés.
+  const [toggled, setOpen] = useState<Set<string>>(() => new Set());
   const totals = useMemo(() => transportTotals(rows, pricing.transports), [rows, pricing.transports]);
-  const transports = useMemo(() => [...pricing.transports].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.number.localeCompare(a.number, "fr", { numeric: true })), [pricing.transports]);
+  // D'abord les arrivages à venir (le plus proche en premier), puis les camions arrivés (le plus récent en premier).
+  const transports = useMemo(
+    () =>
+      [...pricing.transports].sort(
+        (a, b) =>
+          Number(Boolean(b.expected)) - Number(Boolean(a.expected)) ||
+          (a.expected ? (a.date || "9999").localeCompare(b.date || "9999") : (b.date || "").localeCompare(a.date || "")) ||
+          a.number.localeCompare(b.number, "fr", { numeric: true }),
+      ),
+    [pricing.transports],
+  );
+  const awaited = transports.filter((t) => t.expected);
+  const toCheck = awaited.filter((t) => (t.items?.length ?? 0) > 0 && arrivalStatus(t, today).due).length;
+  const awaitedUnits = awaited.reduce((t, transport) => t + (totals.get(transport.id)?.units ?? 0), 0);
+  const open = checking ? pricing.transports.find((t) => t.id === checking && t.expected) : undefined;
   const suggestion = useMemo(() => {
     const used = pricing.transports.map((t) => Number((t.number.match(/(\d+)\s*$/) || [])[1]) || 0);
     return `CAM-${String(Math.max(0, ...used) + 1).padStart(3, "0")}`;
   }, [pricing.transports]);
 
   const totalCost = pricing.transports.reduce((t, transport) => t + transport.cost, 0);
-  const totalUnits = [...totals.values()].reduce((t, entry) => t + entry.units, 0);
+  // Coût moyen : sur les pièces vraiment arrivées, pas sur celles encore attendues.
+  const totalUnits = [...totals.values()].reduce((t, entry) => t + (entry.transport.expected ? 0 : entry.units), 0);
   const linkedProducts = rows.filter((row) => row.truckId && totals.has(row.truckId)).length;
   const toggle = (id: string) =>
     setOpen((current) => {
@@ -192,15 +210,15 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
   return (
     <>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Transports" value={String(pricing.transports.length)} hint="camions et conteneurs enregistrés" />
-        <Tile label="Coût total" value={eur(totalCost)} hint="hors taxes" />
-        <Tile label="Articles transportés" value={String(totalUnits)} hint={`${linkedProducts} produit${linkedProducts > 1 ? "s" : ""} rattaché${linkedProducts > 1 ? "s" : ""}`} />
-        <Tile label="Coût moyen par article" value={totalUnits > 0 ? eur(totalCost / totalUnits) : "—"} hint={`${rows.length - linkedProducts} produit${rows.length - linkedProducts > 1 ? "s" : ""} sans transport`} />
+        <Tile label="À contrôler" value={String(toCheck)} hint={toCheck ? `arrivage${toCheck > 1 ? "s" : ""} dont la date est passée` : "aucun arrivage en attente de contrôle"} />
+        <Tile label="Pièces attendues" value={String(awaitedUnits)} hint={`dans ${awaited.length} arrivage${awaited.length > 1 ? "s" : ""} à venir`} />
+        <Tile label="Coût des transports" value={eur(totalCost)} hint={`${pricing.transports.length} camion${pricing.transports.length > 1 ? "s" : ""} et conteneur${pricing.transports.length > 1 ? "s" : ""} · hors taxes`} />
+        <Tile label="Coût moyen par article" value={totalUnits > 0 ? eur(totalCost / totalUnits) : "—"} hint={`${totalUnits} pièce${totalUnits > 1 ? "s" : ""} arrivée${totalUnits > 1 ? "s" : ""} · ${linkedProducts} produit${linkedProducts > 1 ? "s" : ""}`} />
       </div>
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-          <p className="min-w-0 flex-1 text-sm text-slate-600">Le coût de chaque transport est divisé entre tous ses articles : chaque pièce porte la même part, reprise dans le coût de revient du produit.</p>
+          <p className="min-w-0 flex-1 text-sm text-slate-600">Quand un camion arrive, cliquez sur « Contrôler l&apos;arrivage » : vous notez ce qui est arrivé et ce qui manque, puis le stock se met à jour. Le coût du transport est ensuite divisé entre ses pièces.</p>
           <button
             type="button"
             onClick={() => {
@@ -218,30 +236,38 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
           <p className="px-4 py-14 text-center text-sm text-slate-500">Aucun transport pour l&apos;instant. Créez-en un ici, ou cochez des produits dans « Coûts & marges » puis « Nouveau transport ».</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {transports.map((transport) => {
+            {transports.map((transport, index) => {
               const entry = totals.get(transport.id)!;
+              // Titre de partie : « Arrivages attendus », puis « Camions arrivés ».
+              const heading = index === 0 || Boolean(transports[index - 1].expected) !== Boolean(transport.expected) ? (transport.expected ? `Arrivages attendus · ${awaited.length}` : `Camions arrivés · ${transports.length - awaited.length}`) : "";
+              const showCost = !transport.expected || transport.cost > 0;
               // Arrivage à venir : sa propre liste. Transport arrivé : les produits qui lui sont rattachés.
               const items = (
                 transport.expected
                   ? (transport.items ?? []).flatMap((item) => rows.filter((row) => row.id === item.articleId).map((row) => ({ row, qty: item.qty })))
                   : rows.filter((row) => row.truckId === transport.id).map((row) => ({ row, qty: Math.max(1, row.truckQty) }))
               ).sort((a, b) => a.row.name.localeCompare(b.row.name, "fr"));
-              const expanded = !closed.has(transport.id);
+              const expanded = toggled.has(transport.id) !== Boolean(transport.expected);
               return (
-                <li key={transport.id}>
+                <li key={transport.id} data-transport={transport.number}>
+                  {heading ? <h2 className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-600">{heading}</h2> : null}
                   {editing === transport.id ? (
                     <TransportForm transport={transport} suggestion={suggestion} onClose={() => setEditing(null)} />
                   ) : (
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
                       <button type="button" onClick={() => toggle(transport.id)} aria-expanded={expanded} aria-label={`${expanded ? "Replier" : "Déplier"} ${transport.number}`} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                         {expanded ? <ChevronDown size={18} className="shrink-0 text-slate-400" /> : <ChevronRight size={18} className="shrink-0 text-slate-400" />}
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-100 text-sky-800">
+                        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${transport.expected ? (arrivalStatus(transport, today).due ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800") : "bg-emerald-100 text-emerald-800"}`}>
                           <Truck size={18} />
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-base font-semibold text-slate-900">{transport.number}</span>
                           <span className="block truncate text-xs text-slate-500">{[transport.expected ? (transport.date ? `arrivage prévu le ${dateFr(transport.date)}` : "arrivage à venir") : transport.date ? `arrivé le ${dateFr(transport.date)}` : "date non renseignée", transport.note].filter(Boolean).join(" · ")}</span>
-                          {transport.expected ? <span className="mt-0.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">Pas encore en stock</span> : null}
+                          {transport.expected ? (
+                            <span className="mt-1 block">
+                              <ArrivalBadge transport={transport} today={today} />
+                            </span>
+                          ) : null}
                         </span>
                       </button>
                       <dl className="tabular flex gap-5 text-right text-sm">
@@ -250,7 +276,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                           <dd className="font-semibold text-slate-900">{eur(transport.cost)}</dd>
                         </div>
                         <div>
-                          <dt className="text-[11px] uppercase tracking-wide text-slate-500">Articles</dt>
+                          <dt className="text-[11px] uppercase tracking-wide text-slate-500">{transport.expected ? "Pièces attendues" : "Pièces"}</dt>
                           <dd className="font-semibold text-slate-900">{entry.units}</dd>
                         </div>
                         <div>
@@ -260,25 +286,37 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                       </dl>
                       <div className="flex flex-wrap gap-2">
                         {transport.expected ? (
-                          <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Dépôt d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
-                            <option value="">Arrive à…</option>
-                            <option value="portet">Portet</option>
-                            <option value="mirail">Mirail</option>
-                          </select></div>
+                          <button type="button" disabled={entry.units === 0} title={entry.units === 0 ? "Ajoutez d'abord les produits de cet arrivage" : "Noter ce qui est arrivé et ce qui manque"} onClick={() => setChecking(transport.id)} className={buttonPrimary}>
+                            <ClipboardCheck size={16} /> Contrôler l&apos;arrivage
+                          </button>
                         ) : null}
-                        {transport.expected ? (
+                        {!transport.expected && entry.units > 0 ? (
                           <button
                             type="button"
-                            disabled={pending || entry.units === 0}
-                            title={entry.units === 0 ? "Ajoutez d'abord les produits de cet arrivage" : undefined}
+                            disabled={pending}
+                            title="Arrivée validée par erreur : les pièces ressortent du stock"
                             onClick={() =>
-                              void confirmDialog({ title: `${transport.number} est arrivé ?`, message: `Les ${entry.units} pièce${entry.units > 1 ? "s" : ""} de cet arrivage vont entrer en stock. Celles attendues par des clients leur seront réservées.`, confirmLabel: "Entrer en stock" }).then(
-                                (ok) => ok && run(() => receiveTransport(transport.id, dock[transport.id] ?? ""), `${entry.units} pièce${entry.units > 1 ? "s" : ""} entrée${entry.units > 1 ? "s" : ""} en stock`),
+                              void confirmDialog({
+                                title: `Annuler l'arrivée de ${transport.number} ?`,
+                                message: `Ses ${entry.units} pièce${entry.units > 1 ? "s" : ""} ressortent du stock et l'arrivage redevient « à venir ». À faire seulement si ce camion n'est pas vraiment arrivé.`,
+                                confirmLabel: "Annuler l'arrivée",
+                                tone: "danger",
+                              }).then(
+                                (ok) =>
+                                  ok &&
+                                  run(async () => {
+                                    const result = await undoTransportArrival(transport.id);
+                                    if (result.ok) {
+                                      const { pieces, short } = result.data as { pieces: number; short: number };
+                                      toast(`${pieces} pièce${pieces > 1 ? "s" : ""} ressortie${pieces > 1 ? "s" : ""} du stock : l'arrivage est de nouveau à venir${short ? ` · attention, ${short} pièce${short > 1 ? "s" : ""} n'étai${short > 1 ? "ent" : "t"} plus en stock` : ""}`, short ? "error" : "success");
+                                    }
+                                    return result;
+                                  }),
                               )
                             }
-                            className={buttonPrimary}
+                            className={buttonSecondary}
                           >
-                            <PackageCheck size={16} /> Arrivé
+                            <Undo2 size={16} /> Annuler l&apos;arrivée
                           </button>
                         ) : null}
                         <button type="button" onClick={() => setEditing(transport.id)} className={buttonSecondary}>
@@ -312,9 +350,10 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                               <tr>
                                 <th className="px-4 py-2 font-medium">Produit</th>
                                 <th className="px-3 py-2 font-medium">Fournisseur</th>
-                                <th className="px-3 py-2 text-right font-medium">Pièces</th>
-                                <th className="px-3 py-2 text-right font-medium">Part par pièce</th>
-                                <th className="px-3 py-2 text-right font-medium">Part du produit</th>
+                                <th className="px-3 py-2 text-right font-medium">{transport.expected ? "Pièces attendues" : "Pièces"}</th>
+                                {transport.expected ? <th className="px-3 py-2 text-right font-medium">Attendues par des clients</th> : null}
+                                {showCost ? <th className="px-3 py-2 text-right font-medium">Part par pièce</th> : null}
+                                {showCost ? <th className="px-3 py-2 text-right font-medium">Part du produit</th> : null}
                                 <th className="w-10 px-2 py-2" />
                               </tr>
                             </thead>
@@ -323,8 +362,8 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                                 return (
                                   <tr key={row.id}>
                                     <td className="px-4 py-2">
-                                      <div className="font-medium text-slate-900">{row.name}</div>
-                                      <div className="text-xs text-slate-500">{[row.category, row.dimensions, row.color].filter(Boolean).join(" · ")}</div>
+                                      <div className="font-medium text-slate-900">{modelTitle(row)}</div>
+                                      <div className="text-xs text-slate-500">{[modelOf(row).detail, row.color].filter(Boolean).join(" · ")}</div>
                                     </td>
                                     <td className="px-3 py-2 text-slate-700">{row.supplier || <span className="text-slate-300">—</span>}</td>
                                     <td className="tabular px-3 py-1">
@@ -332,8 +371,9 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                                         <QuickEdit value={qty} label={`Pièces de ${row.name} dans ${transport.number}`} done="Quantité mise à jour" save={(next) => (transport.expected ? setArrivalItem(transport.id, row.id, Math.max(1, next)) : setArticleTransport(row.id, transport.id, next))} display={<span className="font-semibold text-slate-900">{qty}</span>} />
                                       </div>
                                     </td>
-                                    <td className="tabular whitespace-nowrap px-3 py-2 text-right text-slate-700">{eur(entry.perUnit)}</td>
-                                    <td className="tabular whitespace-nowrap px-3 py-2 text-right font-medium text-slate-900">{eur(entry.perUnit * qty)}</td>
+                                    {transport.expected ? <td className="tabular px-3 py-2 text-right">{row.waiting > 0 ? <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800">{row.waiting}</span> : <span className="text-slate-300">—</span>}</td> : null}
+                                    {showCost ? <td className="tabular whitespace-nowrap px-3 py-2 text-right text-slate-700">{eur(entry.perUnit)}</td> : null}
+                                    {showCost ? <td className="tabular whitespace-nowrap px-3 py-2 text-right font-medium text-slate-900">{eur(entry.perUnit * qty)}</td> : null}
                                     <td className="px-2 py-1">
                                       <button type="button" disabled={pending} aria-label={`Retirer ${row.name} de ${transport.number}`} title="Retirer du transport" onClick={() => run(() => (transport.expected ? setArrivalItem(transport.id, row.id, 0) : setArticleTransport(row.id, "", 0)), `${row.name} retiré de ${transport.number}`)} className="grid h-8 w-8 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600">
                                         <X size={15} />
@@ -349,8 +389,9 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
                                   {entry.products} produit{entry.products > 1 ? "s" : ""}
                                 </td>
                                 <td className="tabular px-3 py-2 text-right">{entry.units}</td>
-                                <td />
-                                <td className="tabular whitespace-nowrap px-3 py-2 text-right">{eur(transport.cost)}</td>
+                                {transport.expected ? <td /> : null}
+                                {showCost ? <td /> : null}
+                                {showCost ? <td className="tabular whitespace-nowrap px-3 py-2 text-right">{eur(transport.cost)}</td> : null}
                                 <td />
                               </tr>
                             </tfoot>
@@ -374,6 +415,7 @@ export default function TransportsBoard({ rows, pricing }: { rows: StockRow[]; p
           </ul>
         )}
       </Card>
+      {open ? <ArrivalCheckModal key={open.id} transport={open} rows={rows} today={today} onClose={() => setChecking(null)} /> : null}
     </>
   );
 }

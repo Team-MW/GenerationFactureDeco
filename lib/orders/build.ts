@@ -104,7 +104,7 @@ export function makeVariants(db: Db, base: Article, variants: VariantInput[]): A
     const orientation = ANGLE_SIDES[variant.orientation] ? variant.orientation : "";
     const dimensions = dimensionsWithSide(base.dimensions, orientation);
     const same = (a: Article) => [a.name, a.category, a.dimensions, a.color].map(plain).join("|") === [base.name, base.category, dimensions, color].map(plain).join("|") && plain(a.supplier) === plain(base.supplier);
-    if (db.articles.some(same)) throw new UserError(`« ${articleLabel({ name: base.name, dimensions, color })} » existe déjà : choisissez une autre couleur ou un autre côté, ou changez sa quantité dans le stock.`);
+    if (db.articles.some(same)) throw new UserError(`« ${articleLabel({ name: base.name, category: base.category, dimensions, color })} » existe déjà : choisissez une autre couleur ou un autre côté, ou changez sa quantité dans le stock.`);
     const sameColor = plain(color) === plain(base.color);
     // Le tissu n'est repris que s'il va avec la nouvelle couleur (« Cremona 06 » → « Cremona 02 », mais pas « Soft 03 »).
     const keepsFabric = sameColor || !plain(base.color).includes(plain(base.fabric)) || plain(color).includes(plain(base.fabric));

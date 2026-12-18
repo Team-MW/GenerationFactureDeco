@@ -1,5 +1,6 @@
 "use client";
 
+import { modelOf, modelTitle } from "@/lib/orders/models";
 import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Loader2, RotateCcw, Search, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -102,7 +103,7 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
     return computed
       .filter(({ row }) => !category || row.category === category)
       .filter((item) => !status || item.status === status)
-      .filter(({ row }) => words.every((w) => normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`).includes(w)))
+      .filter(({ row }) => words.every((w) => normalize(`${modelTitle(row)} ${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`).includes(w)))
       .sort((a, b) => {
         const x = value(a), y = value(b);
         const order = typeof x === "string" ? x.localeCompare(String(y), "fr") : (x as number) - (y as number);
@@ -273,9 +274,9 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
                   <tr key={row.id} className="hover:bg-slate-50/70">
                     <td className="px-2.5 py-2">
                       <button type="button" onClick={() => setOpenId(row.id)} aria-label={`Ouvrir la fiche de ${row.name}`} title="Ouvrir la fiche complète" className="text-left font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900">
-                        {row.name}
+                        {modelTitle(row)}
                       </button>
-                      <div className="text-xs text-slate-500">{[row.category, row.dimensions, row.color].filter(Boolean).join(" · ")}</div>
+                      <div className="text-xs text-slate-500">{[modelOf(row).detail, row.color].filter(Boolean).join(" · ")}</div>
                     </td>
                     <td className="tabular whitespace-nowrap px-2.5 py-2 text-right text-slate-900">{advice ? eur(advice.cost) : dash}</td>
                     <td className="tabular whitespace-nowrap px-2.5 py-2 text-right text-slate-600">{advice?.current ? eur(advice.current.charges) : advice ? eur(advice.floorHt - advice.cost) : dash}</td>

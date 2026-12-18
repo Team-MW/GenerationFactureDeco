@@ -6,6 +6,7 @@ import {
   Boxes,
   Calculator,
   Landmark,
+  Map as MapIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Tags,
@@ -45,6 +46,7 @@ const ICONS: Record<string, LucideIcon> = {
   wrench: Wrench,
   phone: Phone,
   users: Users,
+  map: MapIcon,
 };
 
 export interface NavItem {

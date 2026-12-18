@@ -1,5 +1,6 @@
 "use client";
 
+import { modelOf, modelTitle } from "@/lib/orders/models";
 import { ArrowDown, ArrowUp, ChevronsUpDown, ListPlus, Loader2, PencilLine, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { bulkUpdateArticles, saveCostItems, saveTransport, setArticleCost, setArticlePrice, type BulkField, type BulkMode, type CostField } from "@/app/commandes/actions";
@@ -252,7 +253,7 @@ export default function CostTable({ rows, vatRate, pricing, averageRevenue }: { 
       .filter(({ row }) => !transportFilter || row.truckId === transportFilter)
       .filter((item) => (only === "chiffres" ? item.cost.total > 0 : only === "a-chiffrer" ? item.cost.total === 0 : only === "perte" ? Boolean(item.margin && item.margin.amount < 0) : true))
       .filter(({ row }) => {
-        const text = normalize(`${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`);
+        const text = normalize(`${modelTitle(row)} ${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`);
         return words.every((w) => text.includes(w));
       })
       .sort((a, b) => {
@@ -474,8 +475,8 @@ export default function CostTable({ rows, vatRate, pricing, averageRevenue }: { 
                     {chosen.map((item) => (
                       <tr key={item.row.id}>
                         <td className="px-3 py-1.5">
-                          <span className="font-medium text-slate-900">{item.row.name}</span>
-                          <span className="ml-2 text-xs text-slate-500">{[item.row.dimensions, item.row.color].filter(Boolean).join(" · ")}</span>
+                          <span className="font-medium text-slate-900">{modelTitle(item.row)}</span>
+                          <span className="ml-2 text-xs text-slate-500">{[modelOf(item.row).detail, item.row.color].filter(Boolean).join(" · ")}</span>
                         </td>
                         <td className="px-3 py-1.5">
                           <input className={`${inputClass} ml-auto w-24 text-right`} inputMode="numeric" aria-label={`Pièces de ${item.row.name} dans le transport`} placeholder={String(quantityOf(item))} value={quantities[item.row.id] ?? ""} onChange={(e) => setQuantities((current) => ({ ...current, [item.row.id]: e.target.value }))} />
@@ -565,9 +566,9 @@ export default function CostTable({ rows, vatRate, pricing, averageRevenue }: { 
                       </td>
                       <td className="px-2.5 py-2">
                         <button type="button" onClick={() => setOpenId(row.id)} aria-label={`Ouvrir la fiche de ${row.name}`} title="Ouvrir la fiche complète" className="text-left font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900">
-                          {row.name}
+                          {modelTitle(row)}
                         </button>
-                        <div className="text-xs text-slate-500">{[row.category, row.dimensions, row.color].filter(Boolean).join(" · ")}</div>
+                        <div className="text-xs text-slate-500">{[modelOf(row).detail, row.color].filter(Boolean).join(" · ")}</div>
                       </td>
                       <td className="px-2.5 py-2 text-slate-700">{row.supplier || dash}</td>
                       <td className="tabular whitespace-nowrap px-2.5 py-1">{edit(row, "cost", "Prix d'achat", "Prix d'achat enregistré", row.cost > 0 ? <span className="font-medium text-slate-900">{eur(row.cost)}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">À saisir</span>)}</td>

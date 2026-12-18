@@ -354,6 +354,140 @@ export async function receiveTransport(transportId: string, location = "") {
   });
 }
 
+export interface ArrivalCheck {
+  /** Pièces réellement reçues, produit par produit. Un produit absent de la liste n'est pas arrivé. */
+  received: { articleId: string; qty: number }[];
+  /** Local où la marchandise est déchargée : « portet » ou « mirail » (facultatif). */
+  location?: string;
+  /** Pièces manquantes : « keep » = elles restent attendues dans un nouvel arrivage, « drop » = on ne les attend plus. */
+  missing?: "keep" | "drop";
+  /** Nouvelle date prévue pour les pièces manquantes (facultative). */
+  missingDate?: string;
+}
+
+/**
+ * Contrôle d'un arrivage : on entre en stock ce qui est vraiment arrivé, produit par produit (les commandes clients en
+ * attente sont servies d'abord). Ce qui manque reste attendu dans un nouvel arrivage « … · reste », ou n'est plus attendu.
+ * Le transport lui-même devient un transport arrivé : son coût est réparti sur les pièces reçues.
+ */
+export async function checkInTransport(transportId: string, check: ArrivalCheck) {
+  return run(async () => {
+    const pricing = await getPricing();
+    const transport = pricing.transports.find((t) => t.id === transportId);
+    if (!transport) throw new UserError("Transport introuvable.");
+    if (!transport.expected) throw new UserError("Cet arrivage a déjà été entré en stock.");
+    const items = transport.items ?? [];
+    if (items.length === 0) throw new UserError("Cet arrivage est vide : ajoutez d'abord ses produits.");
+    const got = new Map<string, number>();
+    for (const line of Array.isArray(check?.received) ? check.received : []) {
+      if (!line || typeof line.articleId !== "string") continue;
+      const qty = Math.floor(Number(line.qty));
+      if (!Number.isFinite(qty) || qty < 0 || qty > 9999) throw new UserError("Quantité reçue invalide.");
+      got.set(line.articleId, qty);
+    }
+    const location = check.location === "portet" || check.location === "mirail" ? check.location : "";
+    const expectedPieces = items.reduce((total, item) => total + item.qty, 0);
+    // Tout se passe dans une seule écriture du stock : rien n'entre si aucune pièce n'est reçue.
+    const { pieces, missing } = await mutate((db) => {
+      let total = 0;
+      const rest: { articleId: string; qty: number }[] = [];
+      for (const item of items) {
+        const article = db.articles.find((a) => a.id === item.articleId);
+        if (!article) continue;
+        const quantity = got.get(item.articleId) ?? 0;
+        if (quantity < item.qty) rest.push({ articleId: item.articleId, qty: item.qty - quantity });
+        if (quantity === 0) continue;
+        article.stock += quantity;
+        received(article, quantity);
+        // Le produit est maintenant rattaché à ce camion : c'est lui qui porte sa part de transport.
+        article.truckId = transportId;
+        article.truckQty = quantity;
+        // Local d'arrivée : un produit déjà rangé dans l'autre local est maintenant présent dans les deux.
+        if (location) article.location = !article.location || article.location === location ? location : "both";
+        total += quantity;
+      }
+      if (total === 0) throw new UserError("Aucune pièce reçue : si le camion n'est pas arrivé, reportez plutôt sa date.");
+      allocate(db);
+      return { pieces: total, missing: rest };
+    });
+    const lacking = missing.reduce((total, item) => total + item.qty, 0);
+    const kept = lacking > 0 && check.missing !== "drop";
+    // Trace du contrôle, gardée sur le transport.
+    const report = `Contrôlé le ${frDate(parisToday())} : ${pieces} reçue${pieces > 1 ? "s" : ""} sur ${expectedPieces}${lacking ? `, ${lacking} manquante${lacking > 1 ? "s" : ""}${kept ? " (toujours attendues)" : " (plus attendues)"}` : ""}`;
+    const transports = pricing.transports.map((t) => (t.id === transportId ? { id: t.id, number: t.number, date: t.date || parisToday(), cost: t.cost, note: [t.note, report].filter(Boolean).join(" · ").slice(0, 200) } : t));
+    if (kept) {
+      // Les pièces manquantes restent attendues, dans un arrivage à part (sans coût : le camion est déjà compté).
+      const base = `${transport.number.slice(0, 30)} · reste`;
+      let number = base;
+      for (let n = 2; transports.some((t) => t.number.toLowerCase() === number.toLowerCase()); n += 1) number = `${base} ${n}`;
+      transports.push({ id: `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, number, date: isDate(check.missingDate) ? check.missingDate : "", cost: 0, note: `Pièces manquantes de « ${transport.number} »`.slice(0, 200), expected: true, items: missing });
+    }
+    await savePricing({ ...pricing, transports });
+    return { pieces, missing: lacking, kept };
+  });
+}
+
+/**
+ * Arrivée validée par erreur : les pièces de ce transport ressortent du stock et l'arrivage redevient « à venir »,
+ * avec le même contenu. Si des pièces avaient été réservées à des commandes clients, ces lignes repassent en attente
+ * (les commandes les plus récentes d'abord). Renvoie le nombre de pièces ressorties, et celles introuvables en stock.
+ */
+export async function undoTransportArrival(transportId: string) {
+  return run(async () => {
+    const pricing = await getPricing();
+    const transport = pricing.transports.find((t) => t.id === transportId);
+    if (!transport) throw new UserError("Transport introuvable.");
+    if (transport.expected) throw new UserError("Cet arrivage n'est pas encore entré en stock : rien à annuler.");
+    const { items, pieces, short } = await mutate((db) => {
+      const linked = db.articles.filter((article) => article.truckId === transportId);
+      if (linked.length === 0) throw new UserError("Aucun produit n'est rattaché à ce transport : rien à annuler.");
+      const recent = db.orders.filter((o) => o.status === "active").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const list: { articleId: string; qty: number }[] = [];
+      let total = 0;
+      let lacking = 0;
+      for (const article of linked) {
+        const quantity = Math.max(1, article.truckQty);
+        // Pas assez de stock libre : les pièces sont réservées à des clients, leurs lignes repassent en attente.
+        for (const order of recent) {
+          if (article.stock >= quantity) break;
+          for (const line of order.lines) {
+            if (article.stock >= quantity) break;
+            if (line.articleId !== article.id || !line.reserved) continue;
+            line.reserved = false;
+            article.stock += line.quantity;
+            log(order, `Arrivage « ${transport.number} » annulé : ${line.quantity} × ${line.name} de nouveau en attente`);
+          }
+        }
+        const removed = Math.min(quantity, article.stock);
+        article.stock -= removed;
+        total += removed;
+        lacking += quantity - removed;
+        article.truckId = "";
+        article.truckQty = 0;
+        list.push({ articleId: article.id, qty: quantity });
+      }
+      // Les pièces libérées en trop (ligne plus grosse que le besoin) resservent les commandes les plus anciennes.
+      allocate(db);
+      return { items: list, pieces: total, short: lacking };
+    });
+    // La trace « Contrôlé le … » n'a plus lieu d'être.
+    const note = transport.note.split(" · ").filter((part) => !part.startsWith("Contrôlé le ")).join(" · ");
+    await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { ...t, note, expected: true, items } : t)) });
+    return { pieces, short };
+  });
+}
+
+/** L'arrivage n'est pas encore là : nouvelle date prévue (le rappel reviendra ce jour-là). */
+export async function postponeTransport(transportId: string, date: string) {
+  return run(async () => {
+    const pricing = await getPricing();
+    if (!pricing.transports.some((t) => t.id === transportId && t.expected)) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
+    if (!isDate(date)) throw new UserError("Choisissez la nouvelle date d'arrivée.");
+    await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { ...t, date } : t)) });
+    return undefined;
+  });
+}
+
 /** Supprime un transport : ses produits sont détachés et retrouvent leur transport saisi à la main, s'il y en a un. */
 export async function deleteTransport(transportId: string) {
   return run(async () => {

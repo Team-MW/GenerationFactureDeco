@@ -1,3 +1,4 @@
+import { modelLabel } from "./models";
 import { margin } from "./pricing";
 import type { DeliveryMode, Discount, Order, PaymentMethod, ShopId, SignedOrder, Slot } from "./types";
 
@@ -230,8 +231,11 @@ export function signedCopy(order: Order): Order {
 /** « 300 × 200 cm · Noyer » : ce qui distingue deux articles du même nom. */
 export const articleDetails = (article: { dimensions?: string; color?: string }) => [article.dimensions, article.color].filter(Boolean).join(" · ");
 
-/** Désignation complète, telle qu'elle s'imprime sur le bon de commande. */
-export const articleLabel = (article: { name: string; dimensions?: string; color?: string }) => [article.name, articleDetails(article)].filter(Boolean).join(" · ");
+/**
+ * Désignation complète, telle qu'elle s'imprime sur le bon de commande : « Canapé Teddy · Angle droit · Cremona 06 ».
+ * Le type de meuble vient de la catégorie (voir `models.ts`) : sans catégorie, le nom est repris tel quel.
+ */
+export const articleLabel = (article: { name: string; category?: string; dimensions?: string; color?: string }) => modelLabel(article);
 
 /** Côté d'un angle, tel qu'il s'écrit dans les dimensions (c'est là qu'on le lit dans le stock et sur le bon). */
 export const ANGLE_SIDES: Record<string, string> = { AD: "Angle droit", AG: "Angle gauche" };

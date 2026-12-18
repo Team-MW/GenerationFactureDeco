@@ -1,4 +1,6 @@
+import { ArrivalsBanner } from "@/components/orders/ArrivalCheck";
 import StockGrid from "@/components/orders/StockGrid";
+import { parisToday } from "@/lib/orders/logic";
 import { PageHeader } from "@/components/ui";
 import { getPricing } from "@/lib/orders/charges";
 import { getPhotoIndex } from "@/lib/orders/photos";
@@ -17,6 +19,7 @@ export default async function StockPage() {
   return (
     <>
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
+      <ArrivalsBanner transports={pricing.transports} rows={rows} today={parisToday()} />
       <StockGrid rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
     </>
   );

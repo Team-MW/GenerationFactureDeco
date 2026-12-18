@@ -1,14 +1,16 @@
 "use client";
 
-import { CalendarPlus, Check, Copy, PackageCheck, Pencil, Plus, Search, Share2, Trash2, Undo2, X } from "lucide-react";
+import { modelLabel, modelTitle } from "@/lib/orders/models";
+import { CalendarPlus, Check, ClipboardCheck, Copy, PackageCheck, Pencil, Plus, Search, Share2, Trash2, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { adjustStock, cancelSupplierOrder, createArticle, orderFromSupplier, receiveTransport, saveTransport, setArrivalItem } from "@/app/commandes/actions";
+import { adjustStock, cancelSupplierOrder, createArticle, orderFromSupplier, saveTransport, setArrivalItem } from "@/app/commandes/actions";
 import type { Transport } from "@/lib/orders/pricing";
 import { toast } from "@/lib/client";
 import { toOrder, type StockRow, type Waiter } from "@/lib/orders/stock";
 import { Card, CardHeader, buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
+import { ArrivalBadge, ArrivalCheckModal } from "./ArrivalCheck";
 import { useAction } from "./OrderActions";
 import { inputClass } from "./bits";
 
@@ -55,7 +57,7 @@ export interface CatalogItem {
   category?: string;
 }
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const itemLabel = (item: CatalogItem) => [item.name, item.dimensions, item.color].filter(Boolean).join(" · ");
+const itemLabel = (item: CatalogItem) => modelLabel(item);
 
 const amount = (text: string) => Number(text.replace(/\s/g, "").replace(",", ".")) || 0;
 const unique = (values: (string | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b, "fr"));
@@ -264,7 +266,8 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   // Arrivage choisi par fournisseur : "" = sans date, identifiant d'un arrivage à venir, ou NEW (date + prix du camion à saisir).
-  const [dock, setDock] = useState<Record<string, string>>({});
+  // Arrivage en cours de contrôle (ce qui est arrivé, ce qui manque).
+  const [checking, setChecking] = useState<string | null>(null);
   const [arrival, setArrival] = useState<Record<string, { choice: string; date: string; cost: string }>>({});
   const { pending, run } = useAction();
   // Quantités corrigées à la main (identifiant d'article → saisie) ; sinon, ce que les clients attendent.
@@ -325,7 +328,7 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
               {list.map((row) => (
                 <li key={row.id} className="flex flex-wrap items-start gap-3 px-4 py-3" data-article={row.name}>
                   <div className="min-w-0 flex-1 basis-64">
-                    <p className="font-medium text-slate-900">{row.name}</p>
+                    <p className="font-medium text-slate-900">{modelTitle(row)}</p>
                     {specs(row).length ? (
                       <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-700">
                         {specs(row).map(([label, value]) => (
@@ -433,13 +436,16 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
         const pieces = list.reduce((total, line) => total + line.qty, 0);
         return (
           <Card key={transport.id} className="overflow-hidden">
+            <div className="px-4 pt-3">
+              <ArrivalBadge transport={transport} today={today} />
+            </div>
             <CardHeader title={`Arrivage ${transport.number.replace(/^Arrivage\s+/i, "")}`} hint={`${transport.date ? `Prévu le ${frDate(transport.date)}` : "Date non renseignée"} · ${pieces} pièce${pieces > 1 ? "s" : ""}${transport.cost > 0 ? "" : " · prix du camion à renseigner dans Transports"}`} />
             <ul className="divide-y divide-slate-100" data-arrivage={transport.number}>
               {list.map(({ row, qty }) => (
                 <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3" data-article={row.name}>
                   <div className="min-w-0 flex-1 basis-64">
                     <p className="font-medium text-slate-900">
-                      <span className="tabular">{qty} ×</span> {row.name}
+                      <span className="tabular">{qty} ×</span> {modelTitle(row)}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-600">{[row.supplier || "Fournisseur non renseigné", ...specs(row).map(([label, value]) => `${label} ${value}`)].join(" · ")}</p>
                     {(waiters[row.id] ?? []).length ? <p className="mt-0.5 text-xs text-slate-500">Pour {(waiters[row.id] ?? []).map((waiter) => waiter.customer).join(", ")}</p> : null}
@@ -474,20 +480,8 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
                   </button>
                 )}
               </div>
-              <div className="w-36 shrink-0"><select className={inputClass} aria-label={`Dépôt d'arrivée de ${transport.number}`} value={dock[transport.id] ?? ""} onChange={(e) => setDock((all) => ({ ...all, [transport.id]: e.target.value }))}>
-                <option value="">Arrive à…</option>
-                <option value="portet">Portet</option>
-                <option value="mirail">Mirail</option>
-              </select></div>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={async () => {
-                  if (await confirmDialog({ title: `${transport.number} est arrivé ?`, message: `Les ${pieces} pièce${pieces > 1 ? "s" : ""} affichées ici, et les autres produits de ce camion s'il y en a, vont entrer en stock. Celles attendues par des clients leur seront réservées.`, confirmLabel: "Entrer en stock" })) run(() => receiveTransport(transport.id, dock[transport.id] ?? ""), "Arrivage entré en stock");
-                }}
-                className={buttonPrimary}
-              >
-                <PackageCheck size={16} /> Arrivé : entrer en stock
+              <button type="button" disabled={pieces === 0} onClick={() => setChecking(transport.id)} className={buttonPrimary}>
+                <ClipboardCheck size={16} /> Contrôler l&apos;arrivage
               </button>
             </div>
           </Card>
@@ -502,7 +496,7 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
               <li key={row.id} className="flex flex-wrap items-center gap-3 px-4 py-3" data-article={row.name}>
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="font-medium text-slate-900">
-                    <span className="tabular">{row.onOrder} ×</span> {row.name}
+                    <span className="tabular">{row.onOrder} ×</span> {modelTitle(row)}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600">
                     {[row.supplier || "Fournisseur non renseigné", ...specs(row).map(([label, value]) => `${label} ${value}`)].join(" · ")}
@@ -535,6 +529,7 @@ export default function SupplierOrders({ rows, waiters, companyName, today, arri
         <Pencil size={13} className="mt-0.5 shrink-0" />
         Un article arrive ici dès qu&apos;un bon de commande contient un produit hors stock. Pour corriger une référence, un tissu ou un fournisseur, ouvrez la fiche du produit dans Stock.
       </p>
+      {checking && arrivals.some((t) => t.id === checking) ? <ArrivalCheckModal key={checking} transport={arrivals.find((t) => t.id === checking)!} rows={rows} today={today} onClose={() => setChecking(null)} /> : null}
     </div>
   );
 }

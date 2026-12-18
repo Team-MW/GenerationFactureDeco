@@ -9,6 +9,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
+import { configSummary, groupModels, modelOf } from "@/lib/orders/models";
 import type { PhotoIndex } from "@/lib/orders/photos";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import type { StockRow } from "@/lib/orders/stock";
@@ -320,28 +321,19 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
 }
 
 /**
- * Vue simple du stock : les produits regroupés par modèle, une ligne par variante (configuration, tissu et
- * couleur, fournisseur) avec uniquement les quantités. Les prix et les coûts restent dans la vue détaillée.
+ * Vue simple du stock : les produits regroupés par modèle (« Canapé Orion », « Lit Aristo » : voir `lib/orders/models.ts`),
+ * une ligne de détail par version (angle droit ou gauche, 3+2+1, taille, tissu et couleur, fournisseur).
  */
 function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals, photos }: { photos: PhotoIndex; engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
-  const groups = useMemo(() => {
-    const map = new Map<string, { name: string; category: string; rows: StockRow[] }>();
-    for (const row of list) {
-      const key = `${row.category}|${row.name.toLowerCase()}`;
-      const group = map.get(key) ?? { name: row.name, category: row.category, rows: [] };
-      group.rows.push(row);
-      map.set(key, group);
-    }
-    const variant = (a: StockRow, b: StockRow) => a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr", { numeric: true }) || a.supplier.localeCompare(b.supplier, "fr");
-    return [...map.values()].map((group) => ({ ...group, rows: group.rows.sort(variant) })).sort((a, b) => a.category.localeCompare(b.category, "fr") || a.name.localeCompare(b.name, "fr"));
-  }, [list]);
+  // Un bloc par modèle (« Canapé Orion ») : angle, salon 3+2+1, pouf et coloris en sont les lignes de détail.
+  const groups = useMemo(() => groupModels(list), [list]);
   const head = "px-3 py-2 font-medium";
   return (
     <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
       <table className="w-full min-w-[1400px] border-collapse text-[15px]">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
-            <th scope="col" className={head}>Variante</th>
+            <th scope="col" className={head}>Détail</th>
             <th scope="col" className={head}>Tissu / couleur</th>
             <th scope="col" className={head}>Fournisseur</th>
             <th scope="col" className={`${head} text-right`} title="Pièces en stock, prêtes à être vendues">En stock</th>
@@ -357,20 +349,31 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
           </tr>
         </thead>
         {groups.map((group) => {
-          const pieces = group.rows.reduce((t, r) => t + r.stock, 0);
-          const shown = group.rows.reduce((t, r) => t + Math.min(r.showroom, r.stock), 0);
+          const pieces = group.items.reduce((t, { row }) => t + row.stock, 0);
+          const shown = group.items.reduce((t, { row }) => t + Math.min(row.showroom, row.stock), 0);
+          // Pièces par version : « Angle droit 12 · Angle gauche 9 · 3+2+1 4 ».
+          const summary = configSummary(group, (row) => row.stock);
           return (
-            <tbody key={`${group.category}|${group.name}`} className="divide-y divide-slate-100 border-t border-slate-200">
+            <tbody key={group.key} data-modele={group.title} className="divide-y divide-slate-100 border-t border-slate-200">
               <tr className="bg-slate-50/80">
                 <th scope="rowgroup" colSpan={13} className="px-3 py-2 text-left">
-                  <span className="text-[17px] font-semibold text-slate-900">{group.name}</span>
+                  <span className="text-[17px] font-semibold text-slate-900">{group.title}</span>
                   <span className="ml-2 text-xs font-normal text-slate-500">
-                    {group.category || "Sans catégorie"} · {group.rows.length} variante{group.rows.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
+                    {group.items.length} version{group.items.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
                     {shown ? ` dont ${shown} au showroom` : ""}
                   </span>
+                  {summary.length > 1 ? (
+                    <span data-resume-versions className="ml-3 inline-flex flex-wrap gap-1.5 align-middle">
+                      {summary.map(([label, count]) => (
+                        <span key={label} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${count ? "border-slate-300 bg-white text-slate-800" : "border-slate-200 bg-white text-slate-400"}`}>
+                          {label} <span className="tabular font-semibold">{count}</span>
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </th>
               </tr>
-              {group.rows.map((article) =>
+              {group.items.map(({ row: article, info }) =>
                 editing === article.id ? (
                   <tr key={article.id}>
                     <td colSpan={13} className="p-0">
@@ -382,7 +385,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                     <td className="py-1.5 pl-6 pr-3">
                       <div className="flex items-center gap-1">
                         <ProductPhoto id={article.id} name={[article.name, article.dimensions, article.color].filter(Boolean).join(" ")} version={photos[article.id]} />
-                        <span className="ml-1 whitespace-nowrap text-slate-900" title={article.reference || undefined}>{article.dimensions || "Standard"}</span>
+                        <span data-detail className="ml-1 whitespace-nowrap text-slate-900" title={[article.name, article.category, article.reference].filter(Boolean).join(" · ")}>{info.detail || "Standard"}</span>
                         <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                           <Pencil size={13} />
                         </button>
@@ -509,8 +512,10 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   const categories = useMemo(() => [...new Set(rows.map((a) => a.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const suppliers = useMemo(() => [...new Set(rows.map((a) => a.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const fabrics = useMemo(() => [...new Set(rows.map((a) => a.fabric).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
+  // Modèle de chaque produit (« Canapé Orion » + son détail), calculé une fois.
+  const models = useMemo(() => new Map(rows.map((row) => [row.id, modelOf(row)])), [rows]);
   const list = useMemo(() => {
-    // Chaque mot saisi doit se retrouver dans le nom, la catégorie, les dimensions, le coloris ou la référence.
+    // Chaque mot saisi doit se retrouver dans le nom, le type de meuble, la catégorie, les dimensions, le coloris ou la référence.
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
     const filtered = rows
       .filter((a) => !category || (category === NONE ? !a.category : a.category === category))
@@ -521,10 +526,11 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
       .filter((a) => (!place ? true : place === "aucun" ? !a.location : a.location === place || a.location === "both"))
       .filter((a) => (only === "stock" ? a.stock > 0 : only === "rupture" ? a.stock === 0 : only === "attente" ? a.waiting > 0 : only === "prix" ? a.price === 0 : only === "achat" ? a.cost === 0 : true))
       .filter((a) => {
-        const text = normalize(`${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier} ${a.fabric} ${a.colorCode} ${a.orientation} ${locationLabel(a.location)}`);
+        const text = normalize(`${models.get(a.id)?.title ?? ""} ${a.name} ${a.category} ${a.dimensions} ${a.color} ${a.reference} ${a.supplier} ${a.fabric} ${a.colorCode} ${a.orientation} ${locationLabel(a.location)}`);
         return words.every((w) => text.includes(w));
       });
-    const byName = (a: StockRow, b: StockRow) => a.name.localeCompare(b.name, "fr") || a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr");
+    const titleOf = (row: StockRow) => models.get(row.id)?.title ?? row.name;
+    const byName = (a: StockRow, b: StockRow) => titleOf(a).localeCompare(titleOf(b), "fr") || a.dimensions.localeCompare(b.dimensions, "fr", { numeric: true }) || a.color.localeCompare(b.color, "fr");
     const compare = (a: StockRow, b: StockRow) => {
       if (sort.key === "name") return byName(a, b);
       if (sort.key === "category") return a.category.localeCompare(b.category, "fr") || byName(a, b);
@@ -536,7 +542,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
       return a[sort.key] - b[sort.key] || byName(a, b);
     };
     return filtered.sort((a, b) => (sort.desc ? -compare(a, b) : compare(a, b)));
-  }, [rows, query, category, supplier, fabric, missing, place, only, sort, proposals]);
+  }, [rows, models, query, category, supplier, fabric, missing, place, only, sort, proposals]);
 
   const units = rows.reduce((t, a) => t + a.stock, 0);
   const reserved = rows.reduce((t, a) => t + a.reserved, 0);
@@ -596,7 +602,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-3 md:px-4">
           <div className="relative min-w-[220px] flex-1">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : nom, catégorie, coloris, référence…" aria-label="Rechercher dans le stock" className={`${inputClass} pl-9`} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : canapé Teddy, lit 160, coloris, référence…" aria-label="Rechercher dans le stock" className={`${inputClass} pl-9`} />
           </div>
           <button type="button" data-reduire onClick={toggleCompact} aria-expanded={!compact} className={buttonSecondary} title={compact ? "Afficher les chiffres, les filtres et les boutons" : "Ne garder que la barre de recherche"}>
             {compact ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {compact ? `Afficher les filtres${hidden ? ` (${hidden} actif${hidden > 1 ? "s" : ""})` : ""}` : "Réduire"}
@@ -779,7 +785,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
                     <tr key={article.id} className="hover:bg-slate-50/70">
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-slate-900">{article.name}</span>
+                          <span data-titre className="font-medium text-slate-900" title={article.name}>{models.get(article.id)?.title ?? article.name}</span>
                           <button
                             type="button"
                             onClick={() => {
@@ -792,7 +798,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
                             <Pencil size={13} />
                           </button>
                         </div>
-                        {article.dimensions || article.color ? <div className="text-xs text-slate-600">{[article.dimensions, article.color].filter(Boolean).join(" · ")}</div> : null}
+                        {models.get(article.id)?.detail || article.color ? <div className="text-xs text-slate-600">{[models.get(article.id)?.detail, article.color].filter(Boolean).join(" · ")}</div> : null}
                         {article.location ? <div className="mt-0.5"><span data-local className="whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">{locationLabel(article.location)}</span></div> : null}
                         {article.reference ? <div className="tabular max-w-[340px] truncate text-[11px] text-slate-400">{article.reference}</div> : null}
                       </td>

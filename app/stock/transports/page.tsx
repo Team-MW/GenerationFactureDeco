@@ -1,6 +1,7 @@
 import TransportsBoard from "@/components/orders/TransportsBoard";
 import { PageHeader } from "@/components/ui";
 import { getPricing } from "@/lib/orders/charges";
+import { parisToday } from "@/lib/orders/logic";
 import { stockRows } from "@/lib/orders/stock";
 import { loadDb } from "@/lib/orders/store";
 
@@ -12,8 +13,8 @@ export default async function TransportsPage() {
   const [db, pricing] = await Promise.all([loadDb(), getPricing()]);
   return (
     <>
-      <PageHeader title="Transports" subtitle="Chaque camion ou conteneur, les articles qu'il a livrés et la part de transport qui revient à chacun" />
-      <TransportsBoard rows={stockRows(db, pricing.transports)} pricing={pricing} />
+      <PageHeader title="Transports" subtitle="Les arrivages attendus à contrôler, puis chaque camion arrivé avec ses articles et sa part de transport" />
+      <TransportsBoard rows={stockRows(db, pricing.transports)} pricing={pricing} today={parisToday()} />
     </>
   );
 }
