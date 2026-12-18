@@ -20,6 +20,6 @@ export const GET = () => answer(getPlan);
 
 export const PUT = (request: Request) =>
   answer(async () => {
-    const body = (await request.json().catch(() => null)) as { version?: unknown; items?: unknown } | null;
-    return savePlan(Number(body?.version) || 0, body?.items);
+    const body = (await request.json().catch(() => null)) as { version?: unknown } | null;
+    return savePlan(Number(body?.version) || 0, body);
   });

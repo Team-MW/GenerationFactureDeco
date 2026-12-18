@@ -56,3 +56,9 @@ Une personne au statut « Intérimaire » peut porter une liste `days` (dates pr
 remplace la semaine type, les périodes de présence et l'alternance : hors de ces dates, la personne n'est pas au planning et rien
 ne se répète. Un intérimaire n'a pas de pôle à choisir mais un rôle (`job` : « Travaux »…) ; il est rangé dans la section
 « Intérimaires », créée toute seule. Modifier un de ces jours depuis la semaine change directement la liste (`setShift` dans `actions.ts`).
+
+## En direct sur la maquette 3D
+
+`/magasin` (bouton « En direct ») lit ce planning, sans jamais le modifier : `lib/magasin-equipe.ts` et `app/api/magasin/equipe/route.ts`.
+Les présences affichées sont donc celles prévues ici. La place de chacun dans le magasin et ses pauses sont posées à la main sur la
+maquette, rangées à part (`deco_settings`, clé `magasin_equipe`) et effacées le lendemain ; seule la place habituelle est gardée.

@@ -54,3 +54,5 @@ Capture d*.png
 # Plan de la maquette 3D (sans base de données)
 data/magasin_plan.json
 data/magasin_plan_test.json
+data/magasin_equipe.json
+data/magasin_equipe_test.json
