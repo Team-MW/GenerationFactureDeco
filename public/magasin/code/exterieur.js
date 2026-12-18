@@ -39,7 +39,16 @@ deco({nofoot:1,noshadow:1},g=>{const w=0xd9dadb,y=G0+.002,l=(a,b,x,z,r)=>g.box(a
  const f=(x,z,r)=>g.at(x,0,z,r,g=>{g.box(.18,.01,2.6,0,y,0,'paint',w);g.geo(slab('fleche',s=>{s.moveTo(-.45,0);s.lineTo(.45,0);s.lineTo(0,1.6)},.01,.001),'paint',w,0,y,-1.3)});f(-15,-19.3,PI/2);f(-26,-20.6,-PI/2);f(-2,-19.3,PI/2);f(-28,-34.5,PI/2);f(12.5,-5,0);f(15.5,5,PI);f(12.5,12,0);
  g.box(2.4,.008,3.6,-4,G0,-12.9,'paint',0x2a5ea3)});
 // ---------- véhicules ----------
-const cars=[[-40.6,-24.3,0,0x9aa0a7],[-35.3,-24.6,PI,0xe9ebed],[-24.7,-24.4,0,0x7f8d9b,1],[-22,-24.3,0,0xe6e8ea],[-14.1,-24.4,PI,0xb5babf],[-8.8,-24.5,0,0x3f454c,1],[-6.1,-24.4,0,0x1a1c20],[-3.5,-24.4,0,0x33383f],[-11.4,-29.3,PI,0xc3c7cb],[-19.4,-29.4,0,0x8f2028],[1.8,-29.3,PI,0xe9ebed],[-36.5,-12.9,PI/2,0xf1f2f3],[-42,-12.9,PI/2,0x2b3036],[-7.6,-13,PI,0x4a5057,1],[4.8,-13,PI,0x17191d],[12.2,-22,.1,0x16181c],[12.5,-16.5,0,0xdfe2e4],[7.4,15.6,.1,0xe9ebed],[4.9,16,-.05,0x8fb2d4],[2.5,15.8,.05,0xd9a520]];
+const cars=[[-40.6,-24.3,0,0x9aa0a7],[-35.3,-24.6,PI,0xe9ebed],[-24.7,-24.4,0,0x7f8d9b,1],[-22,-24.3,0,0xe6e8ea],[-14.1,-24.4,PI,0xb5babf],[-8.8,-24.5,0,0x3f454c,1],[-6.1,-24.4,0,0x1a1c20],[-3.5,-24.4,0,0x33383f],[-11.4,-29.3,PI,0xc3c7cb],[-19.4,-29.4,0,0x8f2028],[1.8,-29.3,PI,0xe9ebed],[-36.5,-12.9,PI/2,0xf1f2f3],[-42,-12.9,PI/2,0x2b3036],[12.2,-22,.1,0x16181c],[12.5,-16.5,0,0xdfe2e4],[7.4,15.6,.1,0xe9ebed],[4.9,16,-.05,0x8fb2d4],[2.5,15.8,.05,0xd9a520]];
+// ces deux voitures laissent la place aux camions quand le direct est ouvert
+deco({devant:1},g=>{g.at(-7.6,G0,-13,PI,g=>auto(g,0x4a5057,{suv:1}));g.at(4.8,G0,-13,PI,g=>auto(g,0x17191d))});
+// ---------- quai des camions (direct) ----------
+// la cabine regarde la route ; l'arrière du camion est à z = -12.9, devant la vitrine
+const bache=(t,fond,encre)=>(c,w,h)=>{c.fillStyle=fond;c.fillRect(0,0,w,h);c.fillStyle=encre;c.textAlign='center';c.textBaseline='middle';let z=h*.42;do{c.font=`900 ${z}px Archivo,"Arial Black",sans-serif`;z-=3}while(c.measureText(t).width>w*.88&&z>12);c.fillText(t,w/2,h/2)};
+W.camion=(sc,x,o)=>{const g=new Item('',{nofoot:1}),L=o.petit?5.5:o.long?7.2:6,z=o.petit?-15.68:-12.9-L+.4,q=new T.Group();g.at(x,G0,z,PI,g=>o.petit?fourgon(g,o.c):camion(g,L,o.long?2.7:2.45,o.c));q.add(g.build(sc));
+ const w=o.petit?2.5:L-.5,h=o.petit?.62:1.2,m=Kit.pic(bache(o.t,o.f,o.e),512,Math.round(512*h/w),false);for(const s of[-1,1]){const p=new T.Mesh(new T.PlaneGeometry(w,h),m);p.position.set(x+s*(o.petit?1.022:1.162),G0+(o.petit?1.28:2.25),o.petit?-14.2:z+L/2-.4);p.rotation.y=s*PI/2;q.add(p)}
+ sc.add(q);return{g:q,m,x,haut:o.petit?2.5:3.6,quad:(b=>[x,(-12.9+b)/2,1.17,(-12.9-b)/2,0])(o.petit?-18.4:z-2.25)}};
+W.quai=sc=>{const g=new Item('',{nofoot:1}),Y=0xf0d21e;g.box(20.4,.3,10.6,-.2,G0-.3,-15.95,'paint',0x3d4147);for(const x of[-9.6,-5.5,-1.5,2.7,6.9])g.box(.12,.012,7.6,x,G0,-16.6,'paint',Y);g.box(16.6,.012,.12,-1.35,G0,-12.8,'paint',Y);return g.build(sc)};
 deco({},g=>{for(const[x,z,r,c,s]of cars)g.at(x,G0,z,r,g=>auto(g,c,{suv:s}));
  g.at(-30,G0,-29.4,0,g=>fourgon(g));g.at(-38,G0,-29.6,PI,g=>fourgon(g));g.at(6.8,G0,-29.5,-PI/2,g=>fourgon(g));g.at(-41,G0,-35,PI/2,g=>camion(g,8,2.6,0xb9b7b0));g.at(4,G0,-36,PI/2,g=>camion(g,5,2.2,0xe9e7e0));g.at(-33,G0,-37,PI/2,g=>camion(g,4.4,2.2,0xeef0f1));
  // bac, chevalet, panneaux

@@ -31,7 +31,7 @@ async function start(){
  for(const[i,f,t]of[[1,'bazar','Salle 1 : bazar'],[2,'showroom','Salle 2 : canapés et salle à manger'],[3,'literie','Salle 3 : literie et canapés'],[4,'tapis','Salle des tapis']]){prog(8+i*17,t);await wait();W[f]()}
  prog(80,'Façade et parking');await wait();const outside=W.facade().concat(Exterieur());
  prog(86,'Assemblage');await wait();
- const pickables=[],by={};const ceil=new T.Group();scene.add(ceil);for(const d of W.decor)d.build(d.o.haut?ceil:scene);
+ const pickables=[],by={};const ceil=new T.Group();scene.add(ceil);for(const d of W.decor){const g=d.build(d.o.haut?ceil:scene);if(d.o.devant)W.devant=g}
  for(const it of W.items){it.g=it.build(scene);pickables.push(it.g);by[it.ref]=it;const b=it.box=new T.Box3().setFromObject(it.g);it.ctr=b.getCenter(new T.Vector3())}
  const extra=(m,w,h,x,y,z,r,tilt)=>{const e=new T.Mesh(new T.PlaneGeometry(w,h),m);e.position.set(x,y,z);e.rotation.set(tilt||0,r,0,'YXZ');e.receiveShadow=true;scene.add(e);const b=new T.Mesh(new T.BoxGeometry(w+.03,h+.03,.03),new T.MeshStandardMaterial({color:0xe7e0d5,clippingPlanes:m.clippingPlanes}));b.position.z=-.018;e.add(b);return e};
  for(const a of walls.extra)extra(...a);
@@ -82,19 +82,19 @@ async function start(){
   v.set((a+b)/2,(c+d)/2-.03,.5).unproject(c2).sub(p);const s=-p.y/v.y;t.set(p.x+v.x*s,0,p.z+v.z*s);p=fit(dir,t,P)}return[p,t]}
  const pts=(b,h=1.2)=>{const a=[];for(const x of[b.x0,b.x1])for(const z of[b.z0,b.z1])for(const y of[0,h])a.push(new T.Vector3(x,y,z));return a};
  const ALL=[...pts({x0:-30.2,x1:-11.6,z0:-13.7,z1:-11},1),...pts(W.S1),...pts(W.S2),...pts(W.S3)];
- const HAUT=[new T.Vector3(-30,7,-13.7),new T.Vector3(-11.6,7,-13.7)];
+ const QUAI=pts({x0:-10.4,x1:10,z0:-21.2,z1:-11},3.4),HAUT=[new T.Vector3(-25,5,-13.7),new T.Vector3(-2,9,-20)];
  function fly(p,t,now){if(now||still.matches){cam.position.copy(p);ctl.target.copy(t);ctl.update();draw();return}const p0=cam.position.clone(),t0=ctl.target.clone(),s=performance.now();anim=n=>{const k=Math.min(1,(n-s)/900),q=k*k*(3-2*k);cam.position.lerpVectors(p0,p,q);ctl.target.lerpVectors(t0,t,q);ctl.update();draw();if(k>=1)anim=null}}
  function setWalk(on){if(direct)direct.taille(on);const was=mode=='walk';if(on==was&&ceil.visible==on)return;ceil.visible=out.visible=on;capG.visible=!on;Kit.setCut(on?99:1.2);sun.intensity=on?.28:1.5;hemi.intensity=on?.5:.3;R.toneMappingExposure=on?.94:1.04;ctl.enabled=!on;document.body.classList.toggle('walking',on);R.shadowMap.needsUpdate=true}
  const press=()=>{for(const[i,k]of[['v3d','3d'],['vtop','top'],['vwalk','walk']])$(i).setAttribute('aria-pressed',k==mode);document.querySelectorAll('#rooms [data-room]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.room==room));document.querySelectorAll('#items section').forEach(s=>s.hidden=room&&+s.dataset.room!=room)};const marqueSel=()=>document.querySelectorAll('#items [data-r]').forEach(b=>{const on=b.dataset.r===sel;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  function view(m,r=room,now){endTour();setWalk(false);mode=m;room=r;cam.fov=32;cam.updateProjectionMatrix();press();const o=r&&W.rooms[r-1],b=o?o.b:null,t=b?new T.Vector3((b.x0+b.x1)/2,0,(b.z0+b.z1)/2+(m=='3d'?.6:0)):new T.Vector3(-10.8,0,m=='3d'?6:5.3),port=cam.aspect<.95;
-  fly(...frame(m=='top'?new T.Vector3(0,1,.001):new T.Vector3(port?-.1:.14,1,port?.55:.62),t,b?pts(b):direct&&direct.on&&m=='3d'?ALL.concat(HAUT):ALL),now)}
+  fly(...frame(m=='top'?new T.Vector3(0,1,.001):new T.Vector3(port?-.1:.14,1,port?.55:.62),t,b?pts(b):direct&&direct.on?ALL.concat(QUAI,m=='3d'?HAUT:[]):ALL),now)}
  // obstacles et chemins
  const gs=.1,GX=-46,GZ=-42,gw=700,gh=780,occ=new Uint8Array(gw*gh),occ0=new Uint8Array(gw*gh).fill(1),mur=new Uint8Array(gw*gh).fill(1);
  const marque=(A,[X,Z,w,h,r],m,fn)=>{w+=m;h+=m;const c=Math.cos(r),s=Math.sin(r),ex=Math.abs(c)*w+Math.abs(s)*h,ez=Math.abs(s)*w+Math.abs(c)*h;for(let j=Math.max(0,Math.ceil((Z-ez-GZ)/gs));j<=Math.min(gh-1,(Z+ez-GZ)/gs);j++)for(let i=Math.max(0,Math.ceil((X-ex-GX)/gs));i<=Math.min(gw-1,(X+ex-GX)/gs);i++){const x=GX+i*gs-X,z=GZ+j*gs-Z;if(Math.abs(c*x-s*z)<=w+1e-6&&Math.abs(s*x+c*z)<=h+1e-6)fn?fn(A[j*gw+i]):A[j*gw+i]=1}};
  {const N0=W.N-.35,dans=(x,z,R0,dehors)=>{const inB=(b)=>x>b.x0+R0&&x<b.x1-R0&&z>b.z0+R0&&z<b.z1-R0;return inB(W.S1)||inB({x0:-12.5,x1:-7,z0:W.N,z1:W.EN.z1})||inB(W.S2)||inB({x0:W.ME.x0,x1:-7,z0:W.ME.z0,z1:W.ME.z1})||inB(W.S3)||inB(W.R4)||inB(W.AL)||(x>-18.75&&x<-17.65&&z>4.8&&z<5.8)||(x>-14.2&&x<-12.4&&z>4.8&&z<5.6)||(x>-24.3&&x<-23.1&&z>10&&z<11)||(x>-6&&x<-1.65&&z>10&&z<11)||dehors&&((x>-45&&x<22.5&&z>-41&&z<N0)||(x>8.6&&x<22.5&&z>-41&&z<34)||(x>.45&&x<22.5&&z>10.9&&z<21.5)||(x>-19.5&&x<-17.65&&z>-12&&z<-9.8))};
   for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const x=GX+i*gs,z=GZ+j*gs;if(dans(x,z,.13,1))occ0[j*gw+i]=0;if(dans(x,z,0))mur[j*gw+i]=0}
   for(const[a,b,c,d,h]of FS)if(h>=.14){const q=[(a+c)/2,(b+d)/2,(c-a)/2,(d-b)/2,0];marque(occ0,q,.13);marque(mur,q,0)}}
- function obstacles(){occ.set(occ0);for(const o of W.items)if(!o.off)for(const f of o.feet)if(f[4]>=.14)marque(occ,quad(o,f),.13)}
+ function obstacles(){occ.set(occ0);for(const o of W.items)if(!o.off)for(const f of o.feet)if(f[4]>=.14)marque(occ,quad(o,f),.13);if(direct)for(const q of direct.quads())marque(occ,q,.13)}
  const dansMur=o=>{let n=0;for(const f of o.feet)marque(mur,quad(o,f),0,v=>{n+=v});return n};for(const o of W.items)o.mur0=dansMur(o);
  // deux empreintes se touchent-elles ? (axes séparateurs, avec 6 cm de tolérance)
  const touche=(p,q)=>{const t=.06;for(const r of[p[4],q[4]])for(const a of[r,r+Math.PI/2]){const ux=Math.cos(a),uz=-Math.sin(a),e=m=>Math.max(0,m[2]-t/2)*Math.abs(ux*Math.cos(m[4])-uz*Math.sin(m[4]))+Math.max(0,m[3]-t/2)*Math.abs(ux*Math.sin(m[4])+uz*Math.cos(m[4]));if(Math.abs((p[0]-q[0])*ux+(p[1]-q[1])*uz)>=e(p)+e(q))return false}return true};
@@ -219,7 +219,7 @@ async function start(){
   if(dirty){dirty=false;R.render(scene,cam);drawTags()}}
  let lw=0;const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();if(Math.abs(w-lw)>2&&mode!='walk'&&!sel)view(mode,room,true);lw=w;draw()});ro.observe(stage);
  {const p=await saved;applique(p);if(p.error)dire("Le plan enregistré n'a pas pu être lu : voici la disposition d'origine.",6000)}refait();ref0=JSON.stringify(etat());
- direct=Direct({T,Kit,$,API,scene,cam,ctl,R,stage,W,draw,near,rm,salle,esc,dire,cast,ray,sol,still,mob,by,fly,fit,pts,setWalk,endTour,press,etatVue:()=>({mode,room,tour}),vue:(m,r)=>{view(m,r)},choisit:()=>select(null),sort3d:()=>{if(mode=='walk')view('3d',0)},pose:m=>{mode=m;press()}});
+ direct=Direct({T,Kit,$,API,scene,cam,ctl,R,stage,W,draw,near,rm,obstacles,salle,esc,dire,cast,ray,sol,still,mob,by,fly,fit,pts,setWalk,endTour,press,etatVue:()=>({mode,room,tour}),vue:(m,r)=>{view(m,r)},choisit:()=>select(null),sort3d:()=>{if(mode=='walk')view('3d',0)},pose:m=>{mode=m;press()}});
  ceil.visible=false;R.shadowMap.needsUpdate=true;view('3d',0,true);R.setAnimationLoop(step);prog(100,'');setTimeout(()=>{$('load').remove();document.body.classList.add('ready')},60);
 }
 start().catch(e=>{console.error(e);if($('load'))fail()});

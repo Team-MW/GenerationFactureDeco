@@ -1,6 +1,10 @@
 import { readDoc, writeDoc } from "./magasin";
 import { expandEvents, isISODate, makeResolver, occurrencesOn, rangeDays, startOfWeek, addDays, statusLabel, type Kind } from "./planning/logic";
 import { planningState } from "./planning/store";
+import { isPickup } from "./orders/logic";
+import { loadDb } from "./orders/store";
+import { getSav } from "./sav/store";
+import { inTour } from "./sav/types";
 import { StoreError } from "./supabase";
 
 /**
@@ -52,13 +56,29 @@ async function load(day: string): Promise<TeamDoc> {
   return doc;
 }
 
+/** Tournée du jour, comme dans l'espace Livreur : seulement des nombres, aucune donnée client. Null si elle est illisible. */
+async function tourOf(date: string) {
+  try {
+    const [{ orders }, sav] = await Promise.all([loadDb(), getSav()]);
+    const stops = orders.filter((order) => order.scheduledDate === date && !isPickup(order) && order.status !== "cancelled");
+    const visits = sav.tickets.filter((ticket) => inTour(ticket, date));
+    return {
+      total: stops.length + visits.length,
+      done: stops.filter((order) => order.status === "done").length + visits.filter((ticket) => ticket.status === "terminee").length,
+    };
+  } catch (error) {
+    console.error("[magasin]", error);
+    return null;
+  }
+}
+
 /** Ce que la maquette affiche pour une date (aujourd'hui par défaut). */
 export async function teamState(wanted?: string | null) {
   const { day: today, seconds } = parisNow();
   const date = isISODate(wanted) ? wanted : today;
   const monday = startOfWeek(date);
   const sunday = addDays(monday, 6);
-  const [planning, doc] = await Promise.all([planningState(monday, sunday), load(today)]);
+  const [planning, doc, tour] = await Promise.all([planningState(monday, sunday), load(today), tourOf(date)]);
   const resolve = makeResolver(planning);
   const poles = new Map(planning.poles.map((pole) => [pole.id, pole]));
   // Une maladie n'a pas à s'afficher sur le plan du magasin : seulement « absent ».
@@ -94,11 +114,12 @@ export async function teamState(wanted?: string | null) {
       category: event.category,
       start: event.start_time,
       end: event.end_time,
+      carrier: event.category === "arrivage" ? (event.details?.transporteur ?? "") : "",
       place: event.location || event.details?.depot || "",
       status: event.category === "arrivage" ? (event.details?.statut ?? "prevu") : "",
       team: planning.staff.filter((line) => line.event_id === event.id && line.date === origDate).map((line) => names.get(line.employee_id)).filter(Boolean),
     }));
-  return { today, date, now: seconds, people, events, places: date === today ? doc.now : {}, log: date === today ? doc.log : [], fixed: doc.fixed };
+  return { today, date, now: seconds, people, events, tour, places: date === today ? doc.now : {}, log: date === today ? doc.log : [], fixed: doc.fixed };
 }
 
 /** Change la place ou la pause d'une personne, puis renvoie l'état du jour. */
