@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, dimensionsWithSide, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
-import type { Article, Db, Order, OrderInput, VariantInput } from "./types";
+import type { Article, Db, Order, OrderEditInput, OrderInput, VariantInput } from "./types";
 
 /** Briques communes à la création d'articles et de commandes (utilisées par les actions et par la simulation). */
 
@@ -244,6 +244,132 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   if (scheduledDate) log(order, `${mode === "retrait" ? "Retrait planifié" : "Livraison programmée"} le ${frDate(scheduledDate)}`);
   db.orders.push(order);
   return order;
+}
+
+/**
+ * Corrige un bon déjà créé (articles, prix, quantités, réduction, livraison, observations) et rend la liste de ce qui a changé.
+ * Le stock suit : une pièce retirée du bon y revient, une pièce ajoutée en sort si elle est disponible, sinon la ligne passe
+ * « en attente ». Les encaissements ne sont jamais touchés. Liste vide = rien n'a changé.
+ */
+export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems: CostItem[] = [], transports: Transport[] = []): string[] {
+  if (order.status === "cancelled") throw new UserError("Ce bon est annulé : il ne peut plus être modifié.");
+  if (!Array.isArray(input?.lines) || input.lines.length === 0) throw new UserError("Gardez au moins un article sur le bon. Pour tout retirer, annulez le bon.");
+  if (input.lines.length > 60) throw new UserError("Trop d'articles sur ce bon.");
+  const before = orderTotals(order).total;
+  const changes: string[] = [];
+  let stockChanged = false;
+  const articleOf = (articleId: string) => db.articles.find((a) => a.id === articleId);
+  const trucks = transportTotals(db.articles, transports);
+  const resolved = (article: Article): Article => {
+    const entry = article.truckId ? trucks.get(article.truckId) : undefined;
+    return entry && entry.units > 0 ? { ...article, truckCost: entry.transport.cost, truckUnits: entry.units } : article;
+  };
+
+  const kept = new Set<string>();
+  const next: Order["lines"] = input.lines.map((entry) => {
+    const quantity = parseQuantity(entry.quantity);
+    if (entry.id) {
+      const line = order.lines.find((l) => l.id === entry.id);
+      if (!line || kept.has(line.id)) throw new UserError("Ce bon a changé entre-temps : rechargez la page et recommencez.");
+      kept.add(line.id);
+      const unitPrice = parsePrice(entry.unitPrice, `Prix de « ${line.name} »`);
+      if (unitPrice <= 0) throw new UserError(`Indiquez le prix de « ${line.name} ».`);
+      if (unitPrice !== line.unitPrice) {
+        changes.push(`prix de ${line.name} : ${euros(line.unitPrice)} → ${euros(unitPrice)}`);
+        line.unitPrice = unitPrice;
+      }
+      if (quantity !== line.quantity) {
+        changes.push(`quantité de ${line.name} : ${line.quantity} → ${quantity}`);
+        stockChanged = true;
+        if (line.reserved) {
+          const article = articleOf(line.articleId);
+          const more = quantity - line.quantity;
+          if (more < 0) {
+            if (article) article.stock += -more;
+          } else if (article && article.stock >= more) {
+            article.stock -= more;
+          } else {
+            // Pas assez de pièces pour la nouvelle quantité : la ligne rend les siennes et repasse en attente.
+            if (article) article.stock += line.quantity;
+            line.reserved = false;
+          }
+        }
+        line.quantity = quantity;
+      }
+      return line;
+    }
+    const article = articleOf(String(entry.articleId ?? ""));
+    if (!article) throw new UserError("Un article ajouté n'existe plus dans le stock.");
+    const unitPrice = parsePrice(entry.unitPrice, `Prix de « ${articleLabel(article)} »`);
+    if (unitPrice <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
+    const reserved = article.stock >= quantity;
+    if (reserved) article.stock -= quantity;
+    stockChanged = true;
+    changes.push(`ajout de ${quantity} × ${articleLabel(article)} à ${euros(unitPrice)}`);
+    return {
+      id: id(),
+      articleId: article.id,
+      name: articleLabel(article),
+      reference: article.reference,
+      unitPrice,
+      unitCost: unitCost(resolved(article), costItems),
+      salesRate: costBreakdown(article, costItems).salesRate,
+      quantity,
+      reserved,
+    };
+  });
+  for (const line of order.lines) {
+    if (kept.has(line.id)) continue;
+    if (line.reserved) {
+      const article = articleOf(line.articleId);
+      if (article) article.stock += line.quantity;
+    }
+    stockChanged = true;
+    changes.push(`retrait de ${line.quantity} × ${line.name}`);
+  }
+  order.lines = next;
+
+  const discount = { type: input.discount?.type === "amount" ? ("amount" as const) : ("percent" as const), value: Math.max(0, round2(Number(input.discount?.value) || 0)) };
+  const discountText = (d: Order["discount"]) => (d.value > 0 ? (d.type === "percent" ? `${d.value} %` : euros(d.value)) : "aucune");
+  if (discountText(discount) !== discountText(order.discount)) {
+    changes.push(`réduction : ${discountText(order.discount)} → ${discountText(discount)}`);
+    order.discount = discount;
+  }
+
+  const mode = input.delivery?.mode;
+  if (!mode || !(mode in DELIVERY_MODES)) throw new UserError("Choisissez un mode de livraison.");
+  if (mode !== "retrait" && (!order.customer.address || !order.customer.city)) {
+    throw new UserError("Pour une livraison, il faut l'adresse et la ville du client : complétez d'abord ses coordonnées.");
+  }
+  const delivery = {
+    mode,
+    // Le tarif d'origine est gardé tant que la formule ne change pas.
+    basePrice: mode === order.delivery.mode ? order.delivery.basePrice : DELIVERY_MODES[mode].price,
+    adjustment: mode === "retrait" ? 0 : round2(Number(input.delivery.adjustment) || 0),
+    offered: mode !== "retrait" && Boolean(input.delivery.offered),
+  };
+  const deliveryText = (d: Order["delivery"]) => `${DELIVERY_MODES[d.mode].label}${d.mode === "retrait" ? "" : d.offered ? " offerte" : ` à ${euros(Math.max(0, d.basePrice + d.adjustment))}`}`;
+  if (JSON.stringify(delivery) !== JSON.stringify({ mode: order.delivery.mode, basePrice: order.delivery.basePrice, adjustment: order.delivery.adjustment, offered: order.delivery.offered })) {
+    changes.push(`livraison : ${deliveryText(order.delivery)} → ${deliveryText(delivery)}`);
+    order.delivery = { ...order.delivery, ...delivery };
+  }
+
+  const observations = clean(input.observations, 500);
+  if (observations !== order.observations) {
+    changes.push("observations modifiées");
+    order.observations = observations;
+  }
+  if (changes.length === 0) return changes;
+
+  const after = orderTotals(order).total;
+  log(order, `Bon modifié : ${changes.join(" ; ")}${after !== before ? `. Total ${euros(before)} → ${euros(after)}` : ""}`);
+  if (stockChanged && order.status === "active" && order.prepared) {
+    order.prepared = false;
+    order.preparedAt = null;
+    log(order, "Articles modifiés : la commande est à préparer de nouveau");
+  }
+  if (order.paid > after + 0.005) log(order, `Le client a déjà réglé ${euros(order.paid)}, soit ${euros(round2(order.paid - after))} de plus que le nouveau total`);
+  return changes;
 }
 
 /**

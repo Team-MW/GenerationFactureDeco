@@ -4,10 +4,10 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
-import { UserError, articleFields, clean, costFields, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
+import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
-import type { Article, ArticleInput, Db, Order, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
+import type { Article, ArticleInput, Db, Order, OrderEditInput, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
 import { landedCost, priceAfterCost, withTransports } from "@/lib/orders/pricing";
@@ -826,6 +826,24 @@ export async function createOrder(input: OrderInput) {
       }
     }
     return orderId;
+  });
+}
+
+/**
+ * Corrige un bon déjà créé, même imprimé ou envoyé : articles, prix à l'unité, quantités, réduction, livraison, observations.
+ * Le bon, la facture et les totaux suivent ; le stock libéré sert ensuite les autres commandes en attente.
+ */
+export async function updateOrder(orderId: string, input: OrderEditInput) {
+  return run(async () => {
+    const pricing = await getPricing().catch(() => null);
+    const changes = await mutate((db) => {
+      const list = editOrder(db, findOrder(db, orderId), input, pricing?.costItems ?? [], pricing?.transports ?? []);
+      if (list.length) allocate(db);
+      return list;
+    });
+    // Un retrait devenu livraison : l'adresse est cherchée pour la tournée (jamais bloquant).
+    if (changes.length) await locate(orderId).catch(() => undefined);
+    return { changed: changes.length };
   });
 }
 

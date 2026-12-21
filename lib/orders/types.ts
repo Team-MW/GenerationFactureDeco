@@ -245,6 +245,22 @@ export interface Db {
 }
 
 /** Données envoyées par le formulaire de création d'un bon de commande. */
+/** Correction d'un bon déjà créé : les lignes telles qu'elles doivent être, la réduction, la livraison et les observations. */
+export interface OrderEditInput {
+  lines: {
+    /** Ligne déjà sur le bon… */
+    id?: string;
+    /** …ou article du stock à ajouter. */
+    articleId?: string;
+    /** Prix à l'unité TTC pour ce bon. */
+    unitPrice: number;
+    quantity: number;
+  }[];
+  discount: Discount;
+  delivery: { mode: DeliveryMode; adjustment: number; offered: boolean };
+  observations: string;
+}
+
 export interface OrderInput {
   shop: ShopId;
   observations: string;

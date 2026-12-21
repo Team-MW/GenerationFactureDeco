@@ -10,10 +10,11 @@ import PrintButton from "@/components/orders/PrintButton";
 import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/orders/OrderActions";
+import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, bonDate, parisDate, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -24,8 +25,15 @@ const when = (iso: string) =>
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const order = (await loadDb()).orders.find((o) => o.id === id) ?? (await loadDbFresh()).orders.find((o) => o.id === id);
+  let db = await loadDb();
+  let order = db.orders.find((o) => o.id === id);
+  if (!order) {
+    db = await loadDbFresh();
+    order = db.orders.find((o) => o.id === id);
+  }
   if (!order) notFound();
+  // Articles du stock qu'on peut ajouter en corrigeant le bon.
+  const editArticles: EditArticle[] = order.status === "cancelled" ? [] : db.articles.map((a) => ({ id: a.id, label: articleLabel(a), reference: a.reference, price: a.price, stock: a.stock }));
   const totals = orderTotals(order);
   const mode = DELIVERY_MODES[order.delivery.mode];
   const pickup = isPickup(order);
@@ -59,6 +67,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         </div>
         <div className="flex flex-wrap gap-2">
           <PrintButton href={`/api/commandes/${order.id}/bl`} label="Imprimer le bon" />
+          <OrderEdit order={order} articles={editArticles} />
           <InvoiceButton orderId={order.id} number={order.invoice?.number ?? null} customer={order.customer.name} cancelled={order.status === "cancelled"} />
           <Link href={`/clients/${order.id}`} className={buttonSecondary}>
             <Users size={16} /> Fiche client
@@ -176,7 +185,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 </a>
               </div>
             </CardHeader>
-            <iframe src={`/api/commandes/${order.id}/bl#view=FitH&toolbar=1`} title={`Bon de commande ${order.number}`} className="mt-3 h-[640px] w-full border-t border-slate-100 bg-slate-100" />
+            <iframe key={order.history.length} src={`/api/commandes/${order.id}/bl?v=${order.history.length}#view=FitH&toolbar=1`} title={`Bon de commande ${order.number}`} className="mt-3 h-[640px] w-full border-t border-slate-100 bg-slate-100" />
           </Card>
         </div>
 
