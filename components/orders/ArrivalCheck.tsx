@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CalendarClock, Check, ClipboardCheck, Minus, PackageCheck, Plus, Truck, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronUp, ClipboardCheck, Minus, PackageCheck, Plus, Truck, Users, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { checkInTransport, postponeTransport } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
@@ -257,15 +257,28 @@ export function ArrivalCheckModal({ transport, rows, today, onClose }: { transpo
   );
 }
 
+/** Rappels réduits sur cet appareil : identifiants des arrivages qui étaient à contrôler quand on a réduit. */
+const COLLAPSED_KEY = "stock-arrivages-reduits";
+
 /**
  * Rappel en haut du Stock : dès que la date d'un arrivage est atteinte, « le stock est bien arrivé ? ».
  * Oui → contrôle de l'arrivage (ce qui est arrivé, ce qui manque). Pas encore → nouvelle date, le rappel reviendra.
+ * Le bloc se réduit en une ligne ; il se rouvre tout seul dès qu'un nouvel arrivage est à contrôler.
  */
 export function ArrivalsBanner({ transports, rows, today }: { transports: Transport[]; rows: StockRow[]; today: string }) {
   const { pending, run } = useAction();
   const [checking, setChecking] = useState<string | null>(null);
   const [postponing, setPostponing] = useState<string | null>(null);
   const [date, setDate] = useState(() => addDays(today, 1));
+  const [reduced, setReduced] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+      if (Array.isArray(saved)) setReduced(saved.filter((id): id is string => typeof id === "string"));
+    } catch {
+      // Stockage du navigateur indisponible : le bloc reste simplement ouvert.
+    }
+  }, []);
   const arrivals = useMemo(() => expectedArrivals(transports).filter((t) => (t.items?.length ?? 0) > 0), [transports]);
   const total = (transport: Transport) => (transport.items ?? []).reduce((sum, item) => sum + item.qty, 0);
   const due = arrivals.filter((t) => arrivalStatus(t, today).due);
@@ -273,9 +286,52 @@ export function ArrivalsBanner({ transports, rows, today }: { transports: Transp
   const open = checking ? transports.find((t) => t.id === checking && t.expected) : undefined;
   if (arrivals.length === 0) return null;
 
+  // Réduit tant que tous les arrivages à contrôler étaient déjà là au moment de réduire.
+  const collapsed = due.length > 0 && due.every((t) => reduced.includes(t.id));
+  const collapse = (on: boolean) => {
+    const ids = on ? due.map((t) => t.id) : [];
+    setReduced(ids);
+    if (on) setPostponing(null);
+    try {
+      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(ids));
+    } catch {
+      // Sans stockage, le choix vaut seulement jusqu'au prochain chargement de la page.
+    }
+  };
+  const count = `${due.length} arrivage${due.length > 1 ? "s" : ""} à contrôler`;
+
   return (
     <section className="mb-4 space-y-2" aria-label="Arrivages" data-arrivages>
-      {due.map((transport) => {
+      {collapsed ? (
+        <button
+          type="button"
+          data-afficher-arrivages
+          aria-expanded={false}
+          onClick={() => collapse(false)}
+          className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-left text-sm transition hover:bg-amber-100"
+        >
+          <Truck size={16} className="shrink-0 text-amber-600" />
+          <span className="font-semibold text-slate-900">{count}</span>
+          <span className="text-slate-700">
+            · {pieces(due.reduce((sum, t) => sum + total(t), 0))}
+            {next.length > 0 ? ` · ${next.length} à venir` : ""}
+          </span>
+          <span className="ml-auto inline-flex items-center gap-1 font-medium text-slate-800">
+            Afficher <ChevronDown size={16} />
+          </span>
+        </button>
+      ) : null}
+
+      {!collapsed && due.length > 0 ? (
+        <div className="flex items-center justify-between gap-2 px-1">
+          <p className="text-sm font-medium text-slate-700">{count}</p>
+          <button type="button" data-reduire-arrivages aria-expanded onClick={() => collapse(true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-slate-700 transition hover:bg-slate-200/60">
+            Réduire <ChevronUp size={16} />
+          </button>
+        </div>
+      ) : null}
+
+      {(collapsed ? [] : due).map((transport) => {
         const status = arrivalStatus(transport, today);
         return (
           <div key={transport.id} data-arrivage-du={transport.number} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
@@ -344,7 +400,7 @@ export function ArrivalsBanner({ transports, rows, today }: { transports: Transp
         );
       })}
 
-      {next.length > 0 ? (
+      {next.length > 0 && !collapsed ? (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm" data-prochains-arrivages>
           <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
             <CalendarClock size={16} className="text-slate-400" /> Prochains arrivages
