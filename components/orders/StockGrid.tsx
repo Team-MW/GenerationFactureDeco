@@ -144,7 +144,7 @@ function SalePrice({ article, proposal }: { article: StockRow; proposal: PricePr
           display={article.price > 0 ? <span className={`font-semibold ${below ? "text-rose-700" : "text-slate-900"}`}>{eur(article.price)}</span> : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">À définir</span>}
         />
       </div>
-      {below ? <div data-sous-plancher className="pr-2 text-right text-[11px] font-medium text-rose-700">sous le plancher : vente à perte</div> : null}
+      {below ? <div data-sous-plancher className="ml-auto max-w-[7.5rem] whitespace-normal pr-2 text-right text-[11px] font-medium leading-tight text-rose-700">sous le plancher : vente à perte</div> : null}
     </>
   );
 }
@@ -327,10 +327,11 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
 function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals, photos }: { photos: PhotoIndex; engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
   // Un bloc par modèle (« Canapé Orion ») : angle, salon 3+2+1, pouf et coloris en sont les lignes de détail.
   const groups = useMemo(() => groupModels(list), [list]);
-  const head = "px-3 py-2 font-medium";
+  // Colonnes serrées : les 13 colonnes tiennent dans 1 290 px (écran de bureau, menu ouvert), sans défiler vers la droite.
+  const head = "px-1.5 py-2 font-medium";
   return (
     <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
-      <table className="w-full min-w-[1400px] border-collapse text-[15px]">
+      <table data-tableau-modeles className="w-full min-w-[1120px] border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
             <th scope="col" className={head}>Détail</th>
@@ -382,10 +383,10 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                   </tr>
                 ) : (
                   <tr key={article.id} className="hover:bg-slate-50/70">
-                    <td className="py-1.5 pl-6 pr-3">
-                      <div className="flex items-center gap-1">
+                    <td className="py-1.5 pl-4 pr-1.5">
+                      <div className="flex max-w-[21rem] items-center gap-1">
                         <ProductPhoto id={article.id} name={[article.name, article.dimensions, article.color].filter(Boolean).join(" ")} version={photos[article.id]} />
-                        <span data-detail className="ml-1 whitespace-nowrap text-slate-900" title={[article.name, article.category, article.reference].filter(Boolean).join(" · ")}>{info.detail || "Standard"}</span>
+                        <span data-detail className="ml-1 min-w-[8rem] text-slate-900" title={[article.name, article.category, article.reference].filter(Boolean).join(" · ")}>{info.detail || "Standard"}</span>
                         <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                           <Pencil size={13} />
                         </button>
@@ -393,9 +394,11 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                         {article.location ? <span data-local className="whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">{locationLabel(article.location)}</span> : null}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{article.color || <span className="text-slate-300">—</span>}</td>
-                    <td className="px-3 py-1.5 text-slate-700">{article.supplier || <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">à renseigner</span>}</td>
-                    <td data-en-stock className="tabular px-3 py-1">
+                    <td className="px-1.5 py-1.5 text-slate-700">
+                      <div className="max-w-[11rem]">{article.color || <span className="text-slate-300">—</span>}</div>
+                    </td>
+                    <td className="max-w-[9rem] px-1.5 py-1.5 text-slate-700">{article.supplier || <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">à renseigner</span>}</td>
+                    <td data-en-stock className="tabular px-1.5 py-1">
                       <div className="flex">
                         <QuickEdit
                           value={article.stock}
@@ -406,21 +409,21 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                         />
                       </div>
                     </td>
-                    <td className="tabular whitespace-nowrap px-3 py-1">
+                    <td className="tabular whitespace-nowrap px-1.5 py-1">
                       <div className="flex">
                         <QuickEdit decimal value={article.cost} label={`Prix d'achat de ${article.name} ${article.dimensions} ${article.color}`} done="Prix d'achat enregistré" save={(next) => setArticleCost(article.id, "cost", next)} display={article.cost > 0 ? <span className="text-slate-900">{eur(article.cost)}</span> : <span className="text-slate-300">—</span>} />
                       </div>
                     </td>
-                    <PriceCells article={article} proposal={proposals.get(article.id)} pad="px-3 py-1" />
-                    <td className="tabular whitespace-nowrap px-3 py-1">
+                    <PriceCells article={article} proposal={proposals.get(article.id)} pad="px-1.5 py-1" />
+                    <td className="tabular whitespace-nowrap px-1.5 py-1">
                       <SalePrice article={article} proposal={proposals.get(article.id)} />
                     </td>
-                    <td className={`tabular px-3 py-1.5 text-right ${article.showroom ? "text-slate-900" : "text-slate-300"}`}>{Math.min(article.showroom, article.stock) || "—"}</td>
-                    <td className={`tabular px-3 py-1.5 text-right ${article.stock - Math.min(article.showroom, article.stock) ? "text-slate-900" : "text-slate-300"}`}>{article.stock - Math.min(article.showroom, article.stock) || "—"}</td>
-                    <td className={`tabular px-3 py-1.5 text-right ${article.reserved ? "font-semibold text-slate-900" : "text-slate-300"}`}>{article.reserved || "—"}</td>
-                    <td className={`tabular px-3 py-1.5 text-right ${article.waiting ? "font-semibold text-amber-700" : "text-slate-300"}`}>{article.waiting || "—"}</td>
-                    <td className="px-3 py-1">
-                      <StockEntry article={article} />
+                    <td className={`tabular px-1.5 py-1.5 text-right ${article.showroom ? "text-slate-900" : "text-slate-300"}`}>{Math.min(article.showroom, article.stock) || "—"}</td>
+                    <td className={`tabular px-1.5 py-1.5 text-right ${article.stock - Math.min(article.showroom, article.stock) ? "text-slate-900" : "text-slate-300"}`}>{article.stock - Math.min(article.showroom, article.stock) || "—"}</td>
+                    <td className={`tabular px-1.5 py-1.5 text-right ${article.reserved ? "font-semibold text-slate-900" : "text-slate-300"}`}>{article.reserved || "—"}</td>
+                    <td className={`tabular px-1.5 py-1.5 text-right ${article.waiting ? "font-semibold text-amber-700" : "text-slate-300"}`}>{article.waiting || "—"}</td>
+                    <td className="px-1.5 py-1">
+                      <StockEntry article={article} compact />
                     </td>
                   </tr>
                 ),

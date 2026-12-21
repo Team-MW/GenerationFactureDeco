@@ -370,7 +370,8 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
   );
 }
 
-export function StockEntry({ article }: { article: StockRow }) {
+/** `compact` : case plus étroite (petite saisie, bouton « + » sans texte) pour les tableaux à beaucoup de colonnes. */
+export function StockEntry({ article, compact = false }: { article: StockRow; compact?: boolean }) {
   const { pending, run } = useAction();
   const [quantity, setQuantity] = useState("");
   const apply = (sign: 1 | -1) => {
@@ -386,9 +387,10 @@ export function StockEntry({ article }: { article: StockRow }) {
     );
   };
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={`flex items-center ${compact ? "gap-1" : "gap-1.5"}`}>
       <input
-        className={`${inputClass} w-20 text-center`}
+        className={`${inputClass} text-center ${compact ? "shrink-0 px-1" : "w-20"}`}
+        style={compact ? { width: "3.5rem" } : undefined}
         inputMode="numeric"
         placeholder="Qté"
         aria-label={`Quantité à ajouter ou retirer pour ${article.name}`}
@@ -396,10 +398,10 @@ export function StockEntry({ article }: { article: StockRow }) {
         onChange={(e) => setQuantity(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && apply(1)}
       />
-      <button type="button" disabled={pending || !quantity} onClick={() => apply(1)} className={`${buttonPrimary} px-3`} title="Entrée de stock">
-        <Plus size={16} /> <span className="hidden lg:inline">Entrée</span>
+      <button type="button" disabled={pending || !quantity} onClick={() => apply(1)} className={`${buttonPrimary} ${compact ? "px-2" : "px-3"}`} title="Entrée de stock" aria-label={`Ajouter au stock de ${article.name}`}>
+        <Plus size={16} /> {compact ? null : <span className="hidden lg:inline">Entrée</span>}
       </button>
-      <button type="button" disabled={pending || !quantity} onClick={() => apply(-1)} className={`${buttonSecondary} px-3`} title="Sortie / correction" aria-label={`Retirer du stock de ${article.name}`}>
+      <button type="button" disabled={pending || !quantity} onClick={() => apply(-1)} className={`${buttonSecondary} ${compact ? "px-2.5" : "px-3"}`} title="Sortie / correction" aria-label={`Retirer du stock de ${article.name}`}>
         −
       </button>
     </div>
