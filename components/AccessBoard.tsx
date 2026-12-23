@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, Loader2, Lock, Minus, Trash2 } from "lucide-react";
+import { Check, Copy, Loader2, Lock, Minus, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteUserAccount, setUserAccess } from "@/app/parametres/acces/actions";
+import { createUserAccount, deleteUserAccount, setUserAccess } from "@/app/parametres/acces/actions";
 import { toast } from "@/lib/client";
 import { PROFILES, SECTIONS, profileOf, writeAccess, type Access, type SectionKey } from "@/lib/roles";
 import { confirmDialog } from "./ConfirmDialog";
 import { inputClass } from "./orders/bits";
+import { buttonPrimary, buttonSecondary } from "./ui";
 
 export interface Person {
   id: string;
@@ -175,6 +176,146 @@ function Row({ person }: { person: Person }) {
   );
 }
 
+/** Mot de passe facile à dicter : 4 groupes de 4 caractères, sans les caractères qui se confondent (0/O, 1/l/I). */
+function newPassword(): string {
+  const letters = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const random = crypto.getRandomValues(new Uint32Array(16));
+  return [0, 4, 8, 12].map((from) => Array.from(random.slice(from, from + 4), (n) => letters[n % letters.length]).join("")).join("-");
+}
+
+const label = "mb-1 block text-xs font-medium text-slate-600";
+
+/** Ajouter une personne : prénom, e-mail, mot de passe et profil. Le compte est créé tout de suite. */
+function AddPerson() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [profile, setProfile] = useState("aucun");
+  const [pending, start] = useTransition();
+  /** Compte qui vient d'être créé : ses identifiants restent affichés pour être transmis à la personne. */
+  const [created, setCreated] = useState<{ name: string; email: string; password: string } | null>(null);
+
+  const show = () => {
+    setCreated(null);
+    setPassword(newPassword());
+    setOpen(true);
+  };
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    start(async () => {
+      const result = await createUserAccount({ name, email, password, profile });
+      if (!result.ok) return void toast(result.error, "error");
+      setCreated({ name: name.trim(), email: email.trim().toLowerCase(), password });
+      setOpen(false);
+      setName("");
+      setEmail("");
+      setPassword("");
+      setProfile("aucun");
+      toast(`Accès de ${name.trim()} créé`);
+      router.refresh();
+    });
+  };
+  const copy = async () => {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(`Logiciel DECOSHOP\nE-mail : ${created.email}\nMot de passe : ${created.password}`);
+      toast("Identifiants copiés");
+    } catch {
+      toast("La copie n'a pas marché : notez les identifiants à la main.", "error");
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {created ? (
+        <div data-compte-cree role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold">Accès de {created.name} créé. Donnez-lui ces identifiants :</p>
+            <button type="button" onClick={() => setCreated(null)} aria-label="Fermer" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-emerald-700 hover:bg-emerald-100">
+              <X size={15} />
+            </button>
+          </div>
+          <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
+            <dt className="text-emerald-800">E-mail</dt>
+            <dd className="break-all font-medium">{created.email}</dd>
+            <dt className="text-emerald-800">Mot de passe</dt>
+            <dd className="break-all font-mono font-medium">{created.password}</dd>
+          </dl>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={copy} className={buttonSecondary}>
+              <Copy size={15} /> Copier les identifiants
+            </button>
+            <span className="text-xs text-emerald-800">Le mot de passe ne sera plus affiché ensuite : notez-le maintenant.</span>
+          </div>
+        </div>
+      ) : null}
+
+      {open ? (
+        <form data-ajout-personne onSubmit={submit} className="rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-slate-900">Ajouter une personne</h2>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Fermer" className="grid h-7 w-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+              <X size={15} />
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <label htmlFor="ajout-nom" className={label}>
+                Prénom (et nom)
+              </label>
+              <input id="ajout-nom" className={inputClass} value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required autoFocus autoComplete="off" placeholder="Ex. Karim" />
+            </div>
+            <div>
+              <label htmlFor="ajout-email" className={label}>
+                Adresse e-mail
+              </label>
+              <input id="ajout-email" type="email" className={inputClass} value={email} onChange={(event) => setEmail(event.target.value)} maxLength={120} required autoComplete="off" placeholder="prenom@exemple.fr" />
+            </div>
+            <div>
+              <label htmlFor="ajout-passe" className={label}>
+                Mot de passe (15 caractères au moins)
+              </label>
+              <div className="flex gap-2">
+                <input id="ajout-passe" className={`${inputClass} font-mono`} value={password} onChange={(event) => setPassword(event.target.value)} minLength={15} maxLength={72} required autoComplete="off" spellCheck={false} />
+                <button type="button" onClick={() => setPassword(newPassword())} title="Proposer un autre mot de passe" aria-label="Générer un autre mot de passe" className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+                  <RefreshCw size={15} />
+                </button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="ajout-profil" className={label}>
+                Profil
+              </label>
+              <select id="ajout-profil" className={inputClass} value={profile} onChange={(event) => setProfile(event.target.value)}>
+                {PROFILES.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={pending} className={buttonPrimary}>
+              {pending ? <Loader2 size={15} className="animate-spin" /> : <UserPlus size={15} />} Créer l&apos;accès
+            </button>
+            <button type="button" onClick={() => setOpen(false)} disabled={pending} className={buttonSecondary}>
+              Annuler
+            </button>
+            <span className="text-xs text-slate-500">La personne se connectera avec cette adresse e-mail et ce mot de passe. Les cases se règlent ensuite dans le tableau.</span>
+          </div>
+        </form>
+      ) : (
+        <button type="button" data-ajouter-personne onClick={show} className={buttonPrimary}>
+          <UserPlus size={15} /> Ajouter une personne
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Réglage des accès : un tableau « qui a accès à quoi », une ligne par compte, une case à cliquer par espace. */
 export default function AccessBoard({ people }: { people: Person[] }) {
   const direction = people.filter((p) => p.access.all).length;
@@ -219,6 +360,8 @@ export default function AccessBoard({ people }: { people: Person[] }) {
         </p>
       </div>
 
+      <AddPerson />
+
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <table data-tableau-acces className="w-full min-w-[1040px] border-collapse text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
@@ -247,7 +390,7 @@ export default function AccessBoard({ people }: { people: Person[] }) {
         </table>
       </div>
       <p className="text-xs text-slate-500">
-        À savoir : « Stock » montre aussi les prix d&apos;achat et les marges ; « Chiffre d&apos;affaires » ouvre aussi le cockpit des ventes. Les nouveaux comptes se créent dans Clerk.
+        À savoir : « Stock » montre aussi les prix d&apos;achat et les marges ; « Chiffre d&apos;affaires » ouvre aussi le cockpit des ventes.
       </p>
     </div>
   );
