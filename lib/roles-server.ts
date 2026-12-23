@@ -20,6 +20,11 @@ export async function accessOfUser(userId: string, fresh = false): Promise<Acces
     cache.set(userId, { at: Date.now(), access });
     return access;
   } catch (error) {
+    // Compte supprimé (Clerk répond « introuvable ») : plus aucun accès, même s'il en avait un en mémoire.
+    if ((error as { status?: number })?.status === 404) {
+      cache.delete(userId);
+      return NO_ACCESS;
+    }
     // Clerk injoignable : on garde le dernier accès connu ; sans rien de connu, on n'ouvre rien.
     console.error("[acces]", error);
     return known?.access ?? NO_ACCESS;

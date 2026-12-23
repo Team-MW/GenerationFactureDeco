@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, Loader2, Lock, Minus } from "lucide-react";
+import { Check, Loader2, Lock, Minus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { setUserAccess } from "@/app/parametres/acces/actions";
+import { deleteUserAccount, setUserAccess } from "@/app/parametres/acces/actions";
 import { toast } from "@/lib/client";
 import { PROFILES, SECTIONS, profileOf, writeAccess, type Access, type SectionKey } from "@/lib/roles";
+import { confirmDialog } from "./ConfirmDialog";
 import { inputClass } from "./orders/bits";
 
 export interface Person {
@@ -47,6 +48,7 @@ function Row({ person }: { person: Person }) {
   const router = useRouter();
   const [access, setAccess] = useState(person.access);
   const [pending, start] = useTransition();
+  const [removed, setRemoved] = useState(false);
   const profile = profileOf(access);
 
   // Chaque clic est enregistré tout de suite ; en cas d'échec, la case revient à ce qui est vraiment enregistré.
@@ -65,6 +67,25 @@ function Row({ person }: { person: Person }) {
   };
   const toggle = (key: SectionKey) => save({ all: false, sections: access.sections.includes(key) ? access.sections.filter((k) => k !== key) : [...access.sections, key] });
 
+  // Suppression du compte : définitive, donc toujours confirmée avant.
+  const remove = async () => {
+    const sure = await confirmDialog({
+      title: `Supprimer l'accès de ${person.name} ?`,
+      message: `${person.name} (${person.email}) ne pourra plus du tout se connecter au logiciel.\n\nC'est définitif : pour lui redonner un accès, il faudra lui recréer un compte.`,
+      confirmLabel: "Supprimer l'accès",
+      tone: "danger",
+    });
+    if (!sure) return;
+    start(async () => {
+      const result = await deleteUserAccount(person.id);
+      if (!result.ok) return void toast(result.error, "error");
+      setRemoved(true);
+      toast(`Accès de ${person.name} supprimé`);
+      router.refresh();
+    });
+  };
+
+  if (removed) return null;
   return (
     <tr data-compte={person.name} className={`border-t border-slate-100 ${access.all ? "bg-emerald-50/30" : "hover:bg-slate-50/70"}`}>
       <th scope="row" className="sticky left-0 z-[1] bg-white px-3 py-2 text-left font-normal shadow-[1px_0_0_#e2e8f0]">
@@ -135,6 +156,21 @@ function Row({ person }: { person: Person }) {
           </td>
         );
       })}
+      <td className="px-1 py-2 text-center">
+        {person.me ? null : (
+          <button
+            type="button"
+            data-supprimer
+            aria-label={`Supprimer l'accès de ${person.name}`}
+            title="Supprimer l'accès : la personne ne pourra plus se connecter"
+            disabled={pending}
+            onClick={remove}
+            className="mx-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
+      </td>
     </tr>
   );
 }
@@ -177,6 +213,9 @@ export default function AccessBoard({ people }: { people: Person[] }) {
           <span className="inline-flex items-center gap-1.5">
             <Lock size={12} /> « Numéros utiles » : ouverts à tous · « Paramètres » : profil Direction seulement
           </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Trash2 size={12} /> supprimer l&apos;accès : la personne ne peut plus se connecter
+          </span>
         </p>
       </div>
 
@@ -195,6 +234,9 @@ export default function AccessBoard({ people }: { people: Person[] }) {
                   {labelOf(key)}
                 </th>
               ))}
+              <th scope="col" className="w-10 px-1 py-2.5">
+                <span className="sr-only">Supprimer l&apos;accès</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -205,7 +247,7 @@ export default function AccessBoard({ people }: { people: Person[] }) {
         </table>
       </div>
       <p className="text-xs text-slate-500">
-        À savoir : « Stock » montre aussi les prix d&apos;achat et les marges ; « Chiffre d&apos;affaires » ouvre aussi le cockpit des ventes. Les comptes se créent et se suppriment dans Clerk.
+        À savoir : « Stock » montre aussi les prix d&apos;achat et les marges ; « Chiffre d&apos;affaires » ouvre aussi le cockpit des ventes. Les nouveaux comptes se créent dans Clerk.
       </p>
     </div>
   );
