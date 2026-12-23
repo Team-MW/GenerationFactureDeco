@@ -1,4 +1,6 @@
 import SectionShell, { type NavItem } from "@/components/orders/SectionShell";
+import { canOpen } from "@/lib/roles";
+import { currentAccess } from "@/lib/roles-server";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +15,11 @@ const NAV: NavItem[] = [
 ];
 
 export default async function OrdersLayout({ children }: { children: React.ReactNode }) {
+  // Le menu ne propose que ce que ce compte peut ouvrir (le stock, les ventes et les paramètres ont leur propre accès).
+  const access = await currentAccess();
+  const nav = NAV.filter(({ href }) => canOpen(access, href));
   return (
-    <SectionShell companyName={(await getSettings()).companyName} section="Gestion commandes" nav={NAV}>
+    <SectionShell companyName={(await getSettings()).companyName} section="Gestion commandes" nav={nav}>
       {children}
     </SectionShell>
   );

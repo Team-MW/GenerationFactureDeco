@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "./lib/access";
 import { ACCOUNT_PATH, CLERK_ON } from "./lib/clerk";
+import { canOpen, type Access } from "./lib/roles";
+import { accessOfUser, accessWithoutAccounts } from "./lib/roles-server";
 
 const PUBLIC_FILES = new Set(["/icon.png", "/apple-icon.png", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest", "/sw.js", "/chiffre-affaire/manifest.json", "/chiffre-affaire/logo.jpeg", "/api/chiffre-affaire/compte"]);
 
@@ -14,7 +16,20 @@ function isPublic(pathname: string): boolean {
   return pathname.startsWith("/signer/") || pathname.startsWith("/api/signer/");
 }
 
-/** Deuxième barrière : le code d'accès à 4 chiffres. */
+/**
+ * Accès par personne : chacun n'ouvre que les espaces qui lui ont été donnés (voir lib/roles.ts).
+ * Une page refusée renvoie à l'accueil, qui ne montre que les tuiles autorisées ; une API refusée répond 403.
+ */
+function accessGate(access: Access, request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  if (canOpen(access, pathname)) return null;
+  if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Vous n'avez pas accès à cette partie du logiciel." }, { status: 403 });
+  const home = new URL("/", request.url);
+  home.searchParams.set("refus", "1");
+  return NextResponse.redirect(home);
+}
+
+/** Dernière barrière : le code d'accès à 4 chiffres. */
 async function codeGate(request: NextRequest) {
   const password = accessPassword();
   if (!password) return NextResponse.next();
@@ -28,7 +43,7 @@ async function codeGate(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-/** Première barrière : être connecté avec son compte. Ensuite seulement, le code. */
+/** Première barrière : être connecté avec son compte. Ensuite l'accès de ce compte, puis le code. */
 const withAccounts = clerkMiddleware(async (auth, request) => {
   const { pathname, search } = request.nextUrl;
   if (isPublic(pathname)) return NextResponse.next();
@@ -43,14 +58,14 @@ const withAccounts = clerkMiddleware(async (auth, request) => {
   }
   // Déjà connecté : la page de connexion n'a plus rien à montrer.
   if (onAccountPage) return NextResponse.redirect(new URL("/", request.url));
-  return codeGate(request);
+  return accessGate(await accessOfUser(userId), request) ?? codeGate(request);
 });
 
-/** Bloque toute page et toute API tant que la personne n'est pas connectée (compte, puis code d'accès). */
+/** Bloque toute page et toute API tant que la personne n'est pas connectée (compte, accès de ce compte, puis code d'accès). */
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (CLERK_ON) return withAccounts(request, event);
   if (isPublic(request.nextUrl.pathname)) return NextResponse.next();
-  return codeGate(request);
+  return accessGate(accessWithoutAccounts(), request) ?? codeGate(request);
 }
 
 export const config = {

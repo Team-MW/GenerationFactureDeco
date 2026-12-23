@@ -17,6 +17,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CLERK_ON } from "@/lib/clerk";
 import { accessPassword } from "@/lib/access";
+import { canOpen } from "@/lib/roles";
+import { currentAccess } from "@/lib/roles-server";
 import { getSettings } from "@/lib/settings";
 import { TestModeSwitch } from "@/components/TestMode";
 import { currentScope } from "@/lib/orders/store";
@@ -108,9 +110,15 @@ const SPACES = [
   },
 ];
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ refus?: string }> }) {
   const { companyName } = await getSettings();
   const testMode = (await currentScope()) === "test";
+  // Chaque compte ne voit que les espaces qui lui ont été donnés (Paramètres › Accès de l'équipe).
+  const access = await currentAccess();
+  const spaces = SPACES.filter(({ href }) => canOpen(access, href));
+  const refused = (await searchParams).refus === "1";
+  // Compte auquel la direction n'a encore rien donné : il ne voit que ce qui est ouvert à tous (les numéros utiles).
+  const unset = !access.all && access.sections.length === 0;
   return (
     <main className="flex min-h-full flex-col bg-black px-5 py-10 text-white sm:px-10">
       <header className="mx-auto w-full max-w-4xl">
@@ -119,13 +127,23 @@ export default async function HomePage() {
             {companyName}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1">
-            <TestModeSwitch active={testMode} />
-            <Link
-              href="/parametres"
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white"
-            >
-              Paramètres
-            </Link>
+            {access.all ? (
+              <>
+                <TestModeSwitch active={testMode} />
+                <Link
+                  href="/parametres/acces"
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  Accès de l&apos;équipe
+                </Link>
+                <Link
+                  href="/parametres"
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  Paramètres
+                </Link>
+              </>
+            ) : null}
             {CLERK_ON ? (
               <span className="ml-1 inline-flex items-center">
                 <Suspense>
@@ -151,11 +169,21 @@ export default async function HomePage() {
           Espace de gestion
         </p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-5xl">
-          Que souhaitez-vous gérer ?
+          {unset ? "Votre accès n'est pas encore réglé" : "Que souhaitez-vous gérer ?"}
         </h1>
+        {refused && !unset ? (
+          <p data-acces-refuse role="status" className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
+            Cette page ne fait pas partie de vos accès. Voici ce que vous pouvez ouvrir.
+          </p>
+        ) : null}
+        {unset ? (
+          <p data-aucun-acces className="mt-4 max-w-xl text-base leading-relaxed text-neutral-400">
+            Votre compte est bien connecté. Pour l&apos;instant, il n&apos;ouvre que les numéros utiles : demandez à la direction de régler votre accès.
+          </p>
+        ) : null}
 
         <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {SPACES.map(({ href, title, description, icon: Icon, ...rest }) => {
+          {spaces.map(({ href, title, description, icon: Icon, ...rest }) => {
             // Une application à part (pas une page de ce logiciel) s'ouvre par un chargement complet de la page.
             const Tile = ("plain" in rest ? "a" : Link) as typeof Link;
             return (
