@@ -189,7 +189,7 @@ function Cashbox({ order }: { order: Order }) {
             </div>
           </div>
         ) : (
-          <button type="button" onClick={() => setAdding(true)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 underline-offset-2 hover:underline">
+          <button type="button" onClick={() => setAdding(true)} className="mt-1.5 inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-slate-700 underline-offset-2 hover:underline">
             <Plus size={15} /> Ajouter une prestation (s'ajoute au total)
           </button>
         )
@@ -245,7 +245,7 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
               target="_blank"
               rel="noreferrer"
               aria-label={`Ouvrir ${address} dans Waze`}
-              className="mt-1 flex items-start gap-1.5 rounded-lg text-sm font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 active:bg-slate-100"
+              className="flex items-start gap-1.5 rounded-lg py-2 text-sm font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 active:bg-slate-100"
             >
               <Navigation size={15} className="mt-0.5 shrink-0 text-sky-600" /> {address}
             </a>
@@ -323,7 +323,7 @@ function SavStop({ ticket, stop, index, next }: { ticket: SavTicket; stop: TourS
               </span>
             </span>
           </div>
-          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${stop.address} dans Waze`} className="mt-1 flex items-start gap-1.5 rounded-lg text-sm font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 active:bg-slate-100">
+          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${stop.address} dans Waze`} className="flex items-start gap-1.5 rounded-lg py-2 text-sm font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 active:bg-slate-100">
             <Navigation size={15} className="mt-0.5 shrink-0 text-sky-600" /> {stop.address}
           </a>
           <div className="tabular mt-0.5 text-xs text-slate-500">
@@ -573,19 +573,19 @@ export default function DriverBoard({ date, today, orders, visits = [], depot: s
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex flex-1 items-center gap-1">
-          <button type="button" aria-label="Jour précédent" onClick={() => go(addDays(date, -1))} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-0">
+          <button type="button" aria-label="Jour précédent" onClick={() => go(addDays(date, -1))} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
             <ChevronLeft size={18} />
           </button>
           <div className="min-w-0 flex-1 px-2">
-            <div className="truncate text-base font-semibold text-slate-900">{dayLabel(date, today)}</div>
+            <div className="text-base font-semibold leading-tight text-slate-900">{dayLabel(date, today)}</div>
             <div className="text-xs text-slate-500">
               {stops.length === 0 ? "Aucun arrêt" : `${remaining} arrêt${remaining > 1 ? "s" : ""} à faire sur ${stops.length}`}
               {visits.length ? ` · dont ${visits.length} SAV` : ""}
               {trip ? ` · ${trip.distanceKm.toFixed(0)} km · environ ${Math.floor(trip.minutes / 60)} h ${String(trip.minutes % 60).padStart(2, "0")} de route` : ""}
             </div>
           </div>
-          <button type="button" aria-label="Jour suivant" onClick={() => go(addDays(date, 1))} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+          <button type="button" aria-label="Jour suivant" onClick={() => go(addDays(date, 1))} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
             <ChevronRight size={18} />
           </button>
         </div>

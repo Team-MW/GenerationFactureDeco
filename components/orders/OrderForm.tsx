@@ -603,7 +603,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
             </Field>
             <Field label="Acompte versé (€)" className="sm:col-span-2">
               <input className={inputClass} inputMode="decimal" placeholder="0" value={deposit} onChange={(e) => setDeposit(e.target.value)} />
-              <button type="button" onClick={() => setDeposit(String(totals.total))} className="mt-1.5 text-xs font-medium text-slate-600 underline hover:text-slate-900">
+              <button type="button" onClick={() => setDeposit(String(totals.total))} className="mt-0.5 inline-flex min-h-9 items-center text-xs font-medium text-slate-600 underline hover:text-slate-900">
                 Payé en totalité
               </button>
             </Field>

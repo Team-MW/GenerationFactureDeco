@@ -48,20 +48,22 @@ export default async function ImportPage() {
           {retentions.length === 0 ? (
             <p className="px-5 py-8 text-sm text-slate-500">Aucune retenue dans les fichiers importés.</p>
           ) : (
+            <div className="overflow-x-auto">
             <table className="tabular mt-3 w-full text-sm">
               <tbody className="divide-y divide-slate-100 border-t border-slate-100">
                 {retentions.map((r, index) => (
                   <tr key={`${r.ref}-${index}`}>
-                    <td className="px-5 py-2.5 text-slate-600">{dateFr(r.date)}</td>
+                    <td className="whitespace-nowrap py-2.5 pl-4 pr-1 text-slate-600 sm:px-5">{dateFr(r.date)}</td>
                     <td className="px-3 py-2.5">
                       <div className="font-medium text-slate-900">{r.client}</div>
-                      <div className="text-xs text-slate-400">{r.ref}</div>
+                      <div className="break-all text-xs text-slate-400">{r.ref}</div>
                     </td>
-                    <td className="px-5 py-2.5 text-right font-medium text-slate-900">− {eur(r.amount)}</td>
+                    <td className="whitespace-nowrap py-2.5 pl-1 pr-4 text-right font-medium text-slate-900 sm:px-5">− {eur(r.amount)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </Card>
       </div>
