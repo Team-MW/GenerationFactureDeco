@@ -34,20 +34,22 @@ export function ScheduleControl({ order, compact = false }: { order: Order; comp
   const changed = date !== (order.scheduledDate ?? "") || moment !== momentOf(order);
   const pickup = isPickup(order);
   return (
-    <div className={`flex flex-wrap items-end gap-2 ${compact ? "" : "sm:flex-nowrap"}`}>
-      <label className="min-w-[140px] flex-1">
+    // Téléphone : date et heure côte à côte, puis le bouton sur toute la largeur. Écran large : tout sur une ligne.
+    <div className={compact ? "flex flex-wrap items-end gap-2" : "grid grid-cols-2 items-end gap-2 sm:flex sm:flex-nowrap"}>
+      <label className={compact ? "min-w-[140px] flex-1" : "min-w-0 sm:min-w-[140px] sm:flex-1"}>
         <span className="mb-1 block text-xs font-medium text-slate-700">{pickup ? "Date de retrait" : "Date de livraison"}</span>
-        <input type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} />
+        <input type="date" className={`${inputClass} h-[42px] min-w-0 md:h-[38px]`} value={date} onChange={(e) => setDate(e.target.value)} />
       </label>
-      <label className="min-w-[120px] flex-1">
+      <label className={compact ? "min-w-[120px] flex-1" : "min-w-0 sm:min-w-[120px] sm:flex-1"}>
         <span className="mb-1 block text-xs font-medium text-slate-700">Heure</span>
-        <MomentSelect value={moment} onChange={setMoment} />
+        <MomentSelect value={moment} onChange={setMoment} className={`${inputClass} h-[42px] min-w-0 md:h-[38px]`} />
       </label>
+      <div className={compact ? "contents" : "col-span-2 flex gap-2 sm:contents"}>
       <button
         type="button"
         disabled={pending || !date || !changed}
         onClick={() => run(() => scheduleOrder(order.id, date, parseMoment(moment).slot, parseMoment(moment).time), pickup ? "Retrait planifié" : "Livraison programmée")}
-        className={`${buttonPrimary} h-[42px] justify-center md:h-[38px]`}
+        className={`${buttonPrimary} h-[42px] shrink-0 justify-center md:h-[38px] ${compact ? "" : "flex-1 sm:flex-none"}`}
       >
         {pending ? <Loader2 size={16} className="animate-spin" /> : <CalendarClock size={16} />}
         {order.scheduledDate ? "Modifier" : "Programmer"}
@@ -62,11 +64,12 @@ export function ScheduleControl({ order, compact = false }: { order: Order; comp
             setDate("");
             run(() => scheduleOrder(order.id, null, ""), "Date retirée");
           }}
-          className={`${buttonSecondary} h-[42px] md:h-[38px]`}
+          className={`${buttonSecondary} h-[42px] shrink-0 md:h-[38px]`}
         >
           <Undo2 size={16} />
         </button>
       ) : null}
+      </div>
     </div>
   );
 }
@@ -317,7 +320,7 @@ export function CancelControl({ order, full = false }: { order: Order; full?: bo
     );
   }
   return (
-    <div data-annulation className="rounded-lg border border-rose-200 bg-rose-50 p-3 sm:col-span-3">
+    <div data-annulation className="col-span-full rounded-lg border border-rose-200 bg-rose-50 p-3">
       <div className="text-sm font-semibold text-rose-900">Annuler le bon {order.number} ?</div>
       <ul className="mt-1.5 list-disc pl-5 text-sm text-rose-900">
         <li>{pieces > 0 ? `${pieces} pièce${pieces > 1 ? "s" : ""} ${pieces > 1 ? "reviennent" : "revient"} dans le stock.` : "Aucune pièce n'était sortie du stock pour ce bon."}</li>
@@ -357,9 +360,10 @@ export default function OrderActions({ order }: { order: Order }) {
   const complete = isStockComplete(order);
   const pickup = isPickup(order);
   return (
-    <div className="flex flex-col gap-4">
+    // Le nombre de colonnes suit la largeur du cadre (et non de l'écran) : le menu de gauche ne serre plus les boutons.
+    <div className="@container flex flex-col gap-4">
       <ScheduleControl order={order} />
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div data-actions-bon className="grid grid-cols-1 gap-2 @md:grid-cols-2 @2xl:grid-cols-3">
         <button
           type="button"
           disabled={pending}
@@ -372,7 +376,7 @@ export default function OrderActions({ order }: { order: Order }) {
           type="button"
           disabled={pending}
           onClick={() => run(() => completeOrder(order.id), pickup ? "Commande retirée" : "Commande livrée")}
-          className={`${buttonPrimary} justify-center`}
+          className={`${buttonPrimary} order-first justify-center @md:col-span-2 @2xl:order-none @2xl:col-span-1`}
         >
           <Check size={16} /> {pickup ? "Marquer retirée" : "Marquer livrée"}
         </button>

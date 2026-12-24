@@ -3,7 +3,7 @@
 import { AddressInput, PhoneInput, formatPhone } from "../ContactInputs";
 import { emailKey, phoneKey, type KnownCustomer } from "@/lib/customers";
 import Link from "next/link";
-import { CalendarClock, Check, Gift, Hourglass, Loader2, Minus, Plus, Search, Trash2, X } from "lucide-react";
+import { CalendarClock, Check, Gift, Hourglass, Loader2, Minus, Plus, Search, ShoppingBag, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createOrder } from "@/app/commandes/actions";
@@ -103,6 +103,9 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [deliveryPromoValue, setDeliveryPromoValue] = useState("");
   const [date, setDate] = useState("");
   const [moment, setMoment] = useState("");
+  // Retrait immédiat : le client repart avec sa commande, le bon est créé déjà « retiré ».
+  const [pickupNow, setPickupNow] = useState(false);
+  const immediate = mode === "retrait" && pickupNow;
   const [saving, setSaving] = useState(false);
 
   const byId = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
@@ -181,15 +184,16 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       invoice: withInvoice,
       bonDate: bonDate || undefined,
       hideDiscount: hideDiscount && num(discountValue) > 0,
-      scheduledDate: date || null,
-      slot: parseMoment(moment).slot,
-      time: parseMoment(moment).time,
+      scheduledDate: immediate ? null : date || null,
+      slot: immediate ? "" : parseMoment(moment).slot,
+      time: immediate ? "" : parseMoment(moment).time,
+      immediatePickup: immediate,
     };
     setSaving(true);
     const result = await createOrder(input);
     setSaving(false);
     if (!result.ok) return toast(result.error, "error");
-    toast(withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé");
+    toast(`${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${immediate ? " · retrait immédiat noté" : ""}`);
     router.push(`/commandes/${result.data}`);
   };
 
@@ -527,9 +531,44 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
         <Card>
           <CardHeader
             title={mode === "retrait" ? "Programmer le retrait" : "Programmer la livraison"}
-            hint="Facultatif : vous pouvez aussi le faire plus tard depuis l'espace livraison. La date n'est pas imprimée sur le bon."
+            hint={mode === "retrait" ? "Le client repart tout de suite avec sa commande, ou revient la chercher plus tard." : "Facultatif : vous pouvez aussi le faire plus tard depuis l'espace livraison. La date n'est pas imprimée sur le bon."}
           />
           <div className="p-4 md:p-5">
+            {mode === "retrait" ? (
+              <div data-choix-retrait className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    [true, "Retrait immédiat", "Le client repart avec sa commande maintenant", ShoppingBag],
+                    [false, "Retrait plus tard", "Le client revient la chercher", CalendarClock],
+                  ] as const
+                ).map(([value, label, hint, Icon]) => {
+                  const active = pickupNow === value;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      data-retrait={value ? "immediat" : "plus-tard"}
+                      aria-pressed={active}
+                      onClick={() => setPickupNow(value)}
+                      className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition ${active ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-900 hover:border-slate-400"}`}
+                    >
+                      <Icon size={18} className="shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">{label}</span>
+                        <span className={`block text-xs ${active ? "text-neutral-300" : "text-slate-500"}`}>{hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            {immediate ? (
+              <p data-retrait-immediat-note className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+                <Check size={16} className="mt-0.5 shrink-0" strokeWidth={2.5} />
+                <span>Le bon sera créé déjà marqué « Retirée », à la date d&apos;aujourd&apos;hui : rien à programmer ni à préparer.</span>
+              </p>
+            ) : (
+              <>
             <div className="flex flex-wrap gap-2">
               {[
                 ["Aujourd'hui", today],
@@ -591,6 +630,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
               </div>
             ) : (
               <p className="mt-3 text-xs text-slate-500">Sans date, la commande apparaîtra dans « À programmer » de l&apos;espace livraison.</p>
+            )}
+              </>
             )}
           </div>
         </Card>

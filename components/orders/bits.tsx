@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Hourglass } from "lucide-react";
+import { AlertTriangle, Check, Hourglass, PenLine } from "lucide-react";
 import { STAGE_STYLE, hourLabel, isStockComplete, orderStage, stageLabel } from "@/lib/orders/logic";
 import type { Order, Slot } from "@/lib/orders/types";
 
@@ -32,6 +32,23 @@ export function PreparedBadge({ order }: { order: Order }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">
       <Check size={12} strokeWidth={2.5} /> Préparée
+    </span>
+  );
+}
+
+/** Signature du client : « Signé » en vert plein, « Pas signé » en pointillés. Rien sur un bon annulé jamais signé. */
+export function SignedBadge({ order }: { order: Pick<Order, "signature" | "status"> }) {
+  if (order.signature) {
+    return (
+      <span data-signe className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+        <PenLine size={12} strokeWidth={2.4} /> Signé
+      </span>
+    );
+  }
+  if (order.status === "cancelled") return null;
+  return (
+    <span data-pas-signe className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500">
+      <PenLine size={12} /> Pas signé
     </span>
   );
 }

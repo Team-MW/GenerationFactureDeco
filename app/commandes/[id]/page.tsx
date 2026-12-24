@@ -11,7 +11,7 @@ import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, PaymentList, RemoveExtraButton } from "@/components/orders/OrderActions";
 import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
-import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
+import { PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
 import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
@@ -57,6 +57,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <StageBadge order={order} />
             <StockBadge order={order} />
             <PreparedBadge order={order} />
+            <SignedBadge order={order} />
           </div>
           {order.refund ? (
             <p className="mt-2 max-w-xl rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
@@ -65,7 +66,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* Téléphone : deux colonnes de boutons de même largeur. Écran large : à la suite. */}
+        <div data-boutons-bon className="grid grid-cols-2 gap-2 max-sm:[&>a]:px-2.5 max-sm:[&>button]:px-2.5 sm:flex sm:flex-wrap [&>a]:justify-center [&>button]:justify-center">
           <PrintButton href={`/api/commandes/${order.id}/bl`} label="Imprimer le bon" />
           <OrderEdit order={order} articles={editArticles} />
           <InvoiceButton orderId={order.id} number={order.invoice?.number ?? null} customer={order.customer.name} cancelled={order.status === "cancelled"} />
@@ -97,16 +99,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <Card className="overflow-hidden">
             <CardHeader title="Articles" />
             <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
-              {order.lines.map((line) => (
-                <li key={line.id} className="flex items-center gap-3 px-4 py-3 md:px-5">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-slate-900">{line.name}</div>
-                    <div className="tabular text-xs text-slate-500">
-                      {line.reference ? `${line.reference} · ` : ""}
-                      {line.quantity} × {eur(line.unitPrice)}
-                    </div>
-                  </div>
-                  {order.status !== "active" ? null : line.reserved ? (
+              {order.lines.map((line) => {
+                const stock =
+                  order.status !== "active" ? null : line.reserved ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                       <Check size={12} strokeWidth={2.5} /> En stock
                     </span>
@@ -114,10 +109,23 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                       <Hourglass size={12} /> En attente
                     </span>
-                  )}
-                  <div className="tabular w-24 shrink-0 text-right text-sm font-semibold text-slate-900">{eur(line.unitPrice * line.quantity)}</div>
-                </li>
-              ))}
+                  );
+                return (
+                  <li key={line.id} className="flex items-center gap-3 px-4 py-3 md:px-5">
+                    {/* Téléphone : le nom en entier, l'état du stock dessous. Écran large : tout sur une ligne. */}
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words text-sm font-medium text-slate-900 sm:truncate">{line.name}</div>
+                      <div className="tabular break-words text-xs text-slate-500">
+                        {line.reference ? `${line.reference} · ` : ""}
+                        {line.quantity} × {eur(line.unitPrice)}
+                      </div>
+                      {stock ? <div className="mt-1.5 sm:hidden">{stock}</div> : null}
+                    </div>
+                    {stock ? <div className="hidden shrink-0 sm:block">{stock}</div> : null}
+                    <div className="tabular shrink-0 text-right text-sm font-semibold text-slate-900 sm:w-24">{eur(line.unitPrice * line.quantity)}</div>
+                  </li>
+                );
+              })}
               <li className="flex items-center gap-3 px-4 py-3 md:px-5">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium text-slate-900">{mode.label}</div>
@@ -177,14 +185,18 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </Card>
 
           <Card className="overflow-hidden">
-            <CardHeader title="Bon de commande" hint="Généré automatiquement · recto commande, verso conditions générales">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 pt-4 md:px-5">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900">Bon de commande</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Généré automatiquement · recto commande, verso conditions générales</p>
+              </div>
               <div className="flex shrink-0 items-center gap-3">
                 <PrintButton href={`/api/commandes/${order.id}/bl`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-900 underline underline-offset-4 disabled:opacity-50" />
                 <a href={`/api/commandes/${order.id}/bl`} target="_blank" rel="noreferrer" className="text-sm font-medium text-slate-900 underline underline-offset-4">
                   Ouvrir en grand
                 </a>
               </div>
-            </CardHeader>
+            </div>
             <iframe key={order.history.length} src={`/api/commandes/${order.id}/bl?v=${order.history.length}#view=FitH&toolbar=1`} title={`Bon de commande ${order.number}`} className="mt-3 h-[640px] w-full border-t border-slate-100 bg-slate-100" />
           </Card>
         </div>

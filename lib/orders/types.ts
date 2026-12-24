@@ -284,6 +284,8 @@ export interface OrderInput {
   slot: Slot;
   /** Heure prévue (HH:MM), facultative. */
   time?: string;
+  /** Retrait immédiat : le client repart avec sa commande, le bon est créé déjà « retiré » (retrait sur place seulement). */
+  immediatePickup?: boolean;
   /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */
   floa?: { times: number; amount: number } | null;
   /** Ne pas afficher la réduction sur le bon de commande (ni sur la facture créée en même temps). */

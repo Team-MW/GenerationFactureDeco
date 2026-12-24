@@ -809,13 +809,24 @@ export async function createOrder(input: OrderInput) {
         if (order.invoice) order.invoice.at = new Date(`${bonDate}T12:00:00+01:00`).toISOString();
         log(order, `Ancienne fiche saisie après coup : bon${order.invoice ? " et facture" : ""} daté${order.invoice ? "s" : ""} du ${frDate(bonDate)}`);
       }
+      // Retrait immédiat : le client repart avec sa commande, il n'y a rien à programmer ni à préparer.
+      if (input.immediatePickup && isPickup(order)) {
+        order.scheduledDate = bonDate || parisToday();
+        order.slot = "";
+        order.time = "";
+        order.status = "done";
+        order.doneAt = bonDate ? new Date(`${bonDate}T12:00:00+01:00`).toISOString() : now();
+        log(order, "Retrait immédiat : le client est reparti avec sa commande");
+        const missing = order.lines.filter((l) => !l.reserved);
+        if (missing.length) log(order, `Remis sans être compté en stock : ${missing.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
+      }
       return order.id;
     });
     await locate(orderId);
     // E-mails dès la création, si demandé : le bon de commande, et la date de livraison quand elle est déjà fixée.
     // Un échec d'envoi ne bloque jamais la commande.
     if (input.sendEmail && scope === "real" && MAIL_CONFIGURED) {
-      const kinds: EmailKind[] = input.scheduledDate ? ["bon", "programmation"] : ["bon"];
+      const kinds: EmailKind[] = input.scheduledDate && !input.immediatePickup ? ["bon", "programmation"] : ["bon"];
       for (const kind of kinds) {
         try {
           await deliverEmail(orderId, kind);
