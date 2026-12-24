@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
-import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
+import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
@@ -1089,6 +1089,62 @@ export async function addFloaPayment(orderId: string, amount: number, times: num
       order.paid = round2(order.paid + value);
       order.payments.push({ at: now(), amount: value, method: "floa", by: "magasin", times: count });
       log(order, `Paiement Floa en ${count} fois : ${euros(value)} financés`);
+      return undefined;
+    }),
+  );
+}
+
+/** Retrouve la ligne d'encaissement visée : son rang, vérifié par son horodatage (la liste a pu changer entre-temps). */
+function findPayment(order: Order, index: number, at: string) {
+  const payment = order.payments[index];
+  if (!payment || payment.at !== at) throw new UserError("Cet encaissement a changé entre-temps. Rechargez la page.");
+  return payment;
+}
+
+const paymentLabel = (payment: { method: PaymentMethod; times?: number; amount: number }) => `${methodLabel(payment) || "sans précision"} ${euros(payment.amount)}`;
+
+/**
+ * Corrige un encaissement déjà enregistré : le moyen de paiement (un Floa mis par erreur pour un simple acompte…)
+ * et le montant. Le total réglé de la commande suit.
+ */
+export async function editPayment(orderId: string, index: number, at: string, change: { method: PaymentMethod; times?: number; amount: number }) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status === "cancelled") throw new UserError("Cette commande est annulée.");
+      const payment = findPayment(order, index, at);
+      const method = change?.method;
+      if (method !== "" && method !== "floa" && !(method in PAYMENT_METHODS)) throw new UserError("Moyen de paiement inconnu.");
+      const value = round2(Number(change?.amount));
+      if (!Number.isFinite(value) || value <= 0) throw new UserError("Montant invalide.");
+      const paid = round2(order.paid - payment.amount + value);
+      const { total } = orderTotals(order);
+      if (paid > total) throw new UserError(`Le montant réglé dépasserait le total de la commande (${euros(total)}).`);
+
+      const before = paymentLabel(payment);
+      payment.method = method;
+      payment.amount = value;
+      if (method === "floa") payment.times = cleanFloaTimes(change.times);
+      else delete payment.times;
+      const after = paymentLabel(payment);
+      if (after === before) return undefined;
+      order.paid = Math.max(0, paid);
+      log(order, `Encaissement corrigé : ${before} → ${after}`);
+      return undefined;
+    }),
+  );
+}
+
+/** Supprime un encaissement enregistré par erreur : le montant n'est plus compté comme réglé. */
+export async function removePayment(orderId: string, index: number, at: string) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status === "cancelled") throw new UserError("Cette commande est annulée.");
+      const payment = findPayment(order, index, at);
+      order.payments.splice(index, 1);
+      order.paid = Math.max(0, round2(order.paid - payment.amount));
+      log(order, `Encaissement supprimé : ${paymentLabel(payment)}`);
       return undefined;
     }),
   );

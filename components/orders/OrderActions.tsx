@@ -1,13 +1,13 @@
 "use client";
 
-import { Ban, CalendarClock, Check, Loader2, PackageCheck, Trash2, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarClock, Check, Loader2, PackageCheck, Pencil, Trash2, Undo2, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, removeExtra, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
+import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, removeExtra, removePayment, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { toast } from "@/lib/client";
-import { FLOA_TIMES, floaOf, isPickup, isStockComplete, orderBalance } from "@/lib/orders/logic";
-import type { Order, Result } from "@/lib/orders/types";
+import { FLOA_TIMES, PAYMENT_METHODS, floaOf, isPickup, isStockComplete, methodLabel, orderBalance } from "@/lib/orders/logic";
+import type { Order, Payment, PaymentMethod, Result } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
 import { MomentSelect, inputClass, momentOf, parseMoment } from "./bits";
@@ -179,6 +179,110 @@ export function PaymentControl({ order }: { order: Order }) {
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** Moyens de paiement proposés pour corriger un encaissement : « floa-3 » = Floa en 3 fois. */
+const METHOD_CHOICES: { value: string; label: string }[] = [
+  { value: "", label: "Non précisé" },
+  ...Object.entries(PAYMENT_METHODS).map(([value, label]) => ({ value, label })),
+  ...FLOA_TIMES.map((times) => ({ value: `floa-${times}`, label: `Floa en ${times} fois` })),
+];
+const choiceOf = (payment: Pick<Payment, "method" | "times">) => (payment.method === "floa" ? `floa-${payment.times ?? 3}` : payment.method);
+
+/** Une ligne d'encaissement, avec sa correction : moyen de paiement, montant, ou suppression. */
+function PaymentRow({ orderId, payment, index, label, editable }: { orderId: string; payment: Payment; index: number; label: string; editable: boolean }) {
+  const { pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState(choiceOf(payment));
+  const [amount, setAmount] = useState(String(payment.amount).replace(".", ","));
+  const value = Number(amount.replace(",", ".")) || 0;
+  const method = methodLabel(payment);
+
+  const show = () => {
+    setChoice(choiceOf(payment));
+    setAmount(String(payment.amount).replace(".", ","));
+    setOpen(true);
+  };
+  const save = () => {
+    const floa = choice.startsWith("floa-");
+    run(async () => {
+      const result = await editPayment(orderId, index, payment.at, { method: (floa ? "floa" : choice) as PaymentMethod, times: floa ? Number(choice.slice(5)) : undefined, amount: value });
+      if (result.ok) setOpen(false);
+      return result;
+    }, "Encaissement corrigé");
+  };
+  const remove = () =>
+    void confirmDialog({
+      title: `Supprimer cet encaissement de ${eur(payment.amount)} ?`,
+      message: "Le montant ne sera plus compté comme réglé sur cette commande. À faire seulement s'il a été saisi par erreur.",
+      confirmLabel: "Supprimer",
+      tone: "danger",
+    }).then((ok) => ok && run(() => removePayment(orderId, index, payment.at), "Encaissement supprimé"));
+
+  return (
+    <li data-encaissement>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 text-slate-600">
+          {label} · {payment.by === "livreur" ? "livreur" : "magasin"}
+          {method ? ` · ${payment.method === "floa" ? method : method.toLowerCase()}` : ""}
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          <span className="font-medium text-slate-900">{eur(payment.amount)}</span>
+          {editable ? (
+            <button type="button" data-modifier-encaissement aria-label={`Corriger l'encaissement de ${eur(payment.amount)}`} title="Corriger cet encaissement" aria-expanded={open} disabled={pending} onClick={() => (open ? setOpen(false) : show())} className="grid h-9 w-9 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-900">
+              <Pencil size={15} />
+            </button>
+          ) : null}
+        </span>
+      </div>
+      {open ? (
+        <div data-correction-encaissement className="mb-2 mt-1 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">Moyen de paiement</span>
+              <select className={inputClass} value={choice} onChange={(e) => setChoice(e.target.value)} disabled={pending}>
+                {METHOD_CHOICES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-700">Montant (€)</span>
+              <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={pending} />
+            </label>
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={pending || value <= 0} onClick={save} className={buttonPrimary}>
+              {pending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Enregistrer
+            </button>
+            <button type="button" disabled={pending} onClick={() => setOpen(false)} className={buttonSecondary}>
+              Annuler
+            </button>
+            <button type="button" disabled={pending} onClick={remove} className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-rose-600 hover:bg-rose-50">
+              <Trash2 size={15} /> Supprimer
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Détail des encaissements d'une commande. Chaque ligne se corrige (crayon) : changer le moyen de paiement — un Floa
+ * mis par erreur pour un simple acompte —, le montant, ou supprimer la ligne. `labels` : la date de chaque ligne, déjà écrite.
+ */
+export function PaymentList({ order, labels }: { order: Order; labels: string[] }) {
+  if (order.payments.length === 0) return null;
+  return (
+    <ul className="tabular mt-4 flex flex-col gap-0.5 border-t border-slate-100 pt-2 text-sm">
+      {order.payments.map((payment, index) => (
+        <PaymentRow key={`${index}-${payment.at}-${payment.amount}-${payment.method}`} orderId={order.id} payment={payment} index={index} label={labels[index] ?? ""} editable={order.status !== "cancelled"} />
+      ))}
+    </ul>
   );
 }
 

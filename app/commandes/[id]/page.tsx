@@ -9,12 +9,12 @@ import InvoiceOptions from "@/components/orders/InvoiceOptions";
 import PrintButton from "@/components/orders/PrintButton";
 import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
-import OrderActions, { PaymentControl, RemoveExtraButton } from "@/components/orders/OrderActions";
+import OrderActions, { PaymentControl, PaymentList, RemoveExtraButton } from "@/components/orders/OrderActions";
 import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
 import { PreparedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, methodLabel, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -267,19 +267,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <Card className="p-4 md:p-5">
             <h2 className="mb-3 text-sm font-semibold text-slate-900">Paiement</h2>
             <PaymentControl order={order} />
-            {order.payments.length > 0 ? (
-              <ul className="tabular mt-4 flex flex-col gap-1.5 border-t border-slate-100 pt-3 text-sm">
-                {order.payments.map((payment, index) => (
-                  <li key={index} className="flex justify-between gap-3">
-                    <span className="text-slate-600">
-                      {when(payment.at)} · {payment.by === "livreur" ? "livreur" : "magasin"}
-                      {payment.method ? ` · ${payment.method === "floa" ? methodLabel(payment) : methodLabel(payment).toLowerCase()}` : ""}
-                    </span>
-                    <span className="font-medium text-slate-900">{eur(payment.amount)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <PaymentList order={order} labels={order.payments.map((payment) => when(payment.at))} />
           </Card>
 
           {order.status !== "cancelled" ? (
