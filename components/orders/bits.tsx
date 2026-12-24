@@ -1,5 +1,5 @@
-import { AlertTriangle, Check, Hourglass, PenLine } from "lucide-react";
-import { STAGE_STYLE, hourLabel, isStockComplete, orderStage, stageLabel } from "@/lib/orders/logic";
+import { AlertTriangle, Check, Hourglass, PackageOpen, PenLine } from "lucide-react";
+import { STAGE_STYLE, handover, hourLabel, isPickup, isStockComplete, orderStage, stageLabel } from "@/lib/orders/logic";
 import type { Order, Slot } from "@/lib/orders/types";
 
 export const inputClass =
@@ -32,6 +32,17 @@ export function PreparedBadge({ order }: { order: Order }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-xs font-medium text-white">
       <Check size={12} strokeWidth={2.5} /> Préparée
+    </span>
+  );
+}
+
+/** Commande remise en plusieurs fois : « Retiré en partie · 1/7 » tant qu'il reste des pièces à remettre. */
+export function HandoverBadge({ order }: { order: Order }) {
+  const state = handover(order);
+  if (!state.partial) return null;
+  return (
+    <span data-remise-partielle className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+      <PackageOpen size={12} strokeWidth={2.2} /> {isPickup(order) ? "Retiré" : "Livré"} en partie · {state.handed}/{state.total}
     </span>
   );
 }

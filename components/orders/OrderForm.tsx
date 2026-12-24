@@ -3,7 +3,7 @@
 import { AddressInput, PhoneInput, formatPhone } from "../ContactInputs";
 import { emailKey, phoneKey, type KnownCustomer } from "@/lib/customers";
 import Link from "next/link";
-import { CalendarClock, Check, Gift, Hourglass, Loader2, Minus, Plus, Search, ShoppingBag, Trash2, X } from "lucide-react";
+import { CalendarClock, Check, Gift, Hourglass, Loader2, Minus, PackageOpen, Plus, Search, ShoppingBag, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createOrder } from "@/app/commandes/actions";
@@ -38,6 +38,8 @@ interface FormLine {
   quantity: number;
   /** Article de l'inventaire sans prix : le vendeur le saisit ici, il est enregistré sur la fiche. */
   needsPrice?: boolean;
+  /** Retrait d'une partie : pièces de cette ligne que le client emporte tout de suite. */
+  now?: number;
 }
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -103,9 +105,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [deliveryPromoValue, setDeliveryPromoValue] = useState("");
   const [date, setDate] = useState("");
   const [moment, setMoment] = useState("");
-  // Retrait immédiat : le client repart avec sa commande, le bon est créé déjà « retiré ».
-  const [pickupNow, setPickupNow] = useState(false);
-  const immediate = mode === "retrait" && pickupNow;
+  // Retrait sur place : le client repart avec tout (bon créé déjà « retiré »), avec une partie, ou revient plus tard.
+  const [pickupChoice, setPickupChoice] = useState<"tout" | "partie" | "plus_tard">("plus_tard");
+  const immediate = mode === "retrait" && pickupChoice === "tout";
+  const partial = mode === "retrait" && pickupChoice === "partie";
   const [saving, setSaving] = useState(false);
 
   const byId = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
@@ -161,6 +164,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const afterDeposit = Math.max(0, Math.round((totals.total - Math.min(num(deposit), totals.total)) * 100) / 100);
   const floaValue = floaAmount.trim() === "" ? afterDeposit : Math.min(num(floaAmount), afterDeposit);
 
+  // Retrait d'une partie : pièces emportées tout de suite, sur le total des pièces du bon.
+  const takenNow = partial ? lines.reduce((sum, l) => sum + Math.min(l.quantity, l.now ?? 0), 0) : 0;
+  const piecesTotal = lines.reduce((sum, l) => sum + l.quantity, 0);
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (lines.length === 0) return toast("Ajoutez au moins un article.", "error");
@@ -188,12 +195,13 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       slot: immediate ? "" : parseMoment(moment).slot,
       time: immediate ? "" : parseMoment(moment).time,
       immediatePickup: immediate,
+      pickedNow: partial ? lines.map((l, index) => ({ index, quantity: Math.min(l.quantity, l.now ?? 0) })).filter((entry) => entry.quantity > 0) : undefined,
     };
     setSaving(true);
     const result = await createOrder(input);
     setSaving(false);
     if (!result.ok) return toast(result.error, "error");
-    toast(`${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${immediate ? " · retrait immédiat noté" : ""}`);
+    toast(`${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${immediate ? " · retrait immédiat noté" : partial && takenNow > 0 ? ` · ${takenNow} pièce${takenNow > 1 ? "s" : ""} déjà retirée${takenNow > 1 ? "s" : ""}` : ""}`);
     router.push(`/commandes/${result.data}`);
   };
 
@@ -531,25 +539,26 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
         <Card>
           <CardHeader
             title={mode === "retrait" ? "Programmer le retrait" : "Programmer la livraison"}
-            hint={mode === "retrait" ? "Le client repart tout de suite avec sa commande, ou revient la chercher plus tard." : "Facultatif : vous pouvez aussi le faire plus tard depuis l'espace livraison. La date n'est pas imprimée sur le bon."}
+            hint={mode === "retrait" ? "Le client repart avec toute sa commande, avec une partie, ou revient la chercher plus tard." : "Facultatif : vous pouvez aussi le faire plus tard depuis l'espace livraison. La date n'est pas imprimée sur le bon."}
           />
           <div className="p-4 md:p-5">
             {mode === "retrait" ? (
-              <div data-choix-retrait className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div data-choix-retrait className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {(
                   [
-                    [true, "Retrait immédiat", "Le client repart avec sa commande maintenant", ShoppingBag],
-                    [false, "Retrait plus tard", "Le client revient la chercher", CalendarClock],
+                    ["tout", "immediat", "Retrait immédiat", "Il repart avec toute sa commande", ShoppingBag],
+                    ["partie", "partie", "Une partie maintenant", "Le reste plus tard", PackageOpen],
+                    ["plus_tard", "plus-tard", "Retrait plus tard", "Il revient la chercher", CalendarClock],
                   ] as const
-                ).map(([value, label, hint, Icon]) => {
-                  const active = pickupNow === value;
+                ).map(([value, slug, label, hint, Icon]) => {
+                  const active = pickupChoice === value;
                   return (
                     <button
                       key={label}
                       type="button"
-                      data-retrait={value ? "immediat" : "plus-tard"}
+                      data-retrait={slug}
                       aria-pressed={active}
-                      onClick={() => setPickupNow(value)}
+                      onClick={() => setPickupChoice(value)}
                       className={`flex items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition ${active ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-900 hover:border-slate-400"}`}
                     >
                       <Icon size={18} className="shrink-0" />
@@ -569,6 +578,67 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
               </p>
             ) : (
               <>
+            {partial ? (
+              <div data-retrait-partie className="mb-4 rounded-lg border border-slate-200">
+                <p className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-900">
+                  <PackageOpen size={16} className="shrink-0" /> Qu&apos;est-ce que le client emporte maintenant ?
+                </p>
+                {lines.length === 0 ? (
+                  <p className="px-3 py-4 text-sm text-slate-500">Ajoutez d&apos;abord les articles du bon, plus haut.</p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {lines.map((line) => {
+                      const take = Math.min(line.quantity, line.now ?? 0);
+                      return (
+                        <li key={line.key} data-retrait-ligne className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 ${take > 0 ? "bg-emerald-50/60" : ""}`}>
+                          <div className="min-w-0 flex-1 basis-40">
+                            <div className="break-words text-sm font-medium text-slate-900">{line.name || "Article"}</div>
+                            <div className="text-xs text-slate-500">
+                              {line.quantity} pièce{line.quantity > 1 ? "s" : ""} sur le bon
+                            </div>
+                          </div>
+                          {line.quantity === 1 ? (
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={take === 1}
+                              aria-label={`${line.name} : emporté maintenant`}
+                              onClick={() => update(line.key, { now: take === 1 ? 0 : 1 })}
+                              className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition ${take === 1 ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
+                            >
+                              <span className={`grid h-4 w-4 place-items-center rounded border ${take === 1 ? "border-white bg-white text-emerald-700" : "border-slate-400"}`}>{take === 1 ? <Check size={12} strokeWidth={3} /> : null}</span>
+                              Emporté
+                            </button>
+                          ) : (
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button type="button" aria-label={`Moins de ${line.name}`} disabled={take === 0} onClick={() => update(line.key, { now: take - 1 })} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                                <Minus size={16} />
+                              </button>
+                              <span className="tabular w-14 text-center text-sm font-semibold text-slate-900">
+                                {take} <span className="font-normal text-slate-400">/ {line.quantity}</span>
+                              </span>
+                              <button type="button" aria-label={`Plus de ${line.name}`} disabled={take >= line.quantity} onClick={() => update(line.key, { now: take + 1 })} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                                <Plus size={16} />
+                              </button>
+                              <button type="button" onClick={() => update(line.key, { now: line.quantity })} className="ml-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 underline underline-offset-2">
+                                Tout
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p data-retrait-partie-bilan className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+                  {takenNow === 0
+                    ? "Cochez ce qui part aujourd'hui : le reste sera à retirer plus tard."
+                    : takenNow >= piecesTotal
+                      ? "Tout part aujourd'hui : le bon sera créé déjà marqué « Retirée »."
+                      : `${takenNow} pièce${takenNow > 1 ? "s" : ""} sur ${piecesTotal} ${takenNow > 1 ? "partent" : "part"} aujourd'hui · reste ${piecesTotal - takenNow} à retirer plus tard. Vous pouvez programmer la date du reste ci-dessous.`}
+                </p>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               {[
                 ["Aujourd'hui", today],

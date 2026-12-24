@@ -3,12 +3,12 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
+import { addSize, importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
 import { isInventory, matchInventory, parseInventory, type InventoryLine } from "@/lib/orders/inventory";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
-import { LOCATIONS, locationLabel } from "@/lib/orders/logic";
+import { LOCATIONS, locationLabel, sizeText } from "@/lib/orders/logic";
 import { configSummary, groupModels, modelOf } from "@/lib/orders/models";
 import type { PhotoIndex } from "@/lib/orders/photos";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
@@ -324,23 +324,223 @@ function ImportPanel({ rows, onClose }: { rows: StockRow[]; onClose: () => void 
  * Vue simple du stock : les produits regroupés par modèle (« Canapé Orion », « Lit Aristo » : voir `lib/orders/models.ts`),
  * une ligne de détail par version (angle droit ou gauche, 3+2+1, taille, tissu et couleur, fournisseur).
  */
-function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals, photos }: { photos: PhotoIndex; engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[] }) {
+type ModelViewProps = { photos: PhotoIndex; engine?: PriceEngine; proposals: Proposals; list: StockRow[]; editing: string | null; onEdit: (id: string | null) => void; categories: string[]; suppliers: string[]; transports: Transport[]; sizeIdeas: Map<string, string[]> };
+
+/** Tailles de lit courantes, proposées en un clic quand le modèle ne les a pas encore. */
+const BED_SIZES = ["90 × 190", "140 × 190", "160 × 200", "180 × 200"];
+const PURE_SIZE = /^\d{2,3} × \d{2,3}$/;
+
+/**
+ * « Ajouter une taille » sur un modèle : la taille, la couleur, le prix et la quantité, sur une ligne. Le nom, la
+ * catégorie, le fournisseur et le dépôt sont repris du modèle. Sur un modèle sans taille (des chaises, par exemple),
+ * le bouton propose d'ajouter une couleur.
+ */
+function AddSize({ group, ideas, buttonClass = "" }: { group: ReturnType<typeof groupModels<StockRow>>[number]; ideas: string[]; buttonClass?: string }) {
+  const { pending, run } = useAction();
+  const rows = group.items.map(({ row }) => row);
+  // Un modèle « à tailles » : il en a déjà une, ou c'est un meuble qui se vend par taille (tout sauf les sièges).
+  const sized = rows.some((row) => (row.dimensions ?? "").trim()) || !/^(chaise|fauteuil|tabouret|pouf|canap)/i.test(group.kind);
+  const colors = [...new Set(rows.map((row) => (row.color ?? "").trim()).filter(Boolean))];
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState("");
+  const [color, setColor] = useState(sized ? (colors[0] ?? "") : "");
+  const [price, setPrice] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const sizeRef = useRef<HTMLInputElement>(null);
+  const colorRef = useRef<HTMLInputElement>(null);
+  const what = sized ? "une taille" : "une couleur";
+  const taken = new Set(rows.map((row) => normalize(row.dimensions ?? "")));
+  const proposed = [...new Set([...ideas, ...(/^(lit|matelas|sommier)/i.test(group.kind) ? BED_SIZES : [])])]
+    .filter((idea) => !taken.has(normalize(idea)))
+    .sort((a, b) => a.localeCompare(b, "fr", { numeric: true }))
+    .slice(0, 6);
+  const ready = sized ? Boolean(size.trim()) : Boolean(color.trim());
+  const listId = `couleurs-${group.key.replace(/[^a-z0-9]+/g, "-")}`;
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!ready || pending) return;
+    const dimensions = sizeText(size);
+    const amount = price.trim() ? num(price) : 0;
+    const stock = quantity.trim() ? Math.floor(num(quantity)) : 0;
+    if (!Number.isFinite(amount) || amount < 0) return void toast("Prix invalide.", "error");
+    if (!Number.isFinite(stock) || stock < 0) return void toast("Quantité invalide.", "error");
+    // La nouvelle taille part de la version de la même couleur, sinon de la première du modèle.
+    const base = rows.find((row) => normalize(row.color ?? "") === normalize(color)) ?? rows[0];
+    run(
+      async () => {
+        const result = await addSize(base.id, { dimensions, color: color.trim(), price: amount, stock });
+        if (result.ok) {
+          setSize("");
+          setPrice("");
+          setQuantity("");
+          if (!sized) setColor("");
+          (sized ? sizeRef : colorRef).current?.focus();
+        }
+        return result;
+      },
+      `${[dimensions, color.trim()].filter(Boolean).join(" · ")} ajouté à ${group.title}`,
+    );
+  };
+
+  const label = "mb-1 block text-[11px] font-medium uppercase tracking-wide text-slate-500";
+  if (!open)
+    return (
+      <button type="button" data-ajouter-taille onClick={() => setOpen(true)} className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-dashed border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-50 max-lg:py-2 ${buttonClass}`}>
+        <Plus size={14} /> Ajouter {what}
+      </button>
+    );
+  return (
+    <form data-nouvelle-taille onSubmit={submit} className="basis-full rounded-lg border border-slate-300 bg-white p-3 text-left font-normal shadow-sm">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-900">Ajouter {what} à {group.title}</p>
+        <button type="button" onClick={() => setOpen(false)} className="rounded-md p-1 text-slate-500 hover:bg-slate-100" aria-label="Fermer">
+          <X size={16} />
+        </button>
+      </div>
+      {proposed.length ? (
+        <div data-tailles-proposees className="mb-2.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-slate-500">En un clic :</span>
+          {proposed.map((idea) => (
+            <button key={idea} type="button" onClick={() => setSize(idea)} className={`tabular rounded-full border px-2.5 py-1 text-xs font-medium ${sizeText(size) === idea ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"}`}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.7fr)_auto]">
+        <label className={sized ? "" : "order-2 sm:order-none"}>
+          <span className={label}>Taille{sized ? "" : " (facultatif)"}</span>
+          <input ref={sizeRef} autoFocus={sized} className={inputClass} placeholder="ex. 140 × 190" value={size} onChange={(e) => setSize(e.target.value)} aria-label="Taille à ajouter" />
+        </label>
+        <label>
+          <span className={label}>Couleur</span>
+          <input ref={colorRef} autoFocus={!sized} className={inputClass} list={listId} placeholder={sized ? "comme le modèle" : "ex. Beige"} value={color} onChange={(e) => setColor(e.target.value)} aria-label="Couleur" />
+          <datalist id={listId}>
+            {colors.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+        <label className={sized ? "" : "order-3 sm:order-none"}>
+          <span className={label}>Prix de vente TTC</span>
+          <input className={`${inputClass} text-right`} inputMode="decimal" placeholder="0,00 €" value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Prix de vente TTC" />
+        </label>
+        <label className={sized ? "" : "order-4 sm:order-none"}>
+          <span className={label}>En stock</span>
+          <input className={`${inputClass} text-center`} inputMode="numeric" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} aria-label="Quantité en stock" />
+        </label>
+        <button type="submit" disabled={!ready || pending} className={`${buttonPrimary} col-span-2 justify-center sm:col-span-1 ${sized ? "" : "order-5 sm:order-none"}`}>
+          {pending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />} Ajouter
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Le nom, la catégorie, le fournisseur et le dépôt sont repris de {group.title}. Le prix d&apos;achat se complète ensuite dans la fiche.</p>
+    </form>
+  );
+}
+
+/**
+ * Le stock sur téléphone et tablette : une carte par modèle, une ligne par version. La quantité est en gros à droite,
+ * le prix dessous ; l'entrée / sortie de stock et la fiche sont sous chaque ligne. Rien à faire défiler de côté.
+ */
+function ModelCards({ groups, editing, onEdit, categories, suppliers, transports, engine, proposals, photos, sizeIdeas }: Omit<ModelViewProps, "list"> & { groups: ReturnType<typeof groupModels<StockRow>> }) {
+  const chip = "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium";
+  return (
+    <div data-cartes-modeles className="divide-y divide-slate-200">
+      {groups.map((group) => {
+        const pieces = group.items.reduce((t, { row }) => t + row.stock, 0);
+        return (
+          <section key={group.key} data-modele={group.title}>
+            <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 bg-slate-50 px-3 py-2">
+              <h3 className="min-w-0 flex-1 break-words text-base font-semibold text-slate-900">{group.title}</h3>
+              <span className="tabular shrink-0 text-xs text-slate-500">
+                {group.items.length > 1 ? `${group.items.length} versions · ` : ""}
+                <span className="font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
+              </span>
+              <div className="flex basis-full flex-wrap">
+                <AddSize group={group} ideas={sizeIdeas.get(normalize(group.items[0].row.category ?? "")) ?? []} />
+              </div>
+            </header>
+            <ul className="divide-y divide-slate-100">
+              {group.items.map(({ row: article, info }) => {
+                const shown = Math.min(article.showroom, article.stock);
+                return editing === article.id ? (
+                  <li key={article.id}>
+                    <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => onEdit(null)} />
+                  </li>
+                ) : (
+                  <li key={article.id} data-carte-produit className="px-3 py-3">
+                    <div className="flex items-start gap-3">
+                      <ProductPhoto id={article.id} name={[article.name, article.dimensions, article.color].filter(Boolean).join(" ")} version={photos[article.id]} />
+                      <div className="min-w-0 flex-1">
+                        <div data-detail className="break-words text-sm font-medium text-slate-900">
+                          {info.detail || "Standard"}
+                          {article.color ? <span className="font-normal text-slate-600"> · {article.color}</span> : null}
+                        </div>
+                        <div className="mt-0.5 break-words text-xs text-slate-500">{article.supplier || "Fournisseur à renseigner"}</div>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {article.location ? <span data-local className={`${chip} bg-sky-50 text-sky-800`}>{locationLabel(article.location)}</span> : null}
+                          {shown ? <span className={`${chip} bg-slate-100 text-slate-700`}>Showroom {shown}</span> : null}
+                          {article.reserved ? <span className={`${chip} bg-slate-900 text-white`}>Réservé clients {article.reserved}</span> : null}
+                          {article.waiting ? <span className={`${chip} bg-amber-50 text-amber-800`}>En attente {article.waiting}</span> : null}
+                          {article.orientation && article.orientation !== "AD" && article.orientation !== "AG" ? <span className={`${chip} bg-amber-50 text-amber-800`}>côté à vérifier</span> : null}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div data-en-stock className="tabular flex justify-end">
+                          <QuickEdit
+                            value={article.stock}
+                            label={`Quantité disponible de ${article.name} ${article.dimensions} ${article.color}`}
+                            done="Stock mis à jour"
+                            save={(next) => setStock(article.id, next)}
+                            display={article.stock === 0 ? <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">Épuisé</span> : <span className="text-2xl font-bold leading-none text-slate-900">{article.stock}</span>}
+                          />
+                        </div>
+                        <div className="tabular mt-1 text-sm">
+                          <SalePrice article={article} proposal={proposals.get(article.id)} />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <StockEntry article={article} compact />
+                      <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className={`${buttonSecondary} px-2.5`}>
+                        <Pencil size={14} /> Fiche
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function ModelView({ list, editing, onEdit, categories, suppliers, transports, engine, proposals, photos, narrow, showCosts, sizeIdeas }: ModelViewProps & { narrow: boolean; showCosts: boolean }) {
   // Un bloc par modèle (« Canapé Orion ») : angle, salon 3+2+1, pouf et coloris en sont les lignes de détail.
   const groups = useMemo(() => groupModels(list), [list]);
-  // Colonnes serrées : les 13 colonnes tiennent dans 1 290 px (écran de bureau, menu ouvert), sans défiler vers la droite.
-  const head = "px-1.5 py-2 font-medium";
+  if (narrow) return <ModelCards groups={groups} editing={editing} onEdit={onEdit} categories={categories} suppliers={suppliers} transports={transports} engine={engine} proposals={proposals} photos={photos} sizeIdeas={sizeIdeas} />;
+  // Vue simple : 10 colonnes. Les 3 colonnes « achat, prix auto, prix plancher » s'ajoutent à la demande (13 colonnes serrées).
+  const head = showCosts ? "px-1.5 py-2 font-medium" : "px-2.5 py-2.5 font-medium";
+  const span = showCosts ? 13 : 10;
   return (
     <div className="max-h-[calc(100dvh-90px)] min-h-[420px] overflow-auto">
-      <table data-tableau-modeles className="w-full min-w-[1120px] border-collapse text-sm">
+      <table data-tableau-modeles className={`w-full border-collapse text-sm ${showCosts ? "min-w-[1120px]" : "min-w-[900px]"}`}>
         <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 shadow-[0_1px_0_#e2e8f0]">
           <tr>
             <th scope="col" className={head}>Détail</th>
             <th scope="col" className={head}>Tissu / couleur</th>
             <th scope="col" className={head}>Fournisseur</th>
             <th scope="col" className={`${head} text-right`} title="Pièces en stock, prêtes à être vendues">En stock</th>
+            {showCosts ? (
+              <>
             <th scope="col" className={`${head} text-right`} title="Prix d'achat HT d'une pièce (prix fournisseur)">Achat</th>
             <th scope="col" className={`${head} text-right`} title="Prix de vente proposé : prix d'achat × coefficient de vente">Prix auto{engine ? ` (× ${String(engine.pricing.saleCoefficient).replace(".", ",")})` : ""}</th>
             <th scope="col" className={`${head} text-right`} title="En dessous de ce prix, la vente ne paie plus le produit, son transport et sa part des frais du magasin">Prix plancher</th>
+              </>
+            ) : null}
             <th scope="col" className={`${head} text-right`}>Vente TTC</th>
             <th scope="col" className={`${head} text-right`}>Showroom</th>
             <th scope="col" className={`${head} text-right`}>Réserve</th>
@@ -357,7 +557,8 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
           return (
             <tbody key={group.key} data-modele={group.title} className="divide-y divide-slate-100 border-t border-slate-200">
               <tr className="bg-slate-50/80">
-                <th scope="rowgroup" colSpan={13} className="px-3 py-2 text-left">
+                <th scope="rowgroup" colSpan={span} className="px-3 py-2 text-left">
+                  <div className="flex flex-wrap items-center gap-y-2">
                   <span className="text-[17px] font-semibold text-slate-900">{group.title}</span>
                   <span className="ml-2 text-xs font-normal text-slate-500">
                     {group.items.length} version{group.items.length > 1 ? "s" : ""} · <span className="tabular font-medium text-slate-700">{pieces} pièce{pieces > 1 ? "s" : ""}</span>
@@ -372,12 +573,15 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                       ))}
                     </span>
                   ) : null}
+                  <span className="ml-auto pl-3" />
+                  <AddSize group={group} ideas={sizeIdeas.get(normalize(group.items[0].row.category ?? "")) ?? []} />
+                  </div>
                 </th>
               </tr>
               {group.items.map(({ row: article, info }) =>
                 editing === article.id ? (
                   <tr key={article.id}>
-                    <td colSpan={13} className="p-0">
+                    <td colSpan={span} className="p-0">
                       <ArticleForm article={article} categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => onEdit(null)} />
                     </td>
                   </tr>
@@ -409,12 +613,16 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                         />
                       </div>
                     </td>
+                    {showCosts ? (
+                      <>
                     <td className="tabular whitespace-nowrap px-1.5 py-1">
                       <div className="flex">
                         <QuickEdit decimal value={article.cost} label={`Prix d'achat de ${article.name} ${article.dimensions} ${article.color}`} done="Prix d'achat enregistré" save={(next) => setArticleCost(article.id, "cost", next)} display={article.cost > 0 ? <span className="text-slate-900">{eur(article.cost)}</span> : <span className="text-slate-300">—</span>} />
                       </div>
                     </td>
                     <PriceCells article={article} proposal={proposals.get(article.id)} pad="px-1.5 py-1" />
+                      </>
+                    ) : null}
                     <td className="tabular whitespace-nowrap px-1.5 py-1">
                       <SalePrice article={article} proposal={proposals.get(article.id)} />
                     </td>
@@ -480,7 +688,7 @@ function FeesCoefficient({ engine }: { engine: PriceEngine }) {
   );
 }
 
-export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges, photos = {} }: { photos?: PhotoIndex; rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
+export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges, photos = {}, feesNote = true }: { /** Bandeau « Coefficient des frais du magasin » : affiché dans l'espace Stock, pas dans le stock des vendeurs (côté commandes). */ feesNote?: boolean; photos?: PhotoIndex; rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
   // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
   const engine = pricing && charges ? { pricing, charges } : undefined;
   // Prix automatique et prix plancher de chaque produit, calculés une fois par le moteur.
@@ -490,9 +698,26 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   const [query, setQuery] = useState("");
   // Haut de page réduit : il ne reste que la recherche. Le choix est gardé sur cet appareil.
   const [compact, setCompact] = useState(false);
+  // Petit écran (téléphone, tablette) : le stock s'affiche en cartes, sans tableau à faire défiler de côté.
+  const [narrow, setNarrow] = useState(false);
+  // Colonnes « achat, prix auto, prix plancher » de la vue par modèle : cachées au départ, le choix est gardé sur cet appareil.
+  const [showCosts, setShowCosts] = useState(false);
   useEffect(() => {
-    if (window.localStorage.getItem("stock-haut-reduit") === "1") setCompact(true);
+    const saved = window.localStorage.getItem("stock-haut-reduit");
+    // Sur téléphone, sans choix déjà fait : le haut est réduit, on arrive tout de suite sur la recherche et les produits.
+    if (saved === "1" || (saved === null && window.matchMedia("(max-width: 639px)").matches)) setCompact(true);
+    if (window.localStorage.getItem("stock-prix-achat") === "1") setShowCosts(true);
+    const media = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setNarrow(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
   }, []);
+  const toggleCosts = () => {
+    const next = !showCosts;
+    setShowCosts(next);
+    window.localStorage.setItem("stock-prix-achat", next ? "1" : "0");
+  };
   const toggleCompact = () => {
     const next = !compact;
     setCompact(next);
@@ -514,6 +739,19 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
 
   const categories = useMemo(() => [...new Set(rows.map((a) => a.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   const suppliers = useMemo(() => [...new Set(rows.map((a) => a.supplier).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
+  // Tailles déjà utilisées dans chaque catégorie (les plus courantes d'abord) : proposées en un clic dans « Ajouter une taille ».
+  const sizeIdeas = useMemo(() => {
+    const counts = new Map<string, Map<string, number>>();
+    for (const row of rows) {
+      const size = (row.dimensions ?? "").trim();
+      if (!PURE_SIZE.test(size)) continue;
+      const key = normalize(row.category ?? "");
+      const byCategory = counts.get(key) ?? new Map<string, number>();
+      byCategory.set(size, (byCategory.get(size) ?? 0) + 1);
+      counts.set(key, byCategory);
+    }
+    return new Map([...counts].map(([key, sizes]) => [key, [...sizes].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([size]) => size)] as const));
+  }, [rows]);
   const fabrics = useMemo(() => [...new Set(rows.map((a) => a.fabric).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [rows]);
   // Modèle de chaque produit (« Canapé Orion » + son détail), calculé une fois.
   const models = useMemo(() => new Map(rows.map((row) => [row.id, modelOf(row)])), [rows]);
@@ -565,8 +803,8 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     ["stock", "En stock", inStock],
     ["rupture", "Rupture", rows.length - inStock],
     ["attente", "À réapprovisionner", toRestock],
-    ["prix", "Prix de vente à définir", noPrice],
-    ["achat", "Prix d'achat à renseigner", noCost],
+    ["prix", "Sans prix de vente", noPrice],
+    ["achat", "Sans prix d'achat", noCost],
   ];
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "name" && key !== "category" }));
   const togglePanel = (next: "create" | "import") => {
@@ -588,7 +826,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   return (
     <>
       {compact ? null : (
-      <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-5">
+      <div className="mb-3 grid grid-cols-2 gap-2 max-lg:[&>*:last-child]:col-span-2 lg:grid-cols-5">
         <Tile label="Produits" value={String(rows.length)} hint={`${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
         <Tile label="Pièces" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
         <Tile label="Valeur" value={eur(value)} hint={noPrice ? `${noPrice} produit${noPrice > 1 ? "s" : ""} sans prix de vente` : "pièces en magasin, au prix de vente"} />
@@ -603,17 +841,17 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-3 md:px-4">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-[220px] flex-1 max-sm:basis-full">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher : canapé Teddy, lit 160, coloris, référence…" aria-label="Rechercher dans le stock" className={`${inputClass} pl-9`} />
           </div>
-          <button type="button" data-reduire onClick={toggleCompact} aria-expanded={!compact} className={buttonSecondary} title={compact ? "Afficher les chiffres, les filtres et les boutons" : "Ne garder que la barre de recherche"}>
+          <button type="button" data-reduire onClick={toggleCompact} aria-expanded={!compact} className={`${buttonSecondary} ${compact ? "" : "max-sm:basis-full max-sm:justify-center"}`} title={compact ? "Afficher les chiffres, les filtres et les boutons" : "Ne garder que la barre de recherche"}>
             {compact ? <ChevronDown size={16} /> : <ChevronUp size={16} />} {compact ? `Afficher les filtres${hidden ? ` (${hidden} actif${hidden > 1 ? "s" : ""})` : ""}` : "Réduire"}
           </button>
           {compact ? null : (
           <>
           {categories.length > 0 ? (
-            <div className="w-full sm:w-52">
+            <div className="w-[calc(50%-0.25rem)] sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">Toutes les catégories</option>
                 {categories.map((c) => (
@@ -626,7 +864,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             </div>
           ) : null}
           {suppliers.length > 0 ? (
-            <div className="w-full sm:w-52">
+            <div className="w-[calc(50%-0.25rem)] sm:w-52">
               <select className={inputClass} aria-label="Filtrer par fournisseur" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
                 <option value="">Tous les fournisseurs</option>
                 {suppliers.map((name) => (
@@ -639,7 +877,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             </div>
           ) : null}
           {fabrics.length > 0 ? (
-            <div className="w-full sm:w-44">
+            <div className="w-[calc(50%-0.25rem)] sm:w-44">
               <select className={inputClass} aria-label="Filtrer par tissu" value={fabric} onChange={(e) => setFabric(e.target.value)}>
                 <option value="">Tous les tissus</option>
                 {fabrics.map((name) => (
@@ -650,7 +888,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
               </select>
             </div>
           ) : null}
-          <div className="w-full sm:w-44">
+          <div className="w-[calc(50%-0.25rem)] sm:w-44">
             <select className={inputClass} aria-label="Filtrer par dépôt" value={place} onChange={(e) => setPlace(e.target.value)}>
               <option value="">Tous les dépôts</option>
               {(["portet", "mirail"] as const).map((key) => (
@@ -661,7 +899,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
               <option value="aucun">Dépôt non renseigné ({rows.filter((a) => !a.location).length})</option>
             </select>
           </div>
-          <div className="w-full sm:w-52">
+          <div className="w-[calc(50%-0.25rem)] sm:w-52">
             <select className={inputClass} aria-label="Fiches à compléter" value={missing} onChange={(e) => setMissing(e.target.value)}>
               <option value="">Fiches à compléter…</option>
               {MISSING.map(([key, label]) => (
@@ -696,41 +934,47 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             </span>
           ) : (
           <>
-          <button type="button" onClick={() => togglePanel("create")} className={buttonPrimary}>
+          <button type="button" onClick={() => togglePanel("create")} className={`${buttonPrimary} justify-center max-sm:basis-full`}>
             {panel === "create" ? <X size={16} /> : <Plus size={16} />} {panel === "create" ? "Fermer" : "Ajouter un produit"}
           </button>
-          <button type="button" onClick={() => togglePanel("import")} className={buttonSecondary}>
+          <button type="button" onClick={() => togglePanel("import")} className={`${buttonSecondary} justify-center max-sm:flex-1`}>
             {panel === "import" ? <X size={16} /> : <Upload size={16} />} {panel === "import" ? "Fermer" : "Importer"}
           </button>
-          <button type="button" onClick={download} disabled={list.length === 0} className={buttonSecondary} title="Télécharger les lignes affichées (CSV, lisible par Excel)">
+          <button type="button" onClick={download} disabled={list.length === 0} className={`${buttonSecondary} justify-center max-sm:flex-1`} title="Télécharger les lignes affichées (CSV, lisible par Excel)">
             <Download size={16} /> Exporter
           </button>
-          <div className="flex w-full flex-wrap items-center gap-2">
+          {/* Téléphone : les raccourcis tiennent sur une seule ligne que l'on fait glisser. */}
+          <div data-raccourcis-stock className="flex w-full items-center gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:flex-wrap">
             {filters.map(([key, label, count]) => (
               <button
                 key={key}
                 type="button"
                 aria-pressed={only === key}
                 onClick={() => setOnly(key)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${only === key ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
+                className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition ${only === key ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
               >
                 {label} <span className={`tabular ${only === key ? "text-white/70" : "text-slate-400"}`}>{count}</span>
               </button>
             ))}
-            <span className="ml-auto inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs font-medium" role="group" aria-label="Affichage du stock">
+            {view === "modele" && !narrow ? (
+              <button type="button" data-prix-achat aria-pressed={showCosts} onClick={toggleCosts} title="Afficher ou cacher les colonnes « achat », « prix auto » et « prix plancher »" className={`ml-auto shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition ${showCosts ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>
+                {showCosts ? "Cacher les prix d'achat" : "Voir les prix d'achat"}
+              </button>
+            ) : null}
+            <span className={`${view === "modele" && !narrow ? "" : "ml-auto "}inline-flex shrink-0 overflow-hidden rounded-lg border border-slate-200 text-xs font-medium`} role="group" aria-label="Affichage du stock">
               {(
                 [
                   ["modele", "Par modèle"],
                   ["detail", "Prix et coûts"],
                 ] as const
               ).map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} className={`px-3 py-1.5 transition ${view === key ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
+                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} className={`whitespace-nowrap px-3 py-1.5 transition ${view === key ? "bg-black text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>
                   {label}
                 </button>
               ))}
             </span>
-            <span className="tabular text-xs text-slate-500">
-              {list.length} ligne{list.length > 1 ? "s" : ""} affichée{list.length > 1 ? "s" : ""}
+            <span className="tabular shrink-0 whitespace-nowrap text-xs text-slate-500">
+              {list.length} ligne{list.length > 1 ? "s" : ""}
             </span>
           </div>
           </>
@@ -738,17 +982,20 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
         </div>
         {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
-        {engine && !compact ? <FeesCoefficient engine={engine} /> : null}
+        {engine && feesNote && !compact ? <FeesCoefficient engine={engine} /> : null}
 
         {list.length === 0 ? (
           <p className="px-4 py-14 text-center text-sm text-slate-500">{rows.length === 0 ? "Aucun produit pour l'instant. Ajoutez-en un, ou importez votre fichier de produits." : "Aucun produit ne correspond."}</p>
         ) : view === "modele" ? (
           <ModelView
+            narrow={narrow}
+            showCosts={showCosts}
             photos={photos}
             proposals={proposals}
             transports={transports}
             engine={engine}
             list={list}
+            sizeIdeas={sizeIdeas}
             editing={editing}
             onEdit={(id) => {
               setEditing(id);

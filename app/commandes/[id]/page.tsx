@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PenLine, Phone, Users, Wrench } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Download, Hourglass, MapPin, PackageOpen, PenLine, Phone, Users, Wrench } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createSignLink } from "@/app/commandes/actions";
@@ -11,10 +11,10 @@ import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, PaymentList, RemoveExtraButton } from "@/components/orders/OrderActions";
 import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
-import { PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
+import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -57,6 +57,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <StageBadge order={order} />
             <StockBadge order={order} />
             <PreparedBadge order={order} />
+            <HandoverBadge order={order} />
             <SignedBadge order={order} />
           </div>
           {order.refund ? (
@@ -100,8 +101,18 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <CardHeader title="Articles" />
             <ul className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
               {order.lines.map((line) => {
+                // Remise en plusieurs fois : ce qui est déjà parti remplace l'état du stock.
+                const gone = order.status === "active" ? handedOf(line) : 0;
                 const stock =
-                  order.status !== "active" ? null : line.reserved ? (
+                  order.status !== "active" ? null : gone >= line.quantity ? (
+                    <span data-ligne-remise="tout" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+                      <Check size={12} strokeWidth={2.5} /> {pickup ? "Retiré" : "Livré"}
+                    </span>
+                  ) : gone > 0 ? (
+                    <span data-ligne-remise="partie" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                      <PackageOpen size={12} /> {pickup ? "Retiré" : "Livré"} {gone}/{line.quantity}
+                    </span>
+                  ) : line.reserved ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                       <Check size={12} strokeWidth={2.5} /> En stock
                     </span>

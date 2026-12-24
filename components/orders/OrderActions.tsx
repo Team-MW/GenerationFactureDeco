@@ -1,12 +1,12 @@
 "use client";
 
-import { Ban, CalendarClock, Check, Loader2, PackageCheck, Pencil, Trash2, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarClock, Check, Loader2, Minus, PackageCheck, PackageOpen, Pencil, Plus, Trash2, Undo2, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, removeExtra, removePayment, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
+import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, handOver, removeExtra, removePayment, resetHandover, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { toast } from "@/lib/client";
-import { FLOA_TIMES, PAYMENT_METHODS, floaOf, isPickup, isStockComplete, methodLabel, orderBalance } from "@/lib/orders/logic";
+import { FLOA_TIMES, PAYMENT_METHODS, floaOf, handedOf, handover, isPickup, isStockComplete, methodLabel, orderBalance } from "@/lib/orders/logic";
 import type { Order, Payment, PaymentMethod, Result } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
@@ -345,6 +345,148 @@ export function CancelControl({ order, full = false }: { order: Order; full?: bo
   );
 }
 
+/**
+ * Retrait (ou livraison) en plusieurs fois : on coche ce que le client emporte cette fois-ci, article par article.
+ * Ce qui est déjà parti reste affiché ; quand tout est parti, le bon est clôturé tout seul.
+ */
+export function HandoverControl({ order }: { order: Order }) {
+  const { pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [taking, setTaking] = useState<Record<string, number>>({});
+  const state = handover(order);
+  if (order.status !== "active" || state.total < 2) return null;
+  const pickup = isPickup(order);
+  const done = pickup ? "retiré" : "livré";
+  const rows = order.lines.map((line) => {
+    const gone = handedOf(line);
+    const left = line.quantity - gone;
+    return { line, gone, left, take: Math.min(left, Math.max(0, taking[line.id] ?? 0)) };
+  });
+  const pieces = rows.reduce((sum, r) => sum + r.take, 0);
+  const everything = pieces === state.rest;
+  const set = (lineId: string, value: number) => setTaking((t) => ({ ...t, [lineId]: value }));
+  const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+  const save = () =>
+    run(
+      async () => {
+        const result = await handOver(order.id, rows.filter((r) => r.take > 0).map((r) => ({ lineId: r.line.id, quantity: r.take })));
+        if (result.ok) {
+          setTaking({});
+          setOpen(false);
+        }
+        return result;
+      },
+      everything ? (pickup ? "Commande retirée en entier" : "Commande livrée en entier") : `${pickup ? "Retrait" : "Livraison"} noté · reste ${plural(state.rest - pieces, "pièce")}`,
+    );
+  const undo = async (lineId: string, name: string, gone: number) => {
+    const sure = await confirmDialog({
+      title: `Corriger « ${name} » ?`,
+      message: `${plural(gone, "pièce")} ${gone > 1 ? "sont notées" : "est notée"} ${done}${gone > 1 ? "es" : "e"}. Si c'est une erreur, cette ligne repart à zéro.`,
+      confirmLabel: "Remettre à zéro",
+      tone: "danger",
+    });
+    if (sure) run(() => resetHandover(order.id, lineId), "Ligne remise à zéro");
+  };
+
+  if (!open) {
+    return state.partial ? (
+      <div data-remise className="rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-semibold text-indigo-900">
+            <PackageOpen size={16} className="shrink-0" /> {pickup ? "Retiré" : "Livré"} en partie : {plural(state.handed, "pièce")} sur {state.total}
+          </p>
+          <button type="button" data-ouvrir-remise onClick={() => setOpen(true)} className={`${buttonSecondary} justify-center`}>
+            {pickup ? "Noter un autre retrait" : "Noter une autre livraison"}
+          </button>
+        </div>
+        <p className="mt-1.5 text-sm text-indigo-900">
+          Reste à {pickup ? "retirer" : "livrer"} : {rows.filter((r) => r.left > 0).map((r) => `${r.left} × ${r.line.name}`).join(", ")}
+        </p>
+      </div>
+    ) : (
+      <button type="button" data-ouvrir-remise onClick={() => setOpen(true)} className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50">
+        <PackageOpen size={16} className="shrink-0" /> {pickup ? "Le client n'emporte qu'une partie ? Retrait en plusieurs fois" : "Une partie seulement est livrée ? Livraison en plusieurs fois"}
+      </button>
+    );
+  }
+
+  return (
+    <div data-remise className="rounded-lg border border-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <PackageOpen size={16} className="shrink-0" /> {pickup ? "Qu'est-ce que le client emporte ?" : "Qu'est-ce qui est livré ?"}
+        </p>
+        <button type="button" data-remise-tout onClick={() => setTaking(Object.fromEntries(rows.map((r) => [r.line.id, r.left])))} className="text-xs font-medium text-slate-900 underline underline-offset-4">
+          Tout le reste
+        </button>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {rows.map(({ line, gone, left, take }) => (
+          <li key={line.id} data-remise-ligne className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 ${take > 0 ? "bg-emerald-50/60" : ""}`}>
+            <div className="min-w-0 flex-1 basis-40">
+              <div className="break-words text-sm font-medium text-slate-900">{line.name}</div>
+              <div className="text-xs text-slate-500">
+                {plural(line.quantity, "pièce")}
+                {gone > 0 ? ` · ${gone} déjà ${done}${gone > 1 ? "es" : "e"}` : ""}
+                {gone > 0 ? (
+                  <>
+                    {" · "}
+                    <button type="button" data-remise-corriger disabled={pending} onClick={() => undo(line.id, line.name, gone)} className="font-medium text-slate-700 underline underline-offset-2">
+                      Corriger
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+            {left === 0 ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+                <Check size={12} strokeWidth={2.5} /> {pickup ? "Retiré" : "Livré"}
+              </span>
+            ) : left === 1 ? (
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={take === 1}
+                aria-label={`${line.name} : ${pickup ? "emporté" : "livré"} maintenant`}
+                onClick={() => set(line.id, take === 1 ? 0 : 1)}
+                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition ${take === 1 ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
+              >
+                <span className={`grid h-4 w-4 place-items-center rounded border ${take === 1 ? "border-white bg-white text-emerald-700" : "border-slate-400"}`}>{take === 1 ? <Check size={12} strokeWidth={3} /> : null}</span>
+                {pickup ? "Emporté" : "Livré"}
+              </button>
+            ) : (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button type="button" aria-label={`Moins de ${line.name}`} disabled={take === 0} onClick={() => set(line.id, take - 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                  <Minus size={16} />
+                </button>
+                <span className="tabular w-14 text-center text-sm font-semibold text-slate-900" aria-live="polite">
+                  {take} <span className="font-normal text-slate-400">/ {left}</span>
+                </span>
+                <button type="button" aria-label={`Plus de ${line.name}`} disabled={take >= left} onClick={() => set(line.id, take + 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                  <Plus size={16} />
+                </button>
+                <button type="button" onClick={() => set(line.id, left)} className="ml-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 underline underline-offset-2">
+                  Tout
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2.5">
+        <button type="button" data-remise-enregistrer disabled={pending || pieces === 0} onClick={save} className={`${buttonPrimary} flex-1 justify-center sm:flex-none`}>
+          {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+          {pieces === 0 ? (pickup ? "Noter le retrait" : "Noter la livraison") : everything ? `Tout est ${done} : clôturer le bon` : `Noter ${plural(pieces, "pièce")} ${done}${pieces > 1 ? "es" : "e"}`}
+        </button>
+        <button type="button" disabled={pending} onClick={() => setOpen(false)} className={buttonSecondary}>
+          Fermer
+        </button>
+        {pieces > 0 && !everything ? <span className="text-xs text-slate-500">Il restera {plural(state.rest - pieces, "pièce")} à {pickup ? "retirer" : "livrer"}.</span> : null}
+      </div>
+    </div>
+  );
+}
+
 export default function OrderActions({ order }: { order: Order }) {
   const { pending, run } = useAction();
   if (order.status === "cancelled") return null;
@@ -382,6 +524,7 @@ export default function OrderActions({ order }: { order: Order }) {
         </button>
         <CancelControl order={order} />
       </div>
+      <HandoverControl order={order} />
       {!complete ? <p className="text-xs text-slate-500">Un article n&apos;est pas compté en stock : la commande peut quand même être préparée et livrée.</p> : null}
     </div>
   );

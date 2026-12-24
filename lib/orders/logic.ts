@@ -134,6 +134,16 @@ export function orderBalance(order: Pick<Order, "lines" | "discount" | "delivery
 export const isStockComplete = (order: Pick<Order, "lines">) => order.lines.every((l) => l.reserved);
 export const isPickup = (order: Pick<Order, "delivery">) => order.delivery.mode === "retrait";
 
+/** Pièces d'une ligne déjà remises au client (jamais plus que la quantité commandée). */
+export const handedOf = (line: { quantity: number; handed?: number }) => Math.min(line.quantity, Math.max(0, Math.floor(Number(line.handed) || 0)));
+
+/** Où en est la remise d'une commande : pièces commandées, déjà remises, restantes. Une commande clôturée est remise en entier. */
+export function handover(order: Pick<Order, "lines" | "status">) {
+  const total = order.lines.reduce((sum, l) => sum + l.quantity, 0);
+  const handed = order.status === "done" ? total : order.lines.reduce((sum, l) => sum + handedOf(l), 0);
+  return { total, handed, rest: total - handed, partial: order.status === "active" && handed > 0 && handed < total };
+}
+
 export type Stage = "annulee" | "terminee" | "attente" | "a_programmer" | "programmee";
 
 /** Étape d'une commande, dans l'ordre où elle avance. */
@@ -241,6 +251,9 @@ export const articleLabel = (article: { name: string; category?: string; dimensi
 export const ANGLE_SIDES: Record<string, string> = { AD: "Angle droit", AG: "Angle gauche" };
 
 /** Écrit (ou remplace, ou retire) le côté dans les dimensions : « 310 × 240 cm » + AD → « Angle droit · 310 × 240 cm ». */
+/** Une taille écrite comme dans le catalogue : « 140x190 », « 140 * 190 » ou « 140 X 190 » deviennent « 140 × 190 ». */
+export const sizeText = (value: string) => String(value ?? "").replace(/\s+/g, " ").trim().replace(/(\d)\s*[x×*]\s*(?=\d)/gi, "$1 × ");
+
 export function dimensionsWithSide(dimensions: string, orientation: string): string {
   const side = ANGLE_SIDES[orientation];
   const parts = dimensions.split(" · ").map((part) => part.trim()).filter(Boolean);

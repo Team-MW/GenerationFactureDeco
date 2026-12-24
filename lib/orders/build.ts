@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, dimensionsWithSide, orderTotals, parisToday, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
+import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, dimensionsWithSide, handedOf, orderTotals, parisToday, sizeText, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
 import type { Article, Db, Order, OrderEditInput, OrderInput, VariantInput } from "./types";
 
@@ -94,6 +94,45 @@ export function makeArticle(db: Db, input: { name: unknown; reference: unknown; 
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const slug = (s: string) => plain(s).replace(/[’']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase();
 
+/** Référence d'une nouvelle version, bâtie comme celles du catalogue ; vide si le produit de départ n'en a pas. */
+function versionReference(db: Db, base: Article, dimensions: string, color: string): string {
+  if (!base.reference) return "";
+  const root = `DS-${slug([base.category, base.name, dimensions, color].filter(Boolean).join(" "))}`.slice(0, 110);
+  let reference = root;
+  for (let n = 2; db.articles.some((a) => a.reference.toLowerCase() === reference.toLowerCase()); n++) reference = `${root}-${n}`;
+  return reference;
+}
+
+/**
+ * Ajoute une taille (ou une couleur) à un modèle, à partir d'une de ses versions : nom, catégorie, fournisseur, tissu
+ * et dépôt sont repris. Le prix de vente est celui saisi ; le prix d'achat n'est pas repris (il change avec la taille)
+ * et reste à renseigner.
+ */
+export function makeSize(db: Db, base: Article, input: { dimensions: unknown; color: unknown; price: unknown; stock: unknown }): Article {
+  const dimensions = sizeText(clean(input.dimensions, 80));
+  const color = clean(input.color, 80) || base.color;
+  if (!dimensions && plain(color) === plain(base.color)) throw new UserError("Indiquez la taille à ajouter.");
+  const same = (a: Article) => [a.name, a.category, a.dimensions, a.color].map(plain).join("|") === [base.name, base.category, dimensions, color].map(plain).join("|") && plain(a.supplier) === plain(base.supplier);
+  if (db.articles.some(same)) throw new UserError(`« ${articleLabel({ name: base.name, category: base.category, dimensions, color })} » existe déjà dans le stock.`);
+  const sameColor = plain(color) === plain(base.color);
+  const keepsFabric = sameColor || !plain(base.color).includes(plain(base.fabric)) || plain(color).includes(plain(base.fabric));
+  const stock = Math.floor(Number(input.stock));
+  if (!Number.isFinite(stock) || stock < 0 || stock > 99999) throw new UserError("Quantité invalide.");
+  return makeArticle(db, {
+    name: base.name,
+    reference: versionReference(db, base, dimensions, color),
+    category: base.category,
+    dimensions,
+    color,
+    price: input.price,
+    supplier: base.supplier,
+    fabric: keepsFabric ? base.fabric : "",
+    colorCode: sameColor ? base.colorCode : "",
+    location: base.location,
+    stock,
+  });
+}
+
 /**
  * Ajoute d'autres versions d'un produit (autre couleur, autre côté), chacune avec sa propre quantité.
  * Nom, catégorie, prix, coûts, fournisseur et dépôt sont repris du produit ; son camion et ses pièces en showroom ne le sont pas.
@@ -108,12 +147,7 @@ export function makeVariants(db: Db, base: Article, variants: VariantInput[]): A
     const sameColor = plain(color) === plain(base.color);
     // Le tissu n'est repris que s'il va avec la nouvelle couleur (« Cremona 06 » → « Cremona 02 », mais pas « Soft 03 »).
     const keepsFabric = sameColor || !plain(base.color).includes(plain(base.fabric)) || plain(color).includes(plain(base.fabric));
-    let reference = "";
-    if (base.reference) {
-      const root = `DS-${slug([base.category, base.name, dimensions, color].filter(Boolean).join(" "))}`.slice(0, 110);
-      reference = root;
-      for (let n = 2; db.articles.some((a) => a.reference.toLowerCase() === reference.toLowerCase()); n++) reference = `${root}-${n}`;
-    }
+    const reference = versionReference(db, base, dimensions, color);
     const stock = Math.floor(Number(variant.stock));
     if (!Number.isFinite(stock) || stock < 0 || stock > 99999) throw new UserError("Quantité invalide.");
     return makeArticle(db, { ...base, reference, dimensions, color, orientation, fabric: keepsFabric ? base.fabric : "", colorCode: sameColor ? base.colorCode : "", showroom: 0, truckId: "", truckQty: 0, stock });
@@ -279,6 +313,7 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
         line.unitPrice = unitPrice;
       }
       if (quantity !== line.quantity) {
+        if (quantity < handedOf(line)) throw new UserError(`${handedOf(line)} × ${line.name} ${handedOf(line) > 1 ? "ont déjà été remis" : "a déjà été remis"} au client : la quantité ne peut pas descendre en dessous.`);
         changes.push(`quantité de ${line.name} : ${line.quantity} → ${quantity}`);
         stockChanged = true;
         if (line.reserved) {
@@ -320,6 +355,7 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
   });
   for (const line of order.lines) {
     if (kept.has(line.id)) continue;
+    if (order.status === "active" && handedOf(line) > 0) throw new UserError(`« ${line.name} » a déjà été remis au client : cette ligne ne peut pas être retirée du bon.`);
     if (line.reserved) {
       const article = articleOf(line.articleId);
       if (article) article.stock += line.quantity;

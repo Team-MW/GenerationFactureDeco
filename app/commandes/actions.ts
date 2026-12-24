@@ -3,8 +3,8 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
-import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
-import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
+import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, handedOf, handover, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
+import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeSize, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
 import type { Article, ArticleInput, Db, Order, OrderEditInput, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
@@ -82,6 +82,19 @@ export async function createArticle(input: ArticleInput & { stock: number }, var
       return { id: article.id, variants: others.map((a) => a.id) };
     });
   });
+}
+
+/** Ajoute une taille (ou une couleur) à un modèle, à partir d'une de ses versions déjà en stock. */
+export async function addSize(articleId: string, input: { dimensions: string; color: string; price: number; stock: number }) {
+  return run(() =>
+    mutate((db) => {
+      const base = db.articles.find((a) => a.id === articleId);
+      if (!base) throw new UserError("Article introuvable.");
+      const article = makeSize(db, base, input);
+      allocate(db);
+      return { id: article.id };
+    }),
+  );
 }
 
 export async function updateArticle(articleId: string, input: ArticleInput, variants: VariantInput[] = []) {
@@ -799,7 +812,7 @@ export async function createOrder(input: OrderInput) {
     const bonDate = input.bonDate && input.bonDate !== parisToday() ? input.bonDate : "";
     if (bonDate && !isDate(bonDate)) throw new UserError("Date du bon invalide.");
     if (bonDate > parisToday()) throw new UserError("La date du bon ne peut pas être dans le futur.");
-    const orderId = await mutate((db) => {
+    const { orderId, closed } = await mutate((db) => {
       const order = insertOrder(db, input, scope === "test" ? "TEST" : "BL", pricing?.costItems ?? [], pricing?.transports ?? []);
       // Facture demandée en même temps que le bon : son numéro est pris dans le même enregistrement.
       if (input.invoice) issueInvoice(db, order, invoicePrefix(scope));
@@ -809,8 +822,22 @@ export async function createOrder(input: OrderInput) {
         if (order.invoice) order.invoice.at = new Date(`${bonDate}T12:00:00+01:00`).toISOString();
         log(order, `Ancienne fiche saisie après coup : bon${order.invoice ? " et facture" : ""} daté${order.invoice ? "s" : ""} du ${frDate(bonDate)}`);
       }
-      // Retrait immédiat : le client repart avec sa commande, il n'y a rien à programmer ni à préparer.
-      if (input.immediatePickup && isPickup(order)) {
+      // Retrait d'une partie tout de suite : les pièces emportées sont notées ligne par ligne, le reste est à retirer plus tard.
+      let everything = Boolean(input.immediatePickup);
+      if (!everything && isPickup(order) && Array.isArray(input.pickedNow)) {
+        for (const entry of input.pickedNow) {
+          const line = order.lines[Math.floor(Number(entry?.index))];
+          const quantity = Math.floor(Number(entry?.quantity));
+          if (!line || !Number.isFinite(quantity) || quantity <= 0) continue;
+          line.handed = Math.min(line.quantity, quantity);
+        }
+        const state = handover(order);
+        if (state.handed > 0 && state.rest === 0) everything = true;
+        else if (state.handed > 0) log(order, `Retrait d'une partie à la commande : ${handedText(order.lines, (l) => handedOf(l))}. Reste à retirer : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}`);
+      }
+      // Retrait immédiat : le client repart avec toute sa commande, il n'y a rien à programmer ni à préparer.
+      if (everything && isPickup(order)) {
+        for (const line of order.lines) line.handed = line.quantity;
         order.scheduledDate = bonDate || parisToday();
         order.slot = "";
         order.time = "";
@@ -820,13 +847,13 @@ export async function createOrder(input: OrderInput) {
         const missing = order.lines.filter((l) => !l.reserved);
         if (missing.length) log(order, `Remis sans être compté en stock : ${missing.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
       }
-      return order.id;
+      return { orderId: order.id, closed: order.status === "done" };
     });
     await locate(orderId);
     // E-mails dès la création, si demandé : le bon de commande, et la date de livraison quand elle est déjà fixée.
     // Un échec d'envoi ne bloque jamais la commande.
     if (input.sendEmail && scope === "real" && MAIL_CONFIGURED) {
-      const kinds: EmailKind[] = input.scheduledDate && !input.immediatePickup ? ["bon", "programmation"] : ["bon"];
+      const kinds: EmailKind[] = input.scheduledDate && !closed ? ["bon", "programmation"] : ["bon"];
       for (const kind of kinds) {
         try {
           await deliverEmail(orderId, kind);
@@ -1265,10 +1292,71 @@ export async function completeOrder(orderId: string) {
       if (order.status !== "active") throw new UserError("Cette commande est déjà clôturée.");
       // Le stock est indicatif : la livraison n'est jamais bloquée par un article non compté en stock.
       const missing = order.lines.filter((l) => !l.reserved);
+      const already = handover(order).handed;
+      for (const line of order.lines) line.handed = line.quantity;
       order.status = "done";
       order.doneAt = now();
-      log(order, isPickup(order) ? "Commande retirée par le client" : "Commande livrée");
+      log(order, isPickup(order) ? (already > 0 ? "Reste de la commande retiré par le client" : "Commande retirée par le client") : already > 0 ? "Reste de la commande livré" : "Commande livrée");
       if (missing.length) log(order, `Remis sans être compté en stock : ${missing.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
+      return undefined;
+    }),
+  );
+}
+
+/** « 1 × Table Calypso, 2 × Chaise Bohème » pour les lignes dont le nombre de pièces donné est positif. */
+function handedText(lines: Order["lines"], count: (line: Order["lines"][number]) => number): string {
+  return lines.filter((l) => count(l) > 0).map((l) => `${count(l)} × ${l.name}`).join(", ") || "rien";
+}
+
+/**
+ * Retrait ou livraison en plusieurs fois : note les pièces que le client emporte cette fois-ci, ligne par ligne.
+ * Elles s'ajoutent à celles déjà remises. Quand tout est remis, le bon est clôturé (« Retirée » ou « Livrée »).
+ */
+export async function handOver(orderId: string, items: { lineId: string; quantity: number }[]) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status !== "active") throw new UserError("Cette commande est déjà clôturée.");
+      const given: { line: Order["lines"][number]; quantity: number }[] = [];
+      for (const item of Array.isArray(items) ? items : []) {
+        const line = order.lines.find((l) => l.id === item?.lineId);
+        const quantity = Math.floor(Number(item?.quantity));
+        if (!line) throw new UserError("Ce bon a changé entre-temps : rechargez la page et recommencez.");
+        if (!Number.isFinite(quantity) || quantity < 0) throw new UserError("Quantité remise invalide.");
+        if (quantity === 0) continue;
+        if (quantity > line.quantity - handedOf(line)) throw new UserError(`Il ne reste que ${line.quantity - handedOf(line)} × ${line.name} à remettre.`);
+        given.push({ line, quantity });
+      }
+      if (given.length === 0) throw new UserError("Indiquez ce que le client emporte.");
+      for (const { line, quantity } of given) line.handed = handedOf(line) + quantity;
+      const pickup = isPickup(order);
+      const pieces = given.reduce((sum, g) => sum + g.quantity, 0);
+      const state = handover(order);
+      log(order, `${pickup ? "Retiré par le client" : "Livré"} : ${given.map((g) => `${g.quantity} × ${g.line.name}`).join(", ")}${state.rest > 0 ? `. Reste : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}` : ""}`);
+      const unreserved = given.filter((g) => !g.line.reserved);
+      if (unreserved.length) log(order, `Remis sans être compté en stock : ${unreserved.map((g) => `${g.quantity} × ${g.line.name}`).join(", ")}`);
+      if (state.rest === 0) {
+        order.status = "done";
+        order.doneAt = now();
+        log(order, pickup ? "Commande retirée en entier" : "Commande livrée en entier");
+      }
+      return { pieces, rest: state.rest, done: state.rest === 0 };
+    }),
+  );
+}
+
+/** Pièces notées remises par erreur : la ligne repart à zéro (le bon doit être encore en cours). */
+export async function resetHandover(orderId: string, lineId: string) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (order.status !== "active") throw new UserError("Cette commande est clôturée : annulez-la si elle a été faite par erreur.");
+      const line = order.lines.find((l) => l.id === lineId);
+      if (!line) throw new UserError("Ce bon a changé entre-temps : rechargez la page et recommencez.");
+      const before = handedOf(line);
+      if (before === 0) return undefined;
+      delete line.handed;
+      log(order, `Remise corrigée : ${before} × ${line.name} ${before > 1 ? "notés remis" : "noté remis"} par erreur`);
       return undefined;
     }),
   );

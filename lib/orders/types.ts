@@ -101,6 +101,8 @@ export interface OrderLine {
   quantity: number;
   /** true = la quantité est sortie du stock et mise de côté pour cette commande. */
   reserved: boolean;
+  /** Pièces de cette ligne déjà remises au client (retrait ou livraison en plusieurs fois). Absent = aucune. */
+  handed?: number;
 }
 
 /** Prestation ajoutée après coup (ex. par le livreur sur place) et qui s'ajoute au total. */
@@ -286,6 +288,11 @@ export interface OrderInput {
   time?: string;
   /** Retrait immédiat : le client repart avec sa commande, le bon est créé déjà « retiré » (retrait sur place seulement). */
   immediatePickup?: boolean;
+  /**
+   * Retrait d'une partie de la commande tout de suite : pour chaque article du formulaire (par sa position),
+   * le nombre de pièces que le client emporte maintenant. Le reste est à retirer plus tard.
+   */
+  pickedNow?: { index: number; quantity: number }[];
   /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */
   floa?: { times: number; amount: number } | null;
   /** Ne pas afficher la réduction sur le bon de commande (ni sur la facture créée en même temps). */

@@ -7,7 +7,7 @@ import { dateFr, eur } from "@/lib/format";
 import { DELIVERY_MODES, timeLabel, isStockComplete, orderTotals } from "@/lib/orders/logic";
 import type { Order } from "@/lib/orders/types";
 import { Card } from "../ui";
-import { PreparedBadge, SignedBadge, StageBadge, StockBadge, inputClass } from "./bits";
+import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, inputClass } from "./bits";
 
 type Filter = "en_cours" | "en_stock" | "attente" | "terminees" | "toutes";
 
@@ -120,6 +120,7 @@ export default function OrderList({ orders }: { orders: Order[] }) {
                       <StageBadge order={order} />
                       <StockBadge order={order} />
                       <PreparedBadge order={order} />
+                      <HandoverBadge order={order} />
                       <SignedBadge order={order} />
                     </div>
                   </div>

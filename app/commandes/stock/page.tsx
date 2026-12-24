@@ -20,7 +20,7 @@ export default async function StockPage() {
     <>
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
       <ArrivalsBanner transports={pricing.transports} rows={rows} today={parisToday()} />
-      <StockGrid rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
+      <StockGrid feesNote={false} rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
     </>
   );
 }
