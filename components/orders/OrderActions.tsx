@@ -158,13 +158,24 @@ export function PaymentControl({ order }: { order: Order }) {
                 type="button"
                 disabled={pending}
                 title={value > 0 ? undefined : "Sans montant saisi au-dessus, Floa finance tout le reste à payer"}
-                onClick={() =>
+                onClick={async () => {
+                  // Un clic par erreur marquait le bon « payé » : on fait confirmer, en disant ce que ça change.
+                  const financed = value > 0 ? value : balance.rest;
+                  const settles = financed >= balance.rest;
+                  const sure = await confirmDialog({
+                    title: `Enregistrer ${eur(financed)} en Floa ${floaTimes} fois ?`,
+                    message: settles
+                      ? "Le bon sera marqué « PAYÉ » : Floa règle tout le reste au magasin.\n\nSi la cliente verse seulement un acompte, annulez et utilisez « Montant encaissé » puis « Ajouter »."
+                      : `Ce montant sera compté comme réglé par Floa. Il restera ${eur(balance.rest - financed)} à payer.`,
+                    confirmLabel: "Enregistrer en Floa",
+                  });
+                  if (!sure) return;
                   run(async () => {
-                    const result = await addFloaPayment(order.id, value > 0 ? value : balance.rest, floaTimes);
+                    const result = await addFloaPayment(order.id, financed, floaTimes);
                     if (result.ok) setAmount("");
                     return result;
-                  }, "Paiement Floa enregistré")
-                }
+                  }, "Paiement Floa enregistré");
+                }}
                 className={`${buttonSecondary} shrink-0`}
               >
                 Floa : {eur(value > 0 ? value : balance.rest)}
