@@ -1,7 +1,7 @@
 import { CheckCircle2, Download, FileText } from "lucide-react";
 import SignaturePad from "@/components/orders/SignaturePad";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, isPickup, orderBalance, orderTotals, printedLines, signatureMatches, signedCopy } from "@/lib/orders/logic";
+import { DELIVERY_MODES, isPickup, orderBalance, orderTotals, printedLines, promoOf, signatureMatches, signedCopy } from "@/lib/orders/logic";
 import { findBySignToken } from "@/lib/orders/signature";
 import { getSettings } from "@/lib/settings";
 
@@ -77,7 +77,10 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
               <span className="text-slate-700">
                 {line.quantity} × {line.name}
               </span>
-              <span className="tabular shrink-0 font-medium text-slate-900">{eur(printed.totals[index])}</span>
+              <span className="tabular shrink-0 text-right font-medium text-slate-900">
+                {promoOf(line) ? <span data-prix-barre className="mr-2 text-xs font-normal text-slate-500 line-through">{eur(promoOf(line)! * line.quantity)}</span> : null}
+                {eur(printed.totals[index])}
+              </span>
             </li>
           ))}
           {totals.discount > 0 && !printed.hidden ? (

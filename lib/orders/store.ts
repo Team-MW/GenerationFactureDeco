@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, READ_ONLY, ensureDataDir } from "../settings";
+import { resetNotes } from "../actor";
 import { cookies } from "next/headers";
 import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, table, writeValue } from "../supabase";
 import { demoDb } from "./demo";
@@ -588,7 +589,11 @@ function enqueue<T>(scope: Promise<Scope>, change: (db: Db) => T | Promise<T>): 
 /** Applique une modification de façon atomique : les écritures de ce serveur sont exécutées une par une. */
 export function mutate<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
   // Le mode (réel ou test) est lu tout de suite, dans le contexte de la requête, avant la mise en file.
-  return enqueue(currentScope(), change);
+  // Chaque tentative repart d'une liste de notes vide : ce qui part au journal n'est jamais noté deux fois.
+  return enqueue(currentScope(), (db) => {
+    resetNotes();
+    return change(db);
+  });
 }
 
 /* ───────────── Accès sans cookie (page publique de signature) ───────────── */

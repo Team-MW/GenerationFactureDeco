@@ -6,24 +6,55 @@ import { setArticlePhoto } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { buttonSecondary } from "../ui";
 
-/** Plus grand côté de la photo enregistrée, en pixels : assez pour la voir en grand, léger à charger. */
-const MAX_SIDE = 800;
+/**
+ * Essais successifs, du plus net au plus léger : [plus grand côté en pixels, qualité JPEG].
+ * Le premier qui tient dans la limite du serveur est gardé : une photo très détaillée n'est donc jamais refusée pour son poids.
+ */
+const STEPS: [number, number][] = [
+  [800, 0.8],
+  [800, 0.6],
+  [640, 0.6],
+  [480, 0.5],
+];
+/** Le serveur accepte 400 000 caractères par photo (voir lib/orders/photos.ts) : on garde une marge. */
+const MAX_LENGTH = 380_000;
+
+/**
+ * Ouvre l'image choisie. Les photos d'iPhone (HEIC / HEIF) ne sont lues ni par Chrome, ni par Firefox, ni par Edge :
+ * elles sont alors converties dans le navigateur, avec un outil chargé seulement à ce moment-là.
+ */
+async function decode(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file);
+  } catch {
+    const { heicTo } = await import("heic-to");
+    return heicTo({ blob: file, type: "bitmap" });
+  }
+}
 
 /** Réduit la photo choisie et la convertit en JPEG, dans le navigateur. */
 async function shrink(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("canvas");
-  // Fond blanc : une image à fond transparent ne devient pas noire en JPEG.
-  context.fillStyle = "#fff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.8);
+  const bitmap = await decode(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("canvas");
+    let dataUrl = "";
+    for (const [side, quality] of STEPS) {
+      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      // Fond blanc : une image à fond transparent ne devient pas noire en JPEG.
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL("image/jpeg", quality);
+      if (dataUrl.length <= MAX_LENGTH) break;
+    }
+    return dataUrl;
+  } finally {
+    bitmap.close();
+  }
 }
 
 /**
@@ -44,7 +75,7 @@ export default function ProductPhoto({ id, name, version }: { id: string; name: 
       if (result.ok) toast("Photo enregistrée");
       else toast(result.error, "error");
     } catch {
-      toast("Cette image ne peut pas être lue. Essayez une photo JPEG ou PNG.", "error");
+      toast("Cette image ne peut pas être lue. Choisissez une photo (JPEG, PNG ou photo d'iPhone).", "error");
     }
     setBusy(false);
     if (input.current) input.current.value = "";
@@ -62,7 +93,7 @@ export default function ProductPhoto({ id, name, version }: { id: string; name: 
 
   return (
     <>
-      <input ref={input} type="file" accept="image/*" hidden aria-label={`Choisir une photo pour ${name}`} onChange={(e) => send(e.target.files?.[0])} />
+      <input ref={input} type="file" accept="image/*,.heic,.heif" hidden aria-label={`Choisir une photo pour ${name}`} onChange={(e) => send(e.target.files?.[0])} />
       {src ? (
         <button type="button" data-photo onClick={() => setOpen(true)} aria-label={`Voir la photo de ${name}`} className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50 transition hover:border-slate-400">
           {/* eslint-disable-next-line @next/next/no-img-element */}

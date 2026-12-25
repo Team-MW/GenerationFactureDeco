@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, articleLabel, cleanTime, dimensionsWithSide, handedOf, orderTotals, parisToday, sizeText, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
+import { actorName } from "../actor";
+import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, articleLabel, cleanTime, dimensionsWithSide, handedOf, methodLabel, orderTotals, parisToday, sizeText, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
-import type { Article, Db, Order, OrderEditInput, OrderInput, VariantInput } from "./types";
+import type { Article, Db, Order, OrderEditInput, OrderInput, PaymentMethod, VariantInput } from "./types";
 
 /** Briques communes à la création d'articles et de commandes (utilisées par les actions et par la simulation). */
 
@@ -24,8 +25,10 @@ export const euros = (n: number) => `${n.toFixed(2).replace(".", ",")} €`;
 
 export class UserError extends Error {}
 
+/** Ajoute une ligne à l'historique du bon, avec le nom de la personne connectée quand l'action vient d'un compte. */
 export function log(order: Order, text: string) {
-  order.history.push({ at: now(), text });
+  const by = actorName();
+  order.history.push(by ? { at: now(), text, by } : { at: now(), text });
 }
 
 export function parsePrice(value: unknown, label: string): number {
@@ -181,6 +184,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
 
   // Prix changés à la vente, gardés dans l'historique du bon.
   const priceNotes: string[] = [];
+  const promoNotes: string[] = [];
   const lines: Order["lines"] = input.lines.map((line) => {
     const quantity = parseQuantity(line.quantity);
     const article = line.newArticle
@@ -192,16 +196,23 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     if (article.price <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
     // Prix à l'unité accordé pour cette vente : il ne va que sur le bon, la fiche produit garde son prix.
     let unitPrice = article.price;
-    if (line.unitPrice !== undefined && !line.newArticle) {
+    // (Pour un article créé sur le bon, seul un prix de promotion peut différer du prix de sa fiche.)
+    if (line.unitPrice !== undefined && (!line.newArticle || line.listPrice !== undefined)) {
       const custom = parsePrice(line.unitPrice, `Prix de « ${articleLabel(article)} »`);
       if (custom <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
       if (custom !== article.price) {
-        priceNotes.push(`${articleLabel(article)} vendu ${euros(custom)} l'unité au lieu de ${euros(article.price)}`);
+        if (line.listPrice === undefined) priceNotes.push(`${articleLabel(article)} vendu ${euros(custom)} l'unité au lieu de ${euros(article.price)}`);
         unitPrice = custom;
       }
     }
+    // Promotion sur cet article : le prix normal est gardé pour être imprimé barré à côté du prix vendu.
+    const listPrice = round2(Number(line.listPrice));
+    if (line.listPrice !== undefined && !(Number.isFinite(listPrice) && listPrice > unitPrice)) throw new UserError(`Promotion sur « ${articleLabel(article)} » : le prix barré doit être plus haut que le prix vendu.`);
+    if (line.listPrice !== undefined) promoNotes.push(`${articleLabel(article)} à ${euros(unitPrice)} au lieu de ${euros(listPrice)}`);
     // Le stock est réservé tout de suite s'il suffit ; sinon la ligne passe « en attente ».
-    const reserved = article.stock >= quantity;
+    // Case « à commander au fournisseur » : la ligne ne prend pas dans le stock, même s'il y en a.
+    const toOrder = Boolean(line.toOrder) && article.stock >= quantity;
+    const reserved = !toOrder && article.stock >= quantity;
     if (reserved) article.stock -= quantity;
     return {
       id: id(),
@@ -213,6 +224,8 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
       salesRate: costBreakdown(article, costItems).salesRate,
       quantity,
       reserved,
+      ...(line.listPrice !== undefined ? { listPrice } : {}),
+      ...(toOrder ? { toOrder: true } : {}),
     };
   });
 
@@ -258,8 +271,11 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   };
   const { total } = orderTotals(order);
   order.paid = Math.min(total, Math.max(0, round2(Number(input.paid) || 0)));
-  if (order.paid > 0) order.payments.push({ at: now(), amount: order.paid, method: "", by: "magasin" });
+  // Moyen de paiement de l'acompte : espèces, carte ou virement (Floa a sa propre ligne, plus bas).
+  const depositMethod: PaymentMethod = input.paidMethod && input.paidMethod in PAYMENT_METHODS ? input.paidMethod : "";
+  if (order.paid > 0) order.payments.push({ at: now(), amount: order.paid, method: depositMethod, by: "magasin" });
   const deposit = order.paid;
+  const paidHow = depositMethod ? ` (${methodLabel({ method: depositMethod }).toLowerCase()})` : "";
   // Paiement en plusieurs fois avec Floa : le montant financé s'ajoute à l'acompte, sans dépasser le total.
   const floaAmount = input.floa ? Math.min(round2(total - deposit), Math.max(0, round2(Number(input.floa.amount) || 0))) : 0;
   if (floaAmount > 0) {
@@ -269,10 +285,11 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   }
   log(order, "Bon de commande créé");
   if (priceNotes.length) log(order, `Prix modifié à la vente : ${priceNotes.join(" ; ")}`);
+  if (promoNotes.length) log(order, `Promotion : ${promoNotes.join(" ; ")}`);
   if (floaAmount > 0) log(order, `Paiement Floa en ${cleanFloaTimes(input.floa?.times)} fois : ${floaAmount.toFixed(2).replace(".", ",")} € financés`);
-  if (deposit > 0) log(order, order.paid >= total ? "Commande réglée en totalité" : `Acompte de ${deposit.toFixed(2).replace(".", ",")} € reçu`);
+  if (deposit > 0) log(order, order.paid >= total ? `Commande réglée en totalité${floaAmount > 0 ? "" : paidHow}` : `Acompte de ${deposit.toFixed(2).replace(".", ",")} € reçu${paidHow}`);
   const missing = lines.filter((l) => !l.reserved);
-  if (missing.length) log(order, `En attente de stock : ${missing.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
+  if (missing.length) log(order, `En attente de stock : ${missing.map((l) => `${l.quantity} × ${l.name}${l.toOrder ? " (à commander au fournisseur)" : ""}`).join(", ")}`);
   if (scheduledDate) log(order, `${mode === "retrait" ? "Retrait planifié" : "Livraison programmée"} le ${frDate(scheduledDate)}`);
   db.orders.push(order);
   return order;
@@ -309,6 +326,8 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
       if (unitPrice !== line.unitPrice) {
         changes.push(`prix de ${line.name} : ${euros(line.unitPrice)} → ${euros(unitPrice)}`);
         line.unitPrice = unitPrice;
+        // Le prix barré n'a plus de sens s'il n'est plus au-dessus du prix vendu.
+        if (line.listPrice !== undefined && line.listPrice <= unitPrice) delete line.listPrice;
       }
       if (quantity !== line.quantity) {
         if (quantity < handedOf(line)) throw new UserError(`${handedOf(line)} × ${line.name} ${handedOf(line) > 1 ? "ont déjà été remis" : "a déjà été remis"} au client : la quantité ne peut pas descendre en dessous.`);

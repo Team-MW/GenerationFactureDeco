@@ -68,7 +68,9 @@ export async function healthReport(): Promise<HealthReport> {
   const numbers = new Map<string, number>();
   for (const o of orders) numbers.set(o.number, (numbers.get(o.number) ?? 0) + 1);
   add("Commandes", "Numéros de bon en double", "alerte", [...numbers.entries()].filter(([, n]) => n > 1).map(([number, n]) => `${number} (${n} fois)`));
-  add("Commandes", "Commandes en cours avec un produit introuvable", "alerte", orders.filter((o) => o.status === "active" && o.lines.some((l) => !byId.has(l.articleId))).map((o) => `${o.number} : ${o.lines.filter((l) => !byId.has(l.articleId)).map((l) => l.name).join(", ")}`), "Le produit a été supprimé : son stock ne peut plus être suivi pour cette commande.");
+  // Une ligne sans article (ancien bon repris tel quel, hors stock) est voulue : seul un article supprimé est signalé.
+  const lost = (l: { articleId: string }) => !!l.articleId && !byId.has(l.articleId);
+  add("Commandes", "Commandes en cours avec un produit introuvable", "alerte", orders.filter((o) => o.status === "active" && o.lines.some(lost)).map((o) => `${o.number} : ${o.lines.filter(lost).map((l) => l.name).join(", ")}`), "Le produit a été supprimé : son stock ne peut plus être suivi pour cette commande.");
   add("Commandes", "Montant réglé différent de la somme des encaissements", "alerte", orders.filter((o) => Math.abs(round2(o.payments.reduce((t, p) => t + p.amount, 0)) - round2(o.paid)) > 0.01).map((o) => `${o.number} : réglé ${o.paid} €, encaissements ${round2(o.payments.reduce((t, p) => t + p.amount, 0))} €`));
   add("Commandes", "Montant réglé supérieur au total", "alerte", orders.filter((o) => o.status !== "cancelled" && o.paid > orderTotals(o).total + 0.01).map((o) => `${o.number} : réglé ${o.paid} € pour ${orderTotals(o).total} €`));
   add("Commandes", "Commandes terminées ou annulées sans date de clôture", "alerte", orders.filter((o) => o.status !== "active" && !o.doneAt).map((o) => o.number));

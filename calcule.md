@@ -574,8 +574,11 @@ Ce sont des choix, pas des erreurs. Ils sont à connaître avant d'interpréter 
    autres tant qu'elles figurent dans la liste. Il n'y a pas de date de début ni de fin.
 8. **Marge des ventes** : seulement sur les commandes créées après la saisie des coûts ; frais de livraison et
    prestations exclus.
-9. **Valeur du stock de l'onglet Stock** : au prix de vente **TTC**, alors que l'onglet Coûts donne la valeur de
-   vente **HT**. Les deux libellés le précisent.
+9. **Valeur du stock de l'onglet Stock** : `stockValue` (`lib/orders/stock.ts`) = pour chaque produit, colonne
+   « En stock » × prix de vente **TTC**, additionné. Les pièces réservées à un client n'y sont pas (déjà vendues) ;
+   un produit sans prix compte pour 0. Les tuiles Coût et Bénéfice de cet onglet portent sur les mêmes pièces.
+   Les onglets Coûts et PVC, eux, comptent leur propre colonne « Pièces » (en stock + réservées) et donnent la
+   valeur de vente **HT**. Les libellés le précisent.
 10. **Seuil de rentabilité d'un produit** (fiche produit) : nombre de pièces de ce seul produit dont la marge
     couvrirait toutes les charges. C'est un ordre de grandeur, pas un objectif réaliste.
 
@@ -647,7 +650,7 @@ Fichiers : `lib/orders/cockpit.ts` (tous les calculs, fonctions pures), `compone
 
 **Bloc « En ce moment »** (ne dépend pas du filtre) : aujourd'hui vs hier ; semaine depuis lundi vs semaine dernière arrêtée au même jour ; mois vs mois dernier arrêté au même jour.
 **Objectif du mois** : ventes du mois HT (`TTC ÷ 1,20`, livraison comprise) comparées au seuil de rentabilité `charges fixes ÷ marge brute visée` (même calcul que la page Charges). Projection fin de mois = `ventes HT ÷ jours écoulés × jours du mois` (simple règle de trois, sans saisonnalité).
-**Valeur du stock** : `stock × prix de vente TTC` ; en coût de revient : `stock × coût de revient HT` (0 pour les produits sans prix d'achat, donc sous-estimé tant que les prix d'achat manquent).
+**Valeur du stock** : `stock × prix de vente TTC` (`stockValue`, même calcul que la tuile « Valeur » de l'onglet Stock) ; en coût de revient : `stock × coût de revient HT` (0 pour les produits sans prix d'achat, donc sous-estimé tant que les prix d'achat manquent).
 
 Contrôles vérifiés par test : somme des barres = total de la période, pour chaque découpage et chaque période ; dernier point du cumul = ventes ; jours de semaine, heures et moyens de paiement retombent sur les mêmes totaux.
 

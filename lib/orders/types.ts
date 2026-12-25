@@ -103,6 +103,10 @@ export interface OrderLine {
   reserved: boolean;
   /** Pièces de cette ligne déjà remises au client (retrait ou livraison en plusieurs fois). Absent = aucune. */
   handed?: number;
+  /** Promotion sur cet article : prix normal à l'unité (TTC), imprimé barré à côté de `unitPrice`. Absent = pas de promotion. */
+  listPrice?: number;
+  /** true = à commander au fournisseur (case cochée sur le bon) : la ligne attend une arrivée et ne prend pas dans le stock déjà là. */
+  toOrder?: boolean;
 }
 
 /** Prestation ajoutée après coup (ex. par le livreur sur place) et qui s'ajoute au total. */
@@ -216,7 +220,8 @@ export interface Order {
   geoFailed?: boolean;
   /** E-mails envoyés au client pour cette commande. */
   emails: { at: string; kind: string; to: string }[];
-  history: { at: string; text: string }[];
+  /** `by` : nom de la personne qui a fait l'action (absent pour les actions d'avant le journal, du client, ou automatiques). */
+  history: { at: string; text: string; by?: string }[];
   /** Jeton secret du lien de signature envoyé au client (vide = pas encore de lien). */
   signToken: string;
   signature: Signature | null;
@@ -268,6 +273,8 @@ export interface OrderInput {
   observations: string;
   /** Acompte versé à la commande. */
   paid: number;
+  /** Comment l'acompte a été payé : espèces, carte ou virement (vide = non précisé). */
+  paidMethod?: PaymentMethod;
   customer: Customer;
   lines: {
     /** Article existant… */
@@ -278,6 +285,10 @@ export interface OrderInput {
     price?: number;
     /** Prix à l'unité accordé pour cette vente seulement (TTC) : il va sur le bon, le prix de la fiche produit ne change pas. */
     unitPrice?: number;
+    /** Promotion : prix normal à l'unité, imprimé barré sur le bon (doit être plus haut que le prix vendu). */
+    listPrice?: number;
+    /** À commander au fournisseur : la ligne ne prend pas dans le stock, le produit va dans Stock › « À commander ». */
+    toOrder?: boolean;
     quantity: number;
   }[];
   discount: Discount;

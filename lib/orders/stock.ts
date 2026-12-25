@@ -32,6 +32,12 @@ export function stockRows({ articles, orders }: Pick<Db, "articles" | "orders">,
   return rows;
 }
 
+/** Pièces « En stock » d'un produit : celles qu'on peut encore vendre. Les pièces réservées à un client n'y sont pas (elles sont déjà vendues). */
+export const sellable = (row: Pick<Article, "stock">) => Math.max(0, row.stock);
+
+/** Valeur du stock : pour chaque produit, pièces en stock × prix de vente TTC, le tout additionné. Un produit sans prix compte pour 0. */
+export const stockValue = (rows: Pick<Article, "stock" | "price">[]) => rows.reduce((total, row) => total + sellable(row) * Math.max(0, row.price), 0);
+
 /** Pièces qu'il reste à commander au fournisseur : ce que les clients attendent, moins ce qui est déjà commandé ou attendu dans un arrivage. */
 export const toOrder = (row: Pick<StockRow, "waiting" | "onOrder" | "incoming">) => Math.max(0, row.waiting - row.onOrder - row.incoming);
 

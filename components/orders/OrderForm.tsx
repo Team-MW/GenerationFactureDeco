@@ -10,8 +10,8 @@ import { createOrder } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { modelOf } from "@/lib/orders/models";
-import { DELIVERY_MODES, FLOA_TIMES, addDays, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
-import type { Article, DeliveryMode, OrderInput, Slot } from "@/lib/orders/types";
+import { DELIVERY_MODES, FLOA_TIMES, PAYMENT_METHODS, addDays, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
+import type { Article, DeliveryMode, OrderInput, PaymentMethod, Slot } from "@/lib/orders/types";
 
 /** Livraison ou retrait déjà au planning (pour voir la charge d'une journée avant de choisir). */
 export interface AgendaItem {
@@ -40,6 +40,11 @@ interface FormLine {
   needsPrice?: boolean;
   /** Retrait d'une partie : pièces de cette ligne que le client emporte tout de suite. */
   now?: number;
+  /** Promotion sur cet article : `listPrice` est le prix normal (imprimé barré), `price` le prix de la promotion. */
+  promo?: boolean;
+  listPrice?: string;
+  /** Case « à commander au fournisseur » : la ligne ne prend pas dans le stock. */
+  toOrder?: boolean;
 }
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -89,6 +94,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   };
   const [observations, setObservations] = useState("");
   const [deposit, setDeposit] = useState("");
+  // Comment l'acompte est payé : espèces, carte ou virement (à choisir dès qu'un acompte est saisi).
+  const [depositMethod, setDepositMethod] = useState<PaymentMethod>("");
   // Paiement en plusieurs fois avec Floa : activé, nombre de fois, montant financé (vide = tout le reste à payer).
   const [floa, setFloa] = useState(false);
   const [floaTimes, setFloaTimes] = useState(3);
@@ -157,7 +164,10 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     const available = line.articleId ? (byId.get(line.articleId)?.stock ?? 0) : Math.floor(num(line.stock));
     return { available, enough: available >= line.quantity };
   };
-  const waiting = lines.filter((l) => !availability(l).enough).length;
+  const waiting = lines.filter((l) => !availability(l).enough || l.toOrder).length;
+  /** Coche ou décoche la promotion d'une ligne : le prix barré part du prix habituel du produit. */
+  const togglePromo = (line: FormLine) =>
+    update(line.key, line.promo ? { promo: false, listPrice: "" } : { promo: true, listPrice: line.basePrice > 0 ? String(line.basePrice) : line.price });
   const dayAgenda = useMemo(() => agenda.filter((a) => a.date === date).sort((a, b) => sortKey(a).localeCompare(sortKey(b))), [agenda, date]);
 
   // Ce qui reste après l'acompte, et la part que Floa finance (tout le reste si le montant est laissé vide).
@@ -174,17 +184,24 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     const unpriced = lines.find((l) => num(l.price) <= 0);
     if (unpriced) return toast(`Indiquez le prix de « ${unpriced.name || "l'article"} ».`, "error");
     if (bonDate && bonDate > parisToday()) return toast("La date du bon ne peut pas être dans le futur.", "error");
+    const badPromo = lines.find((l) => l.promo && !(num(l.listPrice ?? "") > num(l.price)));
+    if (badPromo) return toast(`Promotion sur « ${badPromo.name || "l'article"} » : le prix barré doit être plus haut que le prix de la promotion.`, "error");
+    if (num(deposit) > 0 && !depositMethod) return toast("Indiquez comment l'acompte est payé : espèces, carte bancaire ou virement.", "error");
     const input: OrderInput = {
       shop: "toulouse",
       observations,
       paid: Math.min(num(deposit), totals.total),
+      paidMethod: num(deposit) > 0 ? depositMethod : "",
       floa: floa && floaValue > 0 ? { times: floaTimes, amount: floaValue } : null,
       customer,
-      lines: lines.map((l) =>
-        l.articleId
-          ? { articleId: l.articleId, quantity: l.quantity, ...(l.needsPrice ? { price: num(l.price) } : num(l.price) !== l.basePrice ? { unitPrice: num(l.price) } : {}) }
-          : { newArticle: { name: l.name, reference: l.reference, price: num(l.price), stock: Math.floor(num(l.stock)) }, quantity: l.quantity },
-      ),
+      lines: lines.map((l) => {
+        // Promotion : la fiche du produit garde le prix normal, le bon porte le prix de la promotion et le prix barré.
+        const promo = l.promo ? { listPrice: num(l.listPrice ?? ""), unitPrice: num(l.price) } : null;
+        const more = { ...(promo ?? {}), ...(l.toOrder ? { toOrder: true } : {}) };
+        return l.articleId
+          ? { articleId: l.articleId, quantity: l.quantity, ...(l.needsPrice ? { price: promo ? promo.listPrice : num(l.price) } : num(l.price) !== l.basePrice ? { unitPrice: num(l.price) } : {}), ...more }
+          : { newArticle: { name: l.name, reference: l.reference, price: promo ? promo.listPrice : num(l.price), stock: Math.floor(num(l.stock)) }, quantity: l.quantity, ...more };
+      }),
       discount: { type: discountType, value: num(discountValue) },
       delivery: { mode, adjustment, offered },
       sendEmail: mailReady && sendEmail && Boolean(customer.email.trim()),
@@ -348,13 +365,13 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                             {line.reference ? <div className="tabular truncate text-xs text-slate-500">{line.reference}</div> : null}
                             {line.needsPrice ? (
                               <label className="mt-2 flex items-center gap-2 text-xs font-medium text-amber-800">
-                                Prix TTC (€) à définir
+                                {line.promo ? "Prix de la promotion (€)" : "Prix TTC (€) à définir"}
                                 <input className={`${inputClass} w-28`} inputMode="decimal" aria-label={`Prix de ${line.name}`} value={line.price} onChange={(e) => update(line.key, { price: e.target.value })} required />
                               </label>
                             ) : (
                               <div data-prix-unite className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                                 <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                                  <span className="shrink-0 whitespace-nowrap">Prix à l&apos;unité (€)</span>
+                                  <span className="shrink-0 whitespace-nowrap">{line.promo ? "Prix de la promotion (€)" : "Prix à l'unité (€)"}</span>
                                   <input
                                     className={`${inputClass} max-w-28 ${num(line.price) !== line.basePrice ? "border-amber-400 bg-amber-50" : ""}`}
                                     inputMode="decimal"
@@ -365,7 +382,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                                     required
                                   />
                                 </label>
-                                {num(line.price) !== line.basePrice ? (
+                                {num(line.price) !== line.basePrice && !line.promo ? (
                                   <span data-prix-modifie className="tabular flex flex-wrap items-center gap-x-2 text-xs text-amber-800">
                                     Prix habituel {eur(line.basePrice)}
                                     {num(line.price) > 0 ? ` (${num(line.price) < line.basePrice ? "−" : "+"}${eur(Math.abs(num(line.price) - line.basePrice))})` : ""}
@@ -387,7 +404,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                           <Field label="Référence" className="col-span-2 sm:col-span-1">
                             <input className={inputClass} value={line.reference} onChange={(e) => update(line.key, { reference: e.target.value })} />
                           </Field>
-                          <Field label="Prix TTC (€)">
+                          <Field label={line.promo ? "Prix promo (€)" : "Prix TTC (€)"}>
                             <input className={inputClass} inputMode="decimal" value={line.price} onChange={(e) => update(line.key, { price: e.target.value })} required />
                           </Field>
                           <Field label="Stock actuel">
@@ -395,6 +412,34 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                           </Field>
                         </div>
                       )}
+                      <div data-options-ligne className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                          <input type="checkbox" data-case-promo className="h-4 w-4 accent-black" checked={Boolean(line.promo)} onChange={() => togglePromo(line)} />
+                          En promotion
+                        </label>
+                        {enough ? (
+                          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                            <input type="checkbox" data-case-commander className="h-4 w-4 accent-black" checked={Boolean(line.toOrder)} onChange={(e) => update(line.key, { toOrder: e.target.checked })} />
+                            À commander au fournisseur
+                          </label>
+                        ) : null}
+                      </div>
+                      {line.promo ? (
+                        <div data-promo-ligne className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
+                          <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                            <span className="shrink-0 whitespace-nowrap">Prix normal, barré sur le bon (€)</span>
+                            <input className={`${inputClass} max-w-28`} inputMode="decimal" aria-label={`Prix normal de ${line.name || "l'article"}`} value={line.listPrice ?? ""} onFocus={(e) => e.target.select()} onChange={(e) => update(line.key, { listPrice: e.target.value })} />
+                          </label>
+                          {num(line.listPrice ?? "") > num(line.price) && num(line.price) > 0 ? (
+                            <span data-apercu-promo className="tabular text-sm text-slate-900">
+                              <span className="text-slate-500 line-through">{eur(num(line.listPrice ?? ""))}</span> <span className="font-semibold text-rose-700">{eur(num(line.price))}</span>
+                              <span className="ml-2 text-xs text-rose-700">− {eur(num(line.listPrice ?? "") - num(line.price))}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-rose-700">Écrivez le prix de la promotion dans la case du prix : il doit être plus bas que le prix normal.</span>
+                          )}
+                        </div>
+                      ) : null}
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-1">
                           <span className="mr-1 text-xs font-medium text-slate-600">Quantité</span>
@@ -419,7 +464,11 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                             <Plus size={16} />
                           </button>
                         </div>
-                        {enough ? (
+                        {enough && line.toOrder ? (
+                          <span data-a-commander className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            <Hourglass size={12} /> À commander ({available} en stock, pas touché)
+                          </span>
+                        ) : enough ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                             <Check size={12} strokeWidth={2.5} /> En stock ({available})
                           </span>
@@ -718,6 +767,19 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                 Payé en totalité
               </button>
             </Field>
+            {num(deposit) > 0 ? (
+              <div data-moyen-acompte className="sm:col-span-6">
+                <span className="mb-1.5 block text-xs font-medium text-slate-700">Acompte payé en</span>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Moyen de paiement de l'acompte">
+                  {(Object.entries(PAYMENT_METHODS) as [PaymentMethod, string][]).map(([key, text]) => (
+                    <button key={key} type="button" role="radio" aria-checked={depositMethod === key} data-moyen={key} onClick={() => setDepositMethod(key)} className={`min-h-11 flex-1 whitespace-nowrap rounded-lg border px-3 py-2 text-sm font-semibold transition ${depositMethod === key ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"}`}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500">Pour un paiement en plusieurs fois, cochez Floa juste en dessous.</p>
+              </div>
+            ) : null}
             <div className="sm:col-span-6">
               <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-900">
                 <input type="checkbox" className="h-4 w-4 accent-black" checked={floa} onChange={(e) => setFloa(e.target.checked)} />
@@ -773,7 +835,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
             {num(deposit) > 0 ? (
               <>
                 <div className="flex justify-between">
-                  <dt className="text-slate-500">Acompte</dt>
+                  <dt className="text-slate-500">Acompte{depositMethod ? ` (${PAYMENT_METHODS[depositMethod as keyof typeof PAYMENT_METHODS].toLowerCase()})` : ""}</dt>
                   <dd className="text-slate-900">{eur(Math.min(num(deposit), totals.total))}</dd>
                 </div>
               </>

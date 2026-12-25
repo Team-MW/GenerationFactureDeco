@@ -14,7 +14,7 @@ import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
 import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, promoOf, signatureMatches } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -117,8 +117,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                       <Check size={12} strokeWidth={2.5} /> En stock
                     </span>
                   ) : (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                      <Hourglass size={12} /> En attente
+                    <span data-ligne-attente={line.toOrder ? "commander" : "stock"} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      <Hourglass size={12} /> {line.toOrder ? "À commander" : "En attente"}
                     </span>
                   );
                 return (
@@ -128,7 +128,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                       <div className="break-words text-sm font-medium text-slate-900 sm:truncate">{line.name}</div>
                       <div className="tabular break-words text-xs text-slate-500">
                         {line.reference ? `${line.reference} · ` : ""}
-                        {line.quantity} × {eur(line.unitPrice)}
+                        {line.quantity} × {promoOf(line) ? <span data-prix-barre className="mr-1 line-through">{eur(promoOf(line)!)}</span> : null}
+                        {eur(line.unitPrice)}
+                        {promoOf(line) ? <span data-promo className="ml-2 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Promotion</span> : null}
                       </div>
                       {stock ? <div className="mt-1.5 sm:hidden">{stock}</div> : null}
                     </div>
@@ -325,7 +327,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-slate-300" />
                   <span>
                     <span className="block text-slate-900">{entry.text}</span>
-                    <span className="tabular text-xs text-slate-500">{when(entry.at)}</span>
+                    <span className="tabular text-xs text-slate-500">
+                      {when(entry.at)}
+                      {entry.by ? <span data-fait-par> · par {entry.by}</span> : null}
+                    </span>
                   </span>
                 </li>
               ))}

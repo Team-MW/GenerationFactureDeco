@@ -55,6 +55,21 @@ export function hourLabel(time: string): string {
   return `${h}h${m ? String(m).padStart(2, "0") : ""}`;
 }
 
+/** Durée, en heures, du créneau annoncé au client pour une livraison. */
+export const DELIVERY_WINDOW_HOURS = 2;
+
+/** Créneau annoncé au client à partir de l'heure programmée : « 09:00 » → « entre 9h et 11h », « 14:30 » → « entre 14h30 et 16h30 ». */
+export function windowLabel(time: string, hours = DELIVERY_WINDOW_HOURS): string {
+  const [h, m] = time.split(":").map(Number);
+  const end = `${String((h + hours) % 24).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}`;
+  return `entre ${hourLabel(time)} et ${hourLabel(end)}`;
+}
+
+/** Prix normal d'un article vendu en promotion (à imprimer barré), ou null s'il n'y a pas de promotion sur cette ligne. */
+export function promoOf(line: { unitPrice: number; listPrice?: number }): number | null {
+  return typeof line.listPrice === "number" && line.listPrice > line.unitPrice ? line.listPrice : null;
+}
+
 /** Moment prévu d'une commande : l'heure si elle est fixée, sinon la demi-journée. */
 export function timeLabel(order: Pick<Order, "slot" | "time">): string {
   return order.time ? hourLabel(order.time) : SLOT_LABEL[order.slot];
@@ -223,8 +238,10 @@ export function snapshotOf(order: Order): SignedOrder {
   return structuredClone(rest);
 }
 
+// Le prix barré d'une promotion fait partie de ce que le client signe. Il n'est ajouté que s'il existe : la signature
+// des bons sans promotion (tous ceux d'avant) reste valable.
 const signedParts = (o: Pick<Order, "lines" | "discount" | "delivery" | "extras">) =>
-  JSON.stringify([o.lines.map((l) => [l.name, l.reference, l.unitPrice, l.quantity]), o.discount, o.delivery, o.extras.map((e) => [e.label, e.amount])]);
+  JSON.stringify([o.lines.map((l) => [l.name, l.reference, l.unitPrice, l.quantity, ...(l.listPrice ? [l.listPrice] : [])]), o.discount, o.delivery, o.extras.map((e) => [e.label, e.amount])]);
 
 /** La commande est-elle toujours celle que le client a signée (mêmes articles, mêmes prix) ? */
 export function signatureMatches(order: Order): boolean {

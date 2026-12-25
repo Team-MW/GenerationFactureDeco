@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, bonDate, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, bonDate, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, promoOf, signatureMatches } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -163,8 +163,13 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
               <View style={s.cDesc}>
                 <Text style={s.bold}>{line.name}</Text>
                 {line.reference ? <Text style={s.sub}>Réf. {line.reference}</Text> : null}
+                {promoOf(line) ? <Text style={[s.sub, s.bold]}>{`PROMOTION${line.quantity > 1 ? " PAR PIÈCE" : ""} : - ${money(promoOf(line)! - line.unitPrice)}`}</Text> : null}
               </View>
-              <Text style={s.cUnit}>{money(printed.totals[index] / Math.max(1, line.quantity))}</Text>
+              {/* Promotion : le prix normal barré, puis le prix vendu, comme sur le carnet. */}
+              <View style={s.cUnit}>
+                {promoOf(line) ? <Text style={{ fontSize: 9.5, color: "#4b5563", textDecoration: "line-through", textAlign: "right" }}>{money(promoOf(line)!)}</Text> : null}
+                <Text style={{ textAlign: "right" }}>{money(printed.totals[index] / Math.max(1, line.quantity))}</Text>
+              </View>
               <Text style={[s.cTotal, s.bold]}>{money(printed.totals[index])}</Text>
             </View>
           ))}
@@ -401,7 +406,7 @@ function InvoiceDocument({ order, settings }: { order: Order; settings: Settings
           <View style={[s.rule, { right: 144, backgroundColor: accent }]} />
           <View style={[s.rule, { right: 92, backgroundColor: accent }]} />
 
-          {order.lines.map((l, index) => line(l.id, String(l.quantity), l.name, l.reference ? `Réf. ${l.reference}` : null, lineTotals[index] / Math.max(1, l.quantity), money(lineTotals[index])))}
+          {order.lines.map((l, index) => line(l.id, String(l.quantity), l.name, [l.reference ? `Réf. ${l.reference}` : "", promoOf(l) ? `Promotion : prix normal ${money(promoOf(l)!)} TTC` : ""].filter(Boolean).join(" · ") || null, lineTotals[index] / Math.max(1, l.quantity), money(lineTotals[index])))}
           {totals.discount > 0 && !hidden
             ? line("remise", " ", `Réduction${order.discount.type === "percent" ? ` ${String(order.discount.value).replace(".", ",")} %` : ""}`, null, null, `- ${money(totals.discount)}`)
             : null}

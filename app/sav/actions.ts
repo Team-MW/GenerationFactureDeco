@@ -1,5 +1,6 @@
 "use server";
 
+import { tracked } from "@/lib/journal";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
@@ -21,7 +22,8 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
     if (password && (await cookies()).get(ACCESS_COOKIE)?.value !== (await accessToken(password))) {
       return { ok: false, error: "Session expirée : reconnectez-vous." };
     }
-    const data = await work();
+    // Fait au nom du compte connecté : son nom va dans l'historique des bons touchés (remboursement).
+    const data = await tracked(work);
     // Le SAV apparaît aussi dans la tournée du livreur : toutes les pages sont rafraîchies.
     revalidatePath("/", "layout");
     return { ok: true, data };

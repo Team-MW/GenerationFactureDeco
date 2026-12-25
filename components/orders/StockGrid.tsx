@@ -12,7 +12,7 @@ import { LOCATIONS, locationLabel, sizeText } from "@/lib/orders/logic";
 import { configSummary, groupModels, modelOf } from "@/lib/orders/models";
 import type { PhotoIndex } from "@/lib/orders/photos";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
-import type { StockRow } from "@/lib/orders/stock";
+import { sellable, stockValue, type StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
@@ -48,7 +48,7 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
       <span className="truncate text-[11px] font-medium uppercase tracking-wide text-slate-500" title={hint}>
         {label}
       </span>
-      <span className="tabular shrink-0 text-base font-semibold text-slate-900" title={hint}>
+      <span data-tuile={label} className="tabular shrink-0 text-base font-semibold text-slate-900" title={hint}>
         {value}
       </span>
     </Card>
@@ -791,13 +791,16 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   const inStock = rows.filter((a) => a.stock > 0).length;
   const toRestock = rows.filter((a) => a.waiting > 0).length;
   const noPrice = rows.filter((a) => a.price === 0).length;
-  // Valeur de vente de ce qui est physiquement en magasin (disponible + réservé), hors produits sans prix.
-  const value = rows.reduce((t, a) => t + a.price * (a.stock + a.reserved), 0);
-  // Calculs sur les pièces en magasin dont on connaît le prix de revient (achat + transport).
+  // Valeur = colonne « En stock » × colonne « Vente TTC », additionnée sur tous les produits (les pièces réservées
+  // à un client sont déjà vendues : elles n'y sont pas). Coût et bénéfice portent sur les mêmes pièces.
+  const value = stockValue(rows);
+  const pricedPieces = rows.reduce((t, a) => t + (a.price > 0 ? sellable(a) : 0), 0);
+  const unpricedPieces = rows.reduce((t, a) => t + (a.price > 0 ? 0 : sellable(a)), 0);
+  // Calculs sur les pièces en stock dont on connaît le prix de revient (achat + transport).
   const costed = rows.filter((a) => unitCost(a) > 0);
-  const stockCost = costed.reduce((t, a) => t + unitCost(a) * (a.stock + a.reserved), 0);
-  const profit = costed.reduce((t, a) => t + (articleMargin(a)?.amount ?? 0) * (a.stock + a.reserved), 0);
-  const costedValue = costed.reduce((t, a) => t + (articleMargin(a)?.priceHt ?? 0) * (a.stock + a.reserved), 0);
+  const stockCost = costed.reduce((t, a) => t + unitCost(a) * sellable(a), 0);
+  const profit = costed.reduce((t, a) => t + (articleMargin(a)?.amount ?? 0) * sellable(a), 0);
+  const costedValue = costed.reduce((t, a) => t + (articleMargin(a)?.priceHt ?? 0) * sellable(a), 0);
   const noCost = rows.length - costed.length;
   const filters: [Only, string, number][] = [
     ["", "Tout", rows.length],
@@ -830,8 +833,12 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
       <div className="mb-3 grid grid-cols-2 gap-2 max-lg:[&>*:last-child]:col-span-2 lg:grid-cols-5">
         <Tile label="Produits" value={String(rows.length)} hint={`${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
         <Tile label="Pièces" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
-        <Tile label="Valeur" value={eur(value)} hint={noPrice ? `${noPrice} produit${noPrice > 1 ? "s" : ""} sans prix de vente` : "pièces en magasin, au prix de vente"} />
-        <Tile label="Coût" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? "coût de revient HT des pièces en magasin" : "renseignez les prix d'achat"} />
+        <Tile
+          label="Valeur"
+          value={eur(value)}
+          hint={`En stock × prix de vente TTC : ${pricedPieces} pièce${pricedPieces > 1 ? "s" : ""} comptée${pricedPieces > 1 ? "s" : ""}${unpricedPieces ? ` · ${unpricedPieces} pièce${unpricedPieces > 1 ? "s" : ""} sans prix de vente, comptée${unpricedPieces > 1 ? "s" : ""} pour 0 €` : ""}${reserved ? ` · les ${reserved} réservée${reserved > 1 ? "s" : ""} aux clients ne sont pas comptées` : ""}`}
+        />
+        <Tile label="Coût" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? "coût de revient HT des pièces en stock" : "renseignez les prix d'achat"} />
         <Tile
           label="Bénéfice"
           value={costed.length ? eur(profit) : "—"}

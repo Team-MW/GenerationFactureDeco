@@ -131,6 +131,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <>
                 <TestModeSwitch active={testMode} />
                 <Link
+                  href="/parametres/journal"
+                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white"
+                >
+                  Journal
+                </Link>
+                <Link
                   href="/parametres/acces"
                   className="rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white"
                 >

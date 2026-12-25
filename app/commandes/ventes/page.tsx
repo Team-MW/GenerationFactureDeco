@@ -9,6 +9,7 @@ import { addMonths, buildFacts, daysBetween, revenueBetween, weekStart } from "@
 import { addDays, orderBalance, parisToday } from "@/lib/orders/logic";
 import { chargeRate, landedCost, profitability, withTransports } from "@/lib/orders/pricing";
 import { averageMonthlyRevenue } from "@/lib/orders/revenue";
+import { stockValue as stockTotal } from "@/lib/orders/stock";
 import { getSettings } from "@/lib/settings";
 import { loadDb } from "@/lib/orders/store";
 
@@ -90,7 +91,7 @@ export default async function SalesPage() {
 
   const stock = withTransports(articles, pricing.transports);
   const pieces = stock.reduce((n, a) => n + Math.max(0, a.stock), 0);
-  const stockValue = stock.reduce((n, a) => n + Math.max(0, a.stock) * a.price, 0);
+  const stockValue = stockTotal(stock);
   const stockCost = stock.reduce((n, a) => n + Math.max(0, a.stock) * landedCost(a, pricing.costItems), 0);
   const empty = stock.filter((a) => a.stock <= 0).length;
 

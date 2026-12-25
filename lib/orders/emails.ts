@@ -1,6 +1,6 @@
 import { dateLong, eur } from "../format";
 import type { Settings } from "../types";
-import { DELIVERY_MODES, PAYMENT_SENTENCE, fullAddress, hourLabel, isPickup, orderBalance, signatureMatches } from "./logic";
+import { DELIVERY_MODES, PAYMENT_SENTENCE, fullAddress, hourLabel, isPickup, orderBalance, signatureMatches, windowLabel } from "./logic";
 import type { Order } from "./types";
 
 /** Les trois messages envoyés au client autour d'une commande. */
@@ -33,8 +33,9 @@ function content(kind: EmailKind, order: Order, settings: Settings, signUrl: str
   const company = settings.companyName;
   const first = order.customer.name.trim().split(/\s+/).pop() ?? "";
   const hello = `Bonjour${first ? ` ${order.customer.name.trim()}` : ""},`;
-  // « 24 novembre 2026 à 9h30 », « … dans la matinée », « … dans l'après-midi », ou la date seule.
-  const moment = order.time ? ` à ${hourLabel(order.time)}` : order.slot === "matin" ? " dans la matinée" : order.slot === "apres-midi" ? " dans l'après-midi" : "";
+  // Livraison : jamais une heure précise, toujours un créneau de 2 heures (« 24 novembre 2026 entre 9h et 11h »).
+  // Retrait au magasin : l'heure du rendez-vous. Sans heure : « … dans la matinée », « … dans l'après-midi », ou la date seule.
+  const moment = order.time ? (pickup ? ` à ${hourLabel(order.time)}` : ` ${windowLabel(order.time)}`) : order.slot === "matin" ? " dans la matinée" : order.slot === "apres-midi" ? " dans l'après-midi" : "";
   const when = order.scheduledDate ? `${dateLong(order.scheduledDate)}${moment}` : "";
   const mode = DELIVERY_MODES[order.delivery.mode].label;
   const articles = order.lines.map((l) => `${l.quantity} × ${l.name}`).join(", ");

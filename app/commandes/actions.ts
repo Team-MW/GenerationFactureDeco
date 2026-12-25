@@ -17,6 +17,8 @@ import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orde
 import { renderDeliveryNote, renderInvoice } from "@/lib/orders/pdf";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { removePhoto, savePhoto } from "@/lib/orders/photos";
+import { note as journalNote } from "@/lib/actor";
+import { tracked } from "@/lib/journal";
 
 
 /** Exécute une action et renvoie toujours un résultat lisible par l'interface. */
@@ -27,7 +29,8 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
     if (password && (await cookies()).get(ACCESS_COOKIE)?.value !== (await accessToken(password))) {
       return { ok: false, error: "Session expirée : reconnectez-vous." };
     }
-    const data = await work();
+    // L'action est faite au nom du compte connecté : son nom va dans l'historique des bons et dans le journal.
+    const data = await tracked(work);
     revalidatePath("/", "layout");
     return { ok: true, data };
   } catch (error) {
@@ -38,6 +41,9 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
 }
 
 
+/** Nom complet d'un produit pour le journal : « Lit Aristo · 140 × 190 · Beige ». */
+const tag = (article: Pick<Article, "name" | "dimensions" | "color">) => [article.name, article.dimensions, article.color].filter(Boolean).join(" · ");
+
 function findOrder(db: Db, orderId: string): Order {
   const order = db.orders.find((o) => o.id === orderId);
   if (!order) throw new UserError("Commande introuvable.");
@@ -47,8 +53,11 @@ function findOrder(db: Db, orderId: string): Order {
 /**
  * Attribue le stock disponible aux lignes en attente, de la commande la plus ancienne à la plus récente.
  * Appelé après chaque entrée de stock ou annulation.
+ * Une ligne « à commander au fournisseur » (case cochée sur le bon) ne prend pas dans le stock déjà là : elle n'est
+ * servie que lorsque des pièces de ce produit viennent d'entrer (`arrived` = produits qui viennent d'être reçus).
  */
-function allocate(db: Db) {
+function allocate(db: Db, arrived: Iterable<string> = []) {
+  const justIn = new Set(arrived);
   const waiting = db.orders
     .filter((o) => o.status === "active")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -56,10 +65,12 @@ function allocate(db: Db) {
     const wasComplete = isStockComplete(order);
     for (const line of order.lines) {
       if (line.reserved) continue;
+      if (line.toOrder && !justIn.has(line.articleId)) continue;
       const article = db.articles.find((a) => a.id === line.articleId);
       if (article && article.stock >= line.quantity) {
         article.stock -= line.quantity;
         line.reserved = true;
+        delete line.toOrder;
         log(order, `Stock disponible : ${line.quantity} × ${line.name} réservé`);
       }
     }
@@ -79,6 +90,7 @@ export async function createArticle(input: ArticleInput & { stock: number }, var
       article.price = priceAfterCost(article.price, 0, article.cost, saleCoefficient);
       const others = makeVariants(db, article, variants);
       allocate(db);
+      journalNote(`Produit créé : ${article.stock} en stock, vendu ${euros(article.price)}${others.length ? `, avec ${others.length} autre${others.length > 1 ? "s" : ""} version${others.length > 1 ? "s" : ""}` : ""}`, tag(article), "/stock");
       return { id: article.id, variants: others.map((a) => a.id) };
     });
   });
@@ -107,6 +119,7 @@ export async function deleteArticle(articleId: string) {
     const arrivals = pricing.transports.filter((t) => t.expected && (t.items ?? []).some((item) => item.articleId === articleId));
     if (arrivals.length > 0) await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.expected ? { ...t, items: (t.items ?? []).filter((item) => item.articleId !== articleId) } : t)) });
     await removePhoto(String(articleId)).catch(() => undefined);
+    journalNote(`Produit supprimé (il en restait ${removed.stock} en stock)`, removed.label, "/stock");
     return { ...removed, arrivals: arrivals.map((t) => t.number) };
   });
 }
@@ -119,6 +132,7 @@ export async function addSize(articleId: string, input: { dimensions: string; co
       if (!base) throw new UserError("Article introuvable.");
       const article = makeSize(db, base, input);
       allocate(db);
+      journalNote(`Taille ou couleur ajoutée : ${article.stock} en stock, vendue ${euros(article.price)}`, tag(article), "/stock");
       return { id: article.id };
     }),
   );
@@ -137,7 +151,9 @@ export async function updateArticle(articleId: string, input: ArticleInput, vari
       Object.assign(article, articleFields(db, { ...article, ...input }, articleId));
       // Le prix de vente suit le prix d'achat tant qu'il n'a pas été fixé à la main (dans ce formulaire ou avant).
       if (article.price === before.price || article.price <= 0) article.price = priceAfterCost(article.price, before.cost, article.cost, saleCoefficient);
-      return { id: article.id, variants: makeVariants(db, article, variants).map((a) => a.id) };
+      const added = makeVariants(db, article, variants);
+      journalNote(`Fiche produit modifiée${article.price !== before.price ? ` · prix de vente ${euros(before.price)} → ${euros(article.price)}` : ""}${article.cost !== before.cost ? ` · prix d'achat ${euros(before.cost)} → ${euros(article.cost)}` : ""}${added.length ? ` · ${added.length} version${added.length > 1 ? "s" : ""} ajoutée${added.length > 1 ? "s" : ""}` : ""}`, tag(article), "/stock");
+      return { id: article.id, variants: added.map((a) => a.id) };
     });
   });
 }
@@ -186,6 +202,7 @@ export async function orderFromSupplier(items: { articleId: string; quantity: nu
       }
       const updated = { ...target, items: list };
       await savePricing({ ...pricing, transports: [...pricing.transports.filter((t) => t.id !== updated.id), updated] });
+      journalNote(`Commande au fournisseur : ${wanted.reduce((t, item) => t + item.quantity, 0)} pièce(s) rangée(s) dans cet arrivage`, updated.number, "/stock/transports");
       return undefined;
     }
     return mutate((live) => {
@@ -194,6 +211,7 @@ export async function orderFromSupplier(items: { articleId: string; quantity: nu
         if (!article) continue;
         article.onOrder = (article.onOrder || 0) + item.quantity;
         article.onOrderAt = parisToday();
+        journalNote(`Noté « commandé au fournisseur » : ${item.quantity} pièce${item.quantity > 1 ? "s" : ""}`, tag(article), "/stock/commander");
       }
       return undefined;
     });
@@ -208,6 +226,7 @@ export async function cancelSupplierOrder(articleId: string) {
       if (!article) throw new UserError("Article introuvable.");
       article.onOrder = 0;
       article.onOrderAt = "";
+      journalNote("Commande au fournisseur annulée", tag(article), "/stock/commander");
       return undefined;
     }),
   );
@@ -222,10 +241,11 @@ export async function adjustStock(articleId: string, delta: number) {
       const change = Math.trunc(Number(delta));
       if (!Number.isFinite(change) || change === 0) throw new UserError("Quantité invalide.");
       if (article.stock + change < 0) throw new UserError(`Stock insuffisant : il reste ${article.stock} en disponible.`);
+      journalNote(`${change > 0 ? "Entrée" : "Sortie"} de stock : ${change > 0 ? "+" : "−"}${Math.abs(change)} (stock ${article.stock} → ${article.stock + change})`, tag(article), "/stock");
       article.stock += change;
       if (change > 0) {
         received(article, change);
-        allocate(db);
+        allocate(db, [article.id]);
       }
       return undefined;
     }),
@@ -253,11 +273,12 @@ export async function setStock(articleId: string, quantity: number) {
       if (!article) throw new UserError("Article introuvable.");
       const value = Math.trunc(Number(quantity));
       if (!Number.isFinite(value) || value < 0 || value > 99999) throw new UserError("Quantité invalide.");
+      if (value !== article.stock) journalNote(`Stock corrigé : ${article.stock} → ${value}`, tag(article), "/stock");
       const added = value > article.stock;
       if (added) received(article, value - article.stock);
       article.stock = value;
       // Ce qui vient d'être compté en plus sert d'abord les commandes en attente.
-      if (added) allocate(db);
+      if (added) allocate(db, [article.id]);
       return article.stock;
     }),
   );
@@ -269,7 +290,9 @@ export async function setArticlePrice(articleId: string, price: number) {
     mutate((db) => {
       const article = db.articles.find((a) => a.id === articleId);
       if (!article) throw new UserError("Article introuvable.");
+      const before = article.price;
       article.price = parsePrice(price, "Prix");
+      if (article.price !== before) journalNote(`Prix de vente : ${euros(before)} → ${euros(article.price)}`, tag(article), "/stock");
       return undefined;
     }),
   );
@@ -278,6 +301,8 @@ export async function setArticlePrice(articleId: string, price: number) {
 /** Champs de coût modifiables un par un dans les tableaux. */
 const COST_FIELDS = ["cost", "transport", "truckCost", "truckUnits", "customsRate", "customsFixed", "fees"] as const;
 export type CostField = (typeof COST_FIELDS)[number];
+/** Nom de chaque champ de coût, pour le journal. */
+const COST_LABELS: Record<CostField, string> = { cost: "Prix d'achat", transport: "Frais de transport", truckCost: "Coût du camion", truckUnits: "Nombre d'articles du camion", customsRate: "Taux de douane", customsFixed: "Douane (montant fixe)", fees: "Frais" };
 
 /** Fixe un élément du coût d'un article (0 = non renseigné) : achat, transport, camion, douane ou frais. */
 export async function setArticleCost(articleId: string, field: CostField, amount: number) {
@@ -301,6 +326,7 @@ export async function setArticleCost(articleId: string, field: CostField, amount
         article.truckId = "";
         article.truckQty = 0;
       } else Object.assign(article, costFields({ ...article, [field]: amount }));
+      journalNote(`${COST_LABELS[field]} mis à ${String(Number(amount) || 0).replace(".", ",")}`, tag(article), "/stock");
       return undefined;
     });
   });
@@ -386,10 +412,11 @@ export async function receiveTransport(transportId: string, location = "") {
         if (location === "portet" || location === "mirail") article.location = !article.location || article.location === location ? location : "both";
         total += quantity;
       }
-      if (total > 0) allocate(db);
+      if (total > 0) allocate(db, items.map((item) => item.articleId));
       return total;
     });
     await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { id: t.id, number: t.number, date: t.date || parisToday(), cost: t.cost, note: t.note } : t)) });
+    journalNote(`Arrivage entré en stock : ${pieces} pièce${pieces > 1 ? "s" : ""}`, transport.number, "/stock/transports");
     return pieces;
   });
 }
@@ -447,7 +474,7 @@ export async function checkInTransport(transportId: string, check: ArrivalCheck)
         total += quantity;
       }
       if (total === 0) throw new UserError("Aucune pièce reçue : si le camion n'est pas arrivé, reportez plutôt sa date.");
-      allocate(db);
+      allocate(db, items.filter((item) => (got.get(item.articleId) ?? 0) > 0).map((item) => item.articleId));
       return { pieces: total, missing: rest };
     });
     const lacking = missing.reduce((total, item) => total + item.qty, 0);
@@ -463,6 +490,7 @@ export async function checkInTransport(transportId: string, check: ArrivalCheck)
       transports.push({ id: `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`, number, date: isDate(check.missingDate) ? check.missingDate : "", cost: 0, note: `Pièces manquantes de « ${transport.number} »`.slice(0, 200), expected: true, items: missing });
     }
     await savePricing({ ...pricing, transports });
+    journalNote(`Arrivage contrôlé et entré en stock : ${pieces} pièce${pieces > 1 ? "s" : ""} reçue${pieces > 1 ? "s" : ""}${lacking ? `, ${lacking} manquante${lacking > 1 ? "s" : ""}` : ""}`, transport.number, "/stock/transports");
     return { pieces, missing: lacking, kept };
   });
 }
@@ -513,6 +541,7 @@ export async function undoTransportArrival(transportId: string) {
     // La trace « Contrôlé le … » n'a plus lieu d'être.
     const note = transport.note.split(" · ").filter((part) => !part.startsWith("Contrôlé le ")).join(" · ");
     await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { ...t, note, expected: true, items } : t)) });
+    journalNote(`Arrivée annulée : ${pieces} pièce${pieces > 1 ? "s" : ""} retirée${pieces > 1 ? "s" : ""} du stock`, transport.number, "/stock/transports");
     return { pieces, short };
   });
 }
@@ -524,6 +553,7 @@ export async function postponeTransport(transportId: string, date: string) {
     if (!pricing.transports.some((t) => t.id === transportId && t.expected)) throw new UserError("Cet arrivage n'existe plus ou est déjà arrivé.");
     if (!isDate(date)) throw new UserError("Choisissez la nouvelle date d'arrivée.");
     await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.id === transportId ? { ...t, date } : t)) });
+    journalNote(`Arrivage reporté au ${frDate(date)}`, pricing.transports.find((t) => t.id === transportId)?.number ?? "", "/stock/transports");
     return undefined;
   });
 }
@@ -541,6 +571,7 @@ export async function deleteTransport(transportId: string) {
       }
     });
     await savePricing({ ...pricing, transports: pricing.transports.filter((t) => t.id !== transportId) });
+    journalNote("Transport supprimé", pricing.transports.find((t) => t.id === transportId)?.number ?? "", "/stock/transports");
     return undefined;
   });
 }
@@ -639,6 +670,7 @@ export async function bulkUpdateArticles(articleIds: string[], field: BulkField,
         }
         updated += 1;
       }
+      if (updated > 0) journalNote(`Modification groupée de ${updated} produit${updated > 1 ? "s" : ""} (${String(field)} : ${String(value).slice(0, 60)})`, "Stock", "/stock");
       return updated;
     });
   });
@@ -658,6 +690,7 @@ export async function applyPrices(prices: { id: string; price: number }[]) {
         article.price = price;
         updated += 1;
       }
+      if (updated > 0) journalNote(`Prix de vente appliqués à ${updated} produit${updated > 1 ? "s" : ""}`, "Stock", "/stock");
       return updated;
     }),
   );
@@ -667,13 +700,19 @@ export async function applyPrices(prices: { id: string; price: number }[]) {
 export async function saveCharges(settings: unknown) {
   return run(async () => {
     const current = await getPricing();
-    return savePricing({ ...(settings as object), costItems: current.costItems, transports: current.transports });
+    const saved = await savePricing({ ...(settings as object), costItems: current.costItems, transports: current.transports });
+    journalNote("Charges et réglages de prix du magasin modifiés", "Charges du magasin", "/stock/charges");
+    return saved;
   });
 }
 
 /** Enregistre la liste des postes de coût du magasin (emballage, commission, SAV…). */
 export async function saveCostItems(costItems: unknown) {
-  return run(async () => (await savePricing({ ...(await getPricing()), costItems })).costItems);
+  return run(async () => {
+    const saved = (await savePricing({ ...(await getPricing()), costItems })).costItems;
+    journalNote("Postes de coût du magasin modifiés", "Coûts & marges", "/stock/couts");
+    return saved;
+  });
 }
 
 export interface ImportedArticle {
@@ -745,6 +784,7 @@ export async function importArticles(rows: ImportedArticle[], defaultStock: numb
         }
       });
       if (restocked) allocate(db);
+      journalNote(`Import de produits : ${created} créé${created > 1 ? "s" : ""}, ${updated} mis à jour`, "Stock", "/stock");
       return { created, updated };
     });
   });
@@ -800,6 +840,7 @@ export async function importInventory(lines: InventoryLine[]) {
         }
       });
       allocate(db);
+      journalNote(`Import d'inventaire : ${created} créé${created > 1 ? "s" : ""}, ${updated} mis à jour`, "Stock", "/stock");
       return { created, updated };
     }),
   );
