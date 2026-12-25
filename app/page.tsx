@@ -123,7 +123,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const testMode = (await currentScope()) === "test";
   // Chaque compte ne voit que les espaces qui lui ont été donnés (Paramètres › Accès de l'équipe).
   const access = await currentAccess();
-  const spaces = SPACES.filter(({ href }) => canOpen(access, href));
+  // Le pointage a son propre bouton, bien en vue au-dessus des espaces.
+  const spaces = SPACES.filter(({ href }) => href !== "/pointage" && canOpen(access, href));
   const refused = (await searchParams).refus === "1";
   // Compte auquel la direction n'a encore rien donné : il ne voit que ce qui est ouvert à tous (les numéros utiles).
   const unset = !access.all && access.sections.length === 0;
@@ -196,7 +197,22 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </p>
         ) : null}
 
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Link
+          href="/pointage"
+          data-accueil-pointage
+          className="mt-8 flex items-center gap-4 rounded-2xl bg-emerald-600 px-5 py-4 text-white transition hover:bg-emerald-500 sm:px-6"
+        >
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/15">
+            <Clock size={24} strokeWidth={1.8} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-semibold tracking-tight">Pointage</span>
+            <span className="block text-sm text-emerald-50">Pointer mon arrivée ou mon départ, et voir mes heures</span>
+          </span>
+          <ArrowUpRight size={22} className="shrink-0" />
+        </Link>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           {spaces.map(({ href, title, description, icon: Icon, ...rest }) => {
             // Une application à part (pas une page de ce logiciel) s'ouvre par un chargement complet de la page.
             const Tile = ("plain" in rest ? "a" : Link) as typeof Link;

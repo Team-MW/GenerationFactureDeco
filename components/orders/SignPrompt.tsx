@@ -1,23 +1,21 @@
 "use client";
 
 import { PenLine } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 /**
  * Rappel affiché juste après la création d'un bon : « Faites signer le bon au client ». Le bouton principal ouvre
- * l'écran de signature du bon. Le rappel ne revient pas si on recharge la page (l'adresse est nettoyée à la fermeture).
+ * l'écran de signature du bon. Le rappel ne revient pas si on recharge la page (l'adresse est nettoyée dès l'affichage).
  */
 export default function SignPrompt({ number, customer, href }: { number: string; customer: string; href: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const [open, setOpen] = useState(true);
   const sign = useRef<HTMLAnchorElement>(null);
+  const close = () => setOpen(false);
 
-  const close = () => {
-    setOpen(false);
-    router.replace(pathname, { scroll: false });
-  };
+  // L'adresse perd tout de suite son « ?nouveau=1 » (sans recharger) : recharger la page ne rouvre pas le rappel.
+  useEffect(() => {
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

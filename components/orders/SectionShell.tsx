@@ -136,6 +136,7 @@ export default function SectionShell({
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href) && !nav.some((other) => other.href.length > item.href.length && pathname.startsWith(other.href));
   const current = nav.find(isActive);
+  const onPointage = pathname.startsWith("/pointage");
 
   return (
     <div className="flex h-full">
@@ -173,11 +174,24 @@ export default function SectionShell({
             );
           })}
         </nav>
+        {/* Le pointage est ouvert à tout le monde : on y va depuis n'importe quelle page. */}
+        {onPointage ? null : (
+          <Link
+            href="/pointage"
+            data-menu-pointage
+            aria-label={collapsed ? "Pointer (arrivée ou départ)" : undefined}
+            title={collapsed ? "Pointer (arrivée ou départ)" : undefined}
+            className={`mt-auto flex items-center gap-3 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 ${collapsed ? "justify-center px-0" : "px-3"}`}
+          >
+            <Clock size={18} strokeWidth={2} />
+            {collapsed ? null : "Pointer"}
+          </Link>
+        )}
         <Link
           href="/"
           aria-label={collapsed ? "Retour à l'accueil" : undefined}
           title={collapsed ? "Retour à l'accueil" : undefined}
-          className={`mt-auto flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`}
+          className={`${onPointage ? "mt-auto" : "mt-1"} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`}
         >
           <ArrowLeft size={18} strokeWidth={1.8} />
           {collapsed ? null : <>Retour à l&apos;accueil</>}
@@ -193,6 +207,11 @@ export default function SectionShell({
             <div className="truncate text-sm font-semibold leading-tight text-slate-900">{companyName}</div>
             <div className="text-[11px] leading-tight text-slate-500">{current?.label ?? section}</div>
           </div>
+          {onPointage ? null : (
+            <Link href="/pointage" data-menu-pointage className="ml-auto mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white active:bg-emerald-700">
+              <Clock size={14} strokeWidth={2.2} /> Pointer
+            </Link>
+          )}
         </header>
         <main className={`mx-auto px-4 pb-28 pt-5 md:py-8 ${wide || pathname === "/commandes/stock" ? "max-w-none sm:px-6" : "max-w-[1280px] sm:px-8"}`}>{children}</main>
       </div>
