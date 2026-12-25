@@ -117,7 +117,7 @@ function Poster({ url, shop, logo }: PosterInput) {
 
         {/* Bas jaune. */}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: YELLOW, paddingHorizontal: u(7), paddingVertical: u(2.7) }}>
-          <Text style={{ fontFamily: "Helvetica-Bold", fontSize: u(4.4), lineHeight: 1, letterSpacing: -0.4, color: BLUE }}>JE POINTE TOUS LES JOURS</Text>
+          <Text style={{ fontFamily: "Helvetica-Bold", fontSize: u(4.4), lineHeight: 1, color: BLUE }}>JE POINTE TOUS LES JOURS</Text>
           <Text style={{ fontFamily: "Helvetica-Bold", fontSize: u(2.8), lineHeight: 1, letterSpacing: u(0.5), color: BLUE }}>{shop.toUpperCase()}</Text>
         </View>
 

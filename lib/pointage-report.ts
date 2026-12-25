@@ -5,7 +5,7 @@
 import { baseMinutes, makeResolver, overlapsPeriod, statusLabel } from "./planning/logic";
 import { planningState } from "./planning/store";
 import { parisClock, parisDay, type Punch } from "./pointage";
-import { dayReport, emptyTotals, hoursText, linkedAccounts, manualId, monthDays, pairDay, suggestLinks, sumTotals, totalsOf, trackingStart, validPunch, type DayReport, type MonthTotals } from "./pointage-absences";
+import { POINTAGE_START, dayReport, emptyTotals, hoursText, linkedAccounts, manualId, monthDays, pairDay, suggestLinks, sumTotals, totalsOf, trackingStart, validPunch, type DayReport, type MonthTotals } from "./pointage-absences";
 import { getClosure, getPunches, syncPointageLinks } from "./pointage-store";
 
 export interface PersonRow {
@@ -74,8 +74,9 @@ export interface AbsenceReport {
   /** Les personnes du planning, pour les listes de choix. */
   employees: { id: number; name: string; active: boolean }[];
   history: HistoryLine[];
-  /** Jours notés « magasin fermé » ce mois-ci, et jours prévus où personne n'a pointé. */
+  /** Jours notés « magasin fermé » ce mois-ci, jours sans scan confirmés « ouvert », et jours prévus où personne n'a scanné. */
   closed: string[];
+  opened: string[];
   nobody: string[];
   /** Le mois est terminé : il peut être clôturé. */
   finished: boolean;
@@ -164,7 +165,8 @@ export async function liveReport(month: string, now: number): Promise<AbsenceRep
   const days = allDays.filter((date) => date <= today);
   const yesterday = previousDay(today);
   const lastCounted = allDays.at(-1)! <= yesterday ? allDays.at(-1)! : yesterday;
-  const until = lastCounted >= allDays[0] ? lastCounted : "";
+  // Rien n'est compté avant la mise en service du pointage.
+  const until = lastCounted >= allDays[0] && lastCounted >= POINTAGE_START ? lastCounted : "";
 
   const [state, rawPunches, settings] = await Promise.all([planningState(allDays[0], allDays.at(-1)!), getPunches([month]), syncPointageLinks(currentMonth)]);
   const punches = rawPunches.filter(validPunch).filter((punch) => parisDay(punch.at).startsWith(month));
@@ -197,17 +199,20 @@ export async function liveReport(month: string, now: number): Promise<AbsenceRep
     // Les personnes du planning ce mois-ci ; une personne retirée de l'équipe n'apparaît que si elle a pointé.
     .filter(({ employee, own }) => (employee.active ? overlapsPeriod(employee, allDays[0], allDays.at(-1)!) || own.length > 0 : own.length > 0));
 
-  // Jours prévus où personne n'a pointé alors que plusieurs personnes suivies étaient attendues (magasin fermé ? panne ?).
-  // Seuls les comptes reliés à une personne prouvent que le magasin était ouvert : un essai de scan de la Direction
-  // un jour férié ne doit pas faire compter toute l'équipe absente.
-  const punchedDays = new Set(punches.filter((punch) => (linked.get(punch.who) ?? 0) > 0).map((punch) => parisDay(punch.at)));
+  // Jours prévus où personne n'a scanné alors que plusieurs personnes suivies étaient attendues (magasin fermé ? panne ?).
+  // Seul un pointage SCANNÉ par un compte relié à une personne prouve que le magasin était ouvert et qu'on pouvait
+  // pointer : ni un essai de scan de la Direction un jour férié, ni une journée saisie à la main pour une personne
+  // (sinon corriger une seule personne ferait compter toutes les autres absentes). C'est la Direction qui tranche :
+  // « magasin fermé » (personne n'est attendu) ou « il était ouvert » (ceux qui n'ont pas pointé sont absents).
+  const scannedDays = new Set(punches.filter((punch) => !punch.by && (linked.get(punch.who) ?? 0) > 0).map((punch) => parisDay(punch.at)));
   const nobody = days.filter((date) => {
-    if (date >= today || punchedDays.has(date) || settings.closed.includes(date)) return false;
+    if (date >= today || scannedDays.has(date) || settings.closed.includes(date) || settings.opened.includes(date)) return false;
     const expected = people.filter(({ employee, start }) => {
       const plan = resolve(employee.id, date);
       return Boolean(start) && date >= start && !plan.outside && baseMinutes(plan) > 0;
     });
-    return expected.length >= 2;
+    // Le jour reste à régler tant qu'une personne attendue n'y a aucun pointage.
+    return expected.length >= 2 && expected.some(({ own }) => !own.some((punch) => parisDay(punch.at) === date));
   });
 
   const rows: PersonRow[] = people.map(({ employee, accounts, own, first, chosen, start }) => {
@@ -276,6 +281,7 @@ export async function liveReport(month: string, now: number): Promise<AbsenceRep
     employees: state.employees.map((employee) => ({ id: employee.id, name: employee.name, active: employee.active })),
     history,
     closed: settings.closed.filter((date) => date.startsWith(month)),
+    opened: settings.opened.filter((date) => date.startsWith(month)),
     nobody,
     totals: trackedRows.length ? sumTotals(trackedRows.map((row) => row.totals)) : emptyTotals(),
     trackedCount: trackedRows.length,

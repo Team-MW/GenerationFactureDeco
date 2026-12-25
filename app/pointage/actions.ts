@@ -7,6 +7,7 @@ import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { note, type Actor } from "@/lib/actor";
 import { CLERK_ON } from "@/lib/clerk";
 import { currentActor, tracked } from "@/lib/journal";
+import { currentScope } from "@/lib/orders/store";
 import type { Result } from "@/lib/orders/types";
 import { monthOf, parisClock, parisDay, parisIso, type Punch, type PunchKind } from "@/lib/pointage";
 import { planningState } from "@/lib/planning/store";
@@ -80,16 +81,17 @@ export async function addPunch(input: { who: string; name: string; date: string;
     const name = String(input?.name ?? "").trim().slice(0, 80);
     if (!who || !name) throw new UserError("Personne introuvable.");
     const kind: PunchKind = input.kind === "out" ? "out" : "in";
-    const at = parisIso(String(input.date ?? ""), String(input.time ?? ""));
-    if (!at) throw new UserError("Indiquez le jour et l'heure du pointage.");
+    const date = String(input?.date ?? "");
+    const at = isDay(date) ? parisIso(date, String(input?.time ?? "")) : "";
+    if (!at || parisDay(at) !== date) throw new UserError("Indiquez le jour et l'heure du pointage.");
     if (Date.parse(at) > Date.now() + 60_000) throw new UserError("Ce pointage est dans le futur.");
     const actor = await currentActor();
-    await updateMonth(monthOf(input.date), (punches) => {
+    await updateMonth(monthOf(date), (punches) => {
       if (punches.some((p) => p.who === who && p.at === at)) throw new UserError("Un pointage existe déjà à cette heure pour cette personne.");
       return { punches: [...punches, { id: id(), who, name, at, kind, by: actor.name || "Direction" }], result: undefined };
     });
     await noteFirstPunch(who, name, parisDay(at));
-    note(`Pointage ajouté à la main : ${kind === "in" ? "arrivée" : "départ"} le ${input.date.split("-").reverse().join("/")} à ${input.time}`, name, "/pointage");
+    note(`Pointage ajouté à la main : ${kind === "in" ? "arrivée" : "départ"} le ${frDay(date)} à ${parisClock(at)}`, name, "/pointage");
     return undefined;
   });
 }
@@ -112,7 +114,12 @@ export async function removePunch(input: { id: string; date: string }) {
 /* ───────────── Page Planning › « Pointages et absences » (Direction seulement) ───────────── */
 
 const frDay = (date: string) => date.split("-").reverse().join("/");
-const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
+/** Un jour qui existe vraiment : « 2027-01-32 » ou « 2027-02-30 » sont refusés. */
+function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T12:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 /**
  * Direction : la personne était là mais n'a pas pointé. Ajoute d'un coup son arrivée et son départ (les deux ou rien).
@@ -124,19 +131,20 @@ export async function addDay(input: { who: string; name: string; date: string; s
     const who = String(input?.who ?? "").trim().toLowerCase().slice(0, 120);
     const name = String(input?.name ?? "").trim().slice(0, 80);
     if (!who || !name) throw new UserError("Personne introuvable.");
-    const from = parisIso(String(input.date ?? ""), String(input.start ?? ""));
-    const to = parisIso(String(input.date ?? ""), String(input.end ?? ""));
-    if (!from || !to) throw new UserError("Indiquez le jour, l'heure d'arrivée et l'heure de départ.");
+    const date = String(input?.date ?? "");
+    const from = isDay(date) ? parisIso(date, String(input?.start ?? "")) : "";
+    const to = isDay(date) ? parisIso(date, String(input?.end ?? "")) : "";
+    if (!from || !to || parisDay(from) !== date || parisDay(to) !== date) throw new UserError("Indiquez le jour, l'heure d'arrivée et l'heure de départ.");
     if (Date.parse(to) <= Date.parse(from)) throw new UserError("Le départ doit être après l'arrivée.");
     if (Date.parse(to) > Date.now() + 60_000) throw new UserError("Ce pointage est dans le futur.");
     const actor = await currentActor();
     const by = actor.name || "Direction";
-    await updateMonth(monthOf(input.date), (punches) => {
-      if (punches.some((p) => p.who === who && parisDay(p.at) === input.date)) throw new UserError("Cette personne a déjà des pointages ce jour-là : corrigez-les un par un.");
+    await updateMonth(monthOf(date), (punches) => {
+      if (punches.some((p) => p.who === who && parisDay(p.at) === date)) throw new UserError("Cette personne a déjà des pointages ce jour-là : corrigez-les un par un.");
       return { punches: [...punches, { id: id(), who, name, at: from, kind: "in" as PunchKind, by }, { id: id(), who, name, at: to, kind: "out" as PunchKind, by }], result: undefined };
     });
-    await noteFirstPunch(who, name, input.date);
-    note(`Journée ajoutée à la main le ${frDay(input.date)} : arrivée ${input.start}, départ ${input.end}`, name, "/planning/pointages");
+    await noteFirstPunch(who, name, date);
+    note(`Journée ajoutée à la main le ${frDay(date)} : arrivée ${parisClock(from)}, départ ${parisClock(to)}`, name, "/planning/pointages");
     return undefined;
   });
 }
@@ -150,7 +158,7 @@ export async function linkAccounts(input: { who: string; employeeId: number }[])
     await direction();
     const today = parisDay(Date.now());
     const employees = (await planningState(today, today)).employees;
-    const wanted = (Array.isArray(input) ? input : []).slice(0, 200).map((item) => ({ who: String(item?.who ?? "").trim().toLowerCase().slice(0, 120), employeeId: Number(item?.employeeId) }));
+    const wanted = (Array.isArray(input) ? input : []).slice(0, 200).map((item) => ({ who: String(item?.who ?? "").trim().toLowerCase().slice(0, 120), employeeId: typeof item?.employeeId === "number" ? item.employeeId : Number.NaN }));
     if (wanted.length === 0) throw new UserError("Aucun compte à relier.");
     for (const { who, employeeId } of wanted) {
       if (!who || !Number.isInteger(employeeId) || employeeId < -1) throw new UserError("Compte ou personne introuvable.");
@@ -205,11 +213,34 @@ export async function setClosedDay(input: { date: string; closed: boolean }) {
     if (!isDay(date) || date < POINTAGE_START || date > parisDay(Date.now())) throw new UserError("Date invalide.");
     const closed = Boolean(input?.closed);
     await updatePointageLinks((links) => {
-      if (links.closed.includes(date) === closed) return false;
-      links.closed = closed ? [...links.closed, date].sort() : links.closed.filter((day) => day !== date);
+      if (links.closed.includes(date) === closed && !(closed && links.opened.includes(date))) return false;
+      links.closed = closed ? [...new Set([...links.closed, date])].sort() : links.closed.filter((day) => day !== date);
+      // Un jour ne peut pas être à la fois fermé et confirmé ouvert.
+      if (closed) links.opened = links.opened.filter((day) => day !== date);
       return true;
     });
     note(closed ? `Magasin noté fermé le ${frDay(date)} (aucune absence comptée ce jour-là)` : `Le ${frDay(date)} n'est plus noté « magasin fermé »`, "Pointages et absences", "/planning/pointages");
+    return undefined;
+  });
+}
+
+/**
+ * Direction : un jour où personne n'a scanné, confirme que le magasin était bien ouvert. Ceux qui n'ont aucun pointage
+ * ce jour-là sont alors comptés absents (la Direction ajoute à la main la journée de ceux qui étaient là).
+ */
+export async function setOpenDay(input: { date: string; open: boolean }) {
+  return run(async () => {
+    await direction();
+    const date = String(input?.date ?? "");
+    if (!isDay(date) || date < POINTAGE_START || date >= parisDay(Date.now())) throw new UserError("Date invalide.");
+    const open = Boolean(input?.open);
+    await updatePointageLinks((links) => {
+      if (links.opened.includes(date) === open && !(open && links.closed.includes(date))) return false;
+      links.opened = open ? [...new Set([...links.opened, date])].sort() : links.opened.filter((day) => day !== date);
+      if (open) links.closed = links.closed.filter((day) => day !== date);
+      return true;
+    });
+    note(open ? `Le ${frDay(date)}, personne n'avait scanné : magasin confirmé ouvert (ceux qui n'ont pas pointé sont comptés absents)` : `Le ${frDay(date)} n'est plus noté « magasin ouvert »`, "Pointages et absences", "/planning/pointages");
     return undefined;
   });
 }
@@ -256,6 +287,8 @@ export async function reopenMonth(input: { month: string }) {
 export async function changeCode() {
   return run(async () => {
     await direction();
+    // Le code est commun au mode test et au vrai site : le changer ici rendrait l'affiche du magasin inutilisable.
+    if ((await currentScope()) === "test") throw new UserError("Quittez le mode test pour changer le QR code.");
     await renewCode();
     note("QR code de pointage changé", "Pointage", "/pointage/qr");
     return undefined;

@@ -39,11 +39,13 @@
  *  8. Dans le doute, rien n'est compté : un jour « à vérifier » n'entre ni dans les heures faites ni dans les
  *     absences tant que la Direction ne l'a pas corrigé ; ses heures prévues sont comptées à part (« à vérifier »).
  *     Sont à vérifier : un départ non pointé, des pointages qui ne se suivent pas (deux arrivées de suite…), plus
- *     de 13 heures pointées, un pointage un jour de congé, de maladie, d'école ou de formation, et un jour prévu où
- *     personne de l'équipe n'a pointé (magasin fermé ? jour férié ? panne ?).
+ *     de 13 heures pointées, un pointage un jour de congé, de maladie, d'école ou de formation (le temps pointé reste
+ *     visible, à part, en « hors planning »), et un jour prévu où personne de l'équipe n'a scanné le QR code tant que
+ *     la Direction n'a pas dit si le magasin était fermé ou ouvert.
  *
- *  9. Venu un jour non prévu (repos) : le temps pointé est compté à part, en « hors planning ». Il n'est jamais
- *     mélangé aux heures faites ni aux heures en plus : c'est la Direction qui décide de le payer.
+ *  9. Venu un jour non prévu (repos, magasin noté fermé) : le temps pointé est compté à part, en « hors planning ».
+ *     Il n'est jamais mélangé aux heures faites ni aux heures en plus : c'est la Direction qui décide de le payer.
+ *     Un jour noté « magasin fermé », personne n'est attendu : aucune absence, même pour celui qui est passé.
  *
  * 10. Congé et maladie (notés au planning) : jamais une absence. Comptés à part, en jours et en heures : celles que
  *     la personne aurait faites ce jour-là d'après sa semaine type.
@@ -164,7 +166,7 @@ export const CHECK_LABEL: Record<Exclude<CheckReason, "">, string> = {
   ordre: "Pointages à revoir : deux arrivées ou deux départs de suite",
   duree: "Plus de 13 heures pointées : un pointage a dû être oublié",
   conge: "A pointé alors que le planning note un congé, une maladie, l'école ou une formation",
-  personne: "Personne n'a pointé ce jour-là : magasin fermé ?",
+  personne: "Personne n'a scanné le QR code ce jour-là : magasin fermé ?",
 };
 
 export interface DayReport {
@@ -191,7 +193,7 @@ export interface DayReport {
   extra: number;
   /** Journée « Extra » : ce qui n'a pas été fait (à la place de l'absence). */
   missedExtra: number;
-  /** Temps pointé un jour où rien n'était prévu. */
+  /** Temps pointé un jour où rien n'était attendu : repos, magasin noté fermé, congé, maladie, école, formation. */
   offPlan: number;
   /** Jour à vérifier : ses heures prévues, en attente. */
   toCheck: number;
@@ -207,6 +209,8 @@ export interface DayReport {
   open: string;
   /** Ce jour entre dans les heures du mois (prévues, faites, absence, en plus, à vérifier, hors planning). */
   counted: boolean;
+  /** La Direction a noté le magasin fermé ce jour-là, alors que la personne aurait dû travailler. */
+  shut?: boolean;
 }
 
 /** « 10h–19h · pause 60 min », « Extra 10h–18h », « Repos »… */
@@ -233,13 +237,15 @@ export interface DayInput {
   tracked: boolean;
   /** La Direction a noté le magasin fermé ce jour-là. */
   closed?: boolean;
-  /** Plusieurs personnes étaient attendues ce jour-là et aucun pointage n'existe, tous comptes confondus. */
+  /** Plusieurs personnes étaient attendues ce jour-là et personne n'a scanné : magasin fermé ? panne ? (pas encore tranché). */
   nobody?: boolean;
 }
 
 /** Le bilan d'un jour pour une personne. */
 export function dayReport({ date, plan, usual, pairing, today, tracked, closed = false, nobody = false }: DayInput): DayReport {
-  const planned = plan.outside ? 0 : baseMinutes(plan);
+  // Magasin noté fermé : personne n'est attendu ce jour-là, comme un jour de repos (rien de prévu, aucune absence).
+  const shut = closed && !plan.outside && baseMinutes(plan) > 0;
+  const planned = plan.outside || closed ? 0 : baseMinutes(plan);
   const expected = planned > 0;
   const hasPunches = pairing.punches.length > 0;
   const leaveKind = !plan.outside && (plan.kind === "conge" || plan.kind === "maladie") ? plan.kind : "";
@@ -249,8 +255,9 @@ export function dayReport({ date, plan, usual, pairing, today, tracked, closed =
     check: "",
     kind: plan.kind,
     plannedLabel: plan.outside ? "Hors de ses dates de présence" : plannedText(plan),
-    start: expected ? (plan.start ?? "") : "",
-    end: expected ? (plan.end ?? "") : "",
+    // Un jour noté fermé garde ses horaires : ils servent à proposer l'heure d'un départ oublié.
+    start: expected || shut ? (plan.start ?? "") : "",
+    end: expected || shut ? (plan.end ?? "") : "",
     planned,
     sup: expected ? supMinutes(plan) : 0,
     punches: pairing.punches,
@@ -269,6 +276,7 @@ export function dayReport({ date, plan, usual, pairing, today, tracked, closed =
     leave: leaveKind ? baseMinutes(usual) : 0,
     open: pairing.open,
     counted: false,
+    ...(shut ? { shut: true } : {}),
   };
   // Jour à vérifier : rien en présence ni en absence ; les heures prévues attendent la correction.
   const check = (reason: Exclude<CheckReason, "">): DayReport => ({ ...base, state: "averifier", check: reason, toCheck: planned, counted: true });
@@ -279,7 +287,7 @@ export function dayReport({ date, plan, usual, pairing, today, tracked, closed =
 
   // Jour où la personne n'était pas attendue.
   if (!expected) {
-    const quiet: DayState = !plan.outside && (plan.kind === "conge" || plan.kind === "maladie" || plan.kind === "ecole" || plan.kind === "formation") ? plan.kind : "repos";
+    const quiet: DayState = shut ? "ferme" : !plan.outside && (plan.kind === "conge" || plan.kind === "maladie" || plan.kind === "ecole" || plan.kind === "formation") ? plan.kind : "repos";
     if (!hasPunches) return { ...base, state: quiet };
     if (!tracked) return { ...base, state: "nonsuivi" };
     if (pairing.open) return check("depart");
@@ -288,13 +296,13 @@ export function dayReport({ date, plan, usual, pairing, today, tracked, closed =
     // Un scan sans suite (5 minutes ou moins) : ignoré.
     if (pairing.gross <= TOLERANCE) return { ...base, state: quiet };
     // Pointé un jour de congé, de maladie, d'école ou de formation : le planning ou le pointage est à revoir.
-    if (quiet !== "repos") return check("conge");
-    // Venu un jour de repos : le temps pointé est compté à part (règle 9).
+    // Le temps pointé reste visible, à part (« hors planning ») : c'est la Direction qui décide.
+    if (quiet !== "repos" && quiet !== "ferme") return { ...check("conge"), offPlan: pairing.gross };
+    // Venu un jour de repos ou un jour où le magasin est noté fermé : le temps pointé est compté à part (règle 9).
     return { ...base, state: "horsplan", offPlan: pairing.gross, counted: true };
   }
 
   // Jour prévu.
-  if (closed && !hasPunches) return { ...base, state: "ferme" };
   if (!tracked) return { ...base, state: "nonsuivi" };
   if (pairing.open) return check("depart");
   if (pairing.ignored) return check("ordre");
@@ -467,10 +475,15 @@ export const normalizeName = (text: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** Les mots qui désignent un compte : ceux de son nom et ceux du début de son adresse e-mail (sans les chiffres). */
-function accountWords(account: Account): string[] {
-  const mail = account.who.includes("@") ? account.who.split("@")[0].replace(/\d+/g, " ") : "";
-  return [...new Set(`${normalizeName(account.name)} ${normalizeName(mail)}`.split(" ").filter(Boolean))];
+/**
+ * Les mots qui désignent un compte. `first` : son prénom, c'est-à-dire le premier mot de son nom ; le début de son
+ * adresse e-mail (sans les chiffres) ne sert que si le compte n'a pas de nom à lui. `all` : tous ses mots.
+ */
+function accountWords(account: Account): { first: string; all: string[] } {
+  const mail = account.who.includes("@") ? normalizeName(account.who.split("@")[0].replace(/\d+/g, " ")) : "";
+  const named = Boolean(account.name) && !account.name.includes("@") && account.name.trim().toLowerCase() !== account.who.trim().toLowerCase();
+  const own = named ? normalizeName(account.name) : "";
+  return { first: (own || mail).split(" ")[0] ?? "", all: `${own} ${mail}`.split(" ").filter(Boolean) };
 }
 
 /**
@@ -483,34 +496,43 @@ export function linkedAccounts(accounts: Account[], employees: Pick<Employee, "i
   for (const { who } of accounts) {
     const chosen = links[who] ?? (manualId(who) || undefined);
     if (chosen === undefined) continue;
-    // Personne supprimée du planning : le compte redevient « à relier ».
+    // Personne supprimée du planning : un compte qui scanne redevient « à relier » ; un compte créé à la main pour
+    // elle (« planning:… ») ne compte plus pour personne, sans rien demander.
     if (chosen === 0 || known.has(chosen)) result.set(who, chosen);
+    else if (manualId(who)) result.set(who, 0);
   }
   return result;
 }
 
 /**
- * Proposition de lien pour les comptes pas encore reliés : un compte est proposé pour une personne quand un de ses
- * mots est le prénom de cette personne (« mehdi mehdi » pour « Mehdi B. »), ou le commence (« ziaur » pour « Zia »),
- * et seulement sans le moindre doute : une seule personne possible pour ce compte, un seul compte possible pour cette
- * personne, et personne n'a déjà ce lien. Deux « Yasmine » au planning : rien n'est proposé. Une proposition n'est
- * jamais un lien : c'est la Direction qui valide.
+ * Proposition de lien pour les comptes pas encore reliés. Un lien faux donnerait les heures de quelqu'un à un autre :
+ * un compte n'est proposé pour une personne que si son prénom (le premier mot de son nom) est exactement celui de la
+ * fiche (3 lettres au moins), que les autres mots de la fiche se retrouvent dans le compte (« Jean Pierre » n'est pas
+ * « Jean Dupont »), et seulement sans le moindre doute : une seule personne possible pour ce compte, un seul compte
+ * possible pour cette personne, et personne n'a déjà ce lien. Une ressemblance ne suffit pas : « Ziad » ou « Ziaur »
+ * pour « Zia », un nom de famille « Mehdi », deux « Yasmine » au planning : rien n'est proposé.
+ * Une proposition n'est jamais un lien : c'est la Direction qui valide.
  */
 export function suggestLinks(accounts: Account[], employees: Pick<Employee, "id" | "name">[], linked: Map<string, number>): Map<string, number> {
   const taken = new Set([...linked.values()].filter(Boolean));
-  const people = employees.map((employee) => ({ id: employee.id, first: normalizeName(employee.name).split(" ")[0] ?? "" }));
+  const people = employees.map((employee) => {
+    const words = normalizeName(employee.name).split(" ").filter(Boolean);
+    return { id: employee.id, first: words[0] ?? "", rest: words.slice(1).filter((word) => word.length >= 2) };
+  });
   const candidates = accounts
     .filter((account) => !linked.has(account.who))
     .map((account) => {
-      const words = accountWords(account);
-      const exact = people.filter((person) => person.first.length >= 2 && words.includes(person.first));
-      const loose = exact.length ? exact : people.filter((person) => person.first.length >= 3 && words.some((word) => word.startsWith(person.first)));
-      return { who: account.who, ids: [...new Set(loose.map((person) => person.id))] };
+      const { first, all } = accountWords(account);
+      const same = people.filter((person) => person.first.length >= 3 && person.first === first && person.rest.every((word) => all.includes(word)));
+      // De quoi douter : toute personne dont le prénom apparaît quelque part dans le compte (« Mehdi Karim » : Mehdi ou Karim ?).
+      const maybe = people.filter((person) => person.first.length >= 3 && all.includes(person.first));
+      return { who: account.who, ids: [...new Set(same.map((person) => person.id))], possible: [...new Set([...same, ...maybe].map((person) => person.id))] };
     });
   const result = new Map<string, number>();
-  for (const { who, ids } of candidates) {
-    if (ids.length !== 1 || taken.has(ids[0])) continue;
-    if (candidates.filter((other) => other.ids.length === 1 && other.ids[0] === ids[0]).length === 1) result.set(who, ids[0]);
+  for (const { who, ids, possible } of candidates) {
+    if (ids.length !== 1 || possible.length !== 1 || taken.has(ids[0])) continue;
+    // Un seul compte possible pour cette personne, en comptant aussi les comptes qui hésitent entre deux personnes.
+    if (candidates.filter((other) => other.possible.includes(ids[0])).length === 1) result.set(who, ids[0]);
   }
   return result;
 }

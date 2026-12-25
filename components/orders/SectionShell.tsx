@@ -139,8 +139,6 @@ export default function SectionShell({
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href) && !nav.some((other) => other.href.length > item.href.length && pathname.startsWith(other.href));
   const current = nav.find(isActive);
-  // Pas de bouton « Pointer » sur la page de pointage elle-même, ni dans l'espace Planning (on y consulte les pointages de l'équipe).
-  const onPointage = pathname.startsWith("/pointage") || pathname.startsWith("/planning");
 
   return (
     <div className="flex h-full">
@@ -179,20 +177,8 @@ export default function SectionShell({
             );
           })}
         </nav>
-        {/* Le pointage est ouvert à tout le monde : on y va depuis n'importe quelle page. */}
-        {onPointage ? null : (
-          <Link
-            href="/pointage"
-            data-menu-pointage
-            aria-label={collapsed ? "Pointer (arrivée ou départ)" : undefined}
-            title={collapsed ? "Pointer (arrivée ou départ)" : undefined}
-            className={`mt-auto flex items-center gap-3 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 ${collapsed ? "justify-center px-0" : "px-3"}`}
-          >
-            <Clock size={18} strokeWidth={2} />
-            {collapsed ? null : "Pointer"}
-          </Link>
-        )}
-        <ThemeToggle native="light" label={!collapsed} className={`${onPointage ? "mt-auto" : "mt-1"} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`} />
+        {/* Pas de bouton « Pointer » dans le menu : on pointe depuis l'accueil, ou en scannant le QR code du magasin. */}
+        <ThemeToggle native="light" label={!collapsed} className={`mt-auto flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`} />
         <Link
           href="/"
           aria-label={collapsed ? "Retour à l'accueil" : undefined}
@@ -214,11 +200,6 @@ export default function SectionShell({
             <div className="text-[11px] leading-tight text-slate-500">{current?.label ?? section}</div>
           </div>
           <ThemeToggle native="light" className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-600 active:bg-slate-100" />
-          {onPointage ? null : (
-            <Link href="/pointage" data-menu-pointage className="mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white active:bg-emerald-700">
-              <Clock size={14} strokeWidth={2.2} /> Pointer
-            </Link>
-          )}
         </header>
         <main className={`mx-auto px-4 pb-28 pt-5 md:py-8 ${wide || pathname === "/commandes/stock" ? "max-w-none sm:px-6" : "max-w-[1280px] sm:px-8"}`}>{children}</main>
       </div>
@@ -237,11 +218,12 @@ export default function SectionShell({
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-medium transition active:scale-95 ${
+                className={`flex min-w-0 flex-col items-center gap-1 pb-2 pt-2.5 font-medium transition active:scale-95 ${nav.length > 6 ? "text-[10px] tracking-tighter" : "text-[11px]"} ${
                   active ? "text-brand" : "text-slate-500"
                 }`}
               >
-                <span className={`grid h-7 w-14 place-items-center rounded-full transition ${active ? "bg-brand-soft" : ""}`}>
+                {/* À partir de sept entrées, la pastille et le texte sont un peu plus petits pour tenir sur un téléphone. */}
+                <span className={`grid h-7 place-items-center rounded-full transition ${nav.length > 6 ? "w-11" : "w-14"} ${active ? "bg-brand-soft" : ""}`}>
                   <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
                 </span>
                 {item.short}

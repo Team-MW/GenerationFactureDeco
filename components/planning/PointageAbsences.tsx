@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, CalendarOff, Check, ChevronDown, ChevronLeft, Chevr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { addDay, addPunch, closeMonth, linkAccounts, removePunch, reopenMonth, setClosedDay, setTrackingStart } from "@/app/pointage/actions";
+import { addDay, addPunch, closeMonth, linkAccounts, removePunch, reopenMonth, setClosedDay, setOpenDay, setTrackingStart } from "@/app/pointage/actions";
 import { toast } from "@/lib/client";
 import { monthLabel } from "@/lib/format";
 import type { Result } from "@/lib/orders/types";
@@ -15,7 +15,8 @@ import { confirmDialog } from "../ConfirmDialog";
 import { inputClass } from "../orders/bits";
 import { Card, CardHeader, buttonPrimary, buttonSecondary } from "../ui";
 
-type Run = (action: () => Promise<Result<unknown>>, success: string) => void;
+/** Lance une action, affiche le message de réussite, puis `after` (remise à zéro d'un formulaire) et recharge les chiffres. */
+type Run = (action: () => Promise<Result<unknown>>, success: string, after?: () => void) => void;
 
 const WEEKDAYS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 const WEEKDAYS_LONG = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -57,9 +58,9 @@ const COLUMNS: [SortKey, string, string][] = [
   ["absence", "Absence", "Heures prévues et non faites : journées sans pointage, retards, départs avant l'heure, pauses trop longues"],
   ["absentDays", "Jours absents", "Journées prévues sans aucun pointage (déjà comptées dans l'absence)"],
   ["lateCount", "Retards", "Arrivées plus de 5 minutes après l'heure prévue. Leurs minutes sont déjà dans l'absence quand elles ne sont pas rattrapées."],
-  ["earlyCount", "Départs avant l'heure", "Départs plus de 5 minutes avant la fin prévue. Leurs minutes sont déjà dans l'absence."],
+  ["earlyCount", "Départs avant l'heure", "Départs plus de 5 minutes avant la fin prévue. Leurs minutes sont déjà dans l'absence quand elles ne sont pas rattrapées."],
   ["extra", "En plus", "Heures faites au-delà des heures prévues, un jour prévu"],
-  ["offPlan", "Hors planning", "Temps pointé un jour où rien n'était prévu (repos). Compté à part : à vous de décider s'il est payé."],
+  ["offPlan", "Hors planning", "Temps pointé un jour où rien n'était attendu (repos, magasin noté fermé, congé, maladie, école, formation). Compté à part : à vous de décider s'il est payé."],
   ["congeDays", "Congés", "Jours de congé notés au planning, et les heures qu'ils représentent d'après la semaine type"],
   ["maladieDays", "Maladie", "Jours de maladie notés au planning, et les heures qu'ils représentent d'après la semaine type"],
   ["toCheck", "À vérifier", "Journées non comptées tant qu'elles ne sont pas corrigées (départ non pointé, pointages à revoir…)"],
@@ -109,7 +110,8 @@ function notes(day: DayReport): string[] {
   if (day.state === "averifier" && day.check) list.push(CHECK_LABEL[day.check]);
   if (day.state === "nonsuivi") list.push(day.planned ? "Avant le début du comptage : rien n'est compté" : "Pointé avant le début du comptage");
   if (day.state === "ferme") list.push("Magasin noté fermé : aucune absence");
-  if (day.state === "horsplan") list.push(`A pointé ${hoursText(day.offPlan)} un jour non prévu : compté à part`);
+  if (day.state === "horsplan") list.push(`A pointé ${hoursText(day.offPlan)} ${day.shut ? "un jour où le magasin est noté fermé" : "un jour non prévu"} : compté à part`);
+  if (day.state === "averifier" && day.check === "conge" && day.offPlan > 0) list.push(`${hoursText(day.offPlan)} pointées, comptées à part (hors planning)${day.leaveKind ? ` : ${day.leaveKind === "conge" ? "le congé" : "la maladie"} reste compté aussi, attention à ne pas payer deux fois` : ""}`);
   if (day.late > 0) list.push(`Retard de ${minutesText(day.late)}`);
   if (day.early > 0) list.push(`Parti ${minutesText(day.early)} avant l'heure`);
   if (day.missedExtra > 0) list.push(`Journée Extra : ${hoursText(day.missedExtra)} non faites (pas une absence)`);
@@ -126,7 +128,9 @@ function calcText(day: DayReport): string {
   if (day.state === "absent") return "0h00";
   if (day.state === "horsplan") return hoursText(day.offPlan);
   if (day.state !== "present" && day.state !== "incomplet") return day.gross && day.state !== "averifier" ? "" : day.gross ? `${hoursText(day.gross)} pointées` : "";
-  return day.pause > 0 ? `${hoursText(day.gross)} pointées − ${hoursText(day.pause)} de pause = ${hoursText(day.worked, "0h00")}` : `${hoursText(day.worked, "0h00")}`;
+  const net = Math.max(0, day.gross - day.pause);
+  const kept = net !== day.worked ? `, retenu ${hoursText(day.worked, "0h00")} (tolérance de 5 min)` : "";
+  return day.pause > 0 ? `${hoursText(day.gross)} pointées − ${hoursText(day.pause)} de pause = ${hoursText(net, "0h00")}${kept}` : `${hoursText(net, "0h00")}${kept}`;
 }
 
 function DayLine({ day, person, direction, run, pending }: { day: DayReport; person: PersonRow; direction: boolean; run: Run; pending: boolean }) {
@@ -192,7 +196,7 @@ function PersonDetail({ person, report, direction, run, pending }: { person: Per
   const [issuesOnly, setIssuesOnly] = useState(false);
   const firstIssue = person.days.find((day) => day.check === "depart")?.date ?? person.days.find((day) => day.state !== "encours")?.date ?? report.today;
   const [date, setDate] = useState(firstIssue);
-  const [time, setTime] = useState("19:00");
+  const [time, setTime] = useState(person.days.find((day) => day.date === firstIssue)?.end || "19:00");
   const [kind, setKind] = useState<PunchKind>("out");
   const [from, setFrom] = useState(person.chosen || person.start || report.today);
   const main = person.accounts[0] ?? { who: manualWho(person.id), name: person.name };
@@ -240,7 +244,21 @@ function PersonDetail({ person, report, direction, run, pending }: { person: Per
             <span className="basis-full text-xs font-medium text-slate-700">Corriger : ajouter un pointage oublié</span>
             <label className="text-xs text-slate-600">
               Jour
-              <input type="date" className={`${inputClass} mt-1`} value={date} min={POINTAGE_START} max={report.today} onChange={(e) => setDate(e.target.value)} required />
+              <input
+                type="date"
+                className={`${inputClass} mt-1`}
+                value={date}
+                min={POINTAGE_START}
+                max={report.today}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  // L'heure proposée suit les horaires prévus du jour choisi.
+                  const picked = person.days.find((day) => day.date === e.target.value);
+                  const usual = kind === "out" ? picked?.end : picked?.start;
+                  if (usual) setTime(usual);
+                }}
+                required
+              />
             </label>
             <label className="text-xs text-slate-600">
               Heure
@@ -314,11 +332,12 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
   const [choices, setChoices] = useState<Record<string, string>>({});
   const choice = (account: { who: string; suggestion: number }) => choices[account.who] ?? (account.suggestion ? String(account.suggestion) : "");
 
-  const run: Run = (action, success) =>
+  const run: Run = (action, success, after) =>
     start(async () => {
       const result = await action();
       if (!result.ok) return void toast(result.error, "error");
       toast(success);
+      after?.();
       router.refresh();
     });
 
@@ -333,6 +352,10 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
   }, [report.people, sort]);
   const untracked = report.people.filter((person) => !person.tracked);
   const total = report.totals;
+  // Congés et maladie viennent du planning, même pour une personne sans pointage compté : leur total porte sur tout le monde.
+  const leaveTotal = report.people.reduce((sum, person) => ({ ...sum, congeDays: sum.congeDays + person.totals.congeDays, conge: sum.conge + person.totals.conge, maladieDays: sum.maladieDays + person.totals.maladieDays, maladie: sum.maladie + person.totals.maladie }), { ...total, congeDays: 0, conge: 0, maladieDays: 0, maladie: 0 });
+  // Personne n'est encore suivi : aucun chiffre n'existe, on n'affiche pas des zéros.
+  const none = report.trackedCount === 0 && !report.closure;
   const current = report.month === report.currentMonth;
   const closure = report.closure;
   // Mois clôturé : ses chiffres sont figés, on ne corrige plus rien ici (il faut d'abord le rouvrir).
@@ -353,19 +376,19 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
   const employeeOptions = report.employees.filter((employee) => employee.active);
 
   const exportPay = () => {
-    const header = ["Personne", "Statut", "Compté du", "Compté au", "Jours prévus", "Heures prévues", "Heures faites", "Heures d'absence", "Absence (minutes)", "Dont journées entières sans pointage (jours)", "Dont journées entières sans pointage (heures)", "Retards (nombre)", "Retards (minutes, déjà dans l'absence)", "Départs avant l'heure (nombre)", "Départs avant l'heure (minutes, déjà dans l'absence)", "Heures en plus", "Heures sup notées au planning", "Extra non fait (heures)", "Hors planning (heures)", "Congés (jours)", "Congés (heures)", "Maladie (jours)", "Maladie (heures)", "À vérifier (jours)", "À vérifier (heures)", "Définitif"];
+    const header = ["Personne", "Statut", "Compté du", "Compté au", "Jours prévus", "Heures prévues", "Heures faites", "Heures d'absence", "Absence (minutes)", "Dont journées entières sans pointage (jours)", "Dont journées entières sans pointage (heures)", "Retards (nombre)", "Retards (minutes, information : à ne pas ajouter à l'absence)", "Départs avant l'heure (nombre)", "Départs avant l'heure (minutes, information : à ne pas ajouter à l'absence)", "Heures en plus", "Heures sup notées au planning", "Extra non fait (heures)", "Hors planning (heures)", "Congés (jours)", "Congés (heures)", "Maladie (jours)", "Maladie (heures)", "À vérifier (jours)", "À vérifier (heures)", "Définitif", "Remarques"];
     const lines = report.people.map((person) => {
       const t = person.totals;
       const fixed = closure ? "Oui (mois clôturé)" : !current && t.toCheck === 0 && !unlinkedPunched ? "Oui" : "Non";
-      if (!person.tracked) return [person.name, person.status, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", t.congeDays, hoursDecimal(t.conge), t.maladieDays, hoursDecimal(t.maladie), "", "", REASON[person.reason]];
-      return [person.name, person.status, frDate(person.start < `${report.month}-01` ? `${report.month}-01` : person.start), frDate(report.until), t.plannedDays, hoursDecimal(t.planned), hoursDecimal(t.worked), hoursDecimal(t.absence), t.absence, t.absentDays, hoursDecimal(t.absentFull), t.lateCount, t.late, t.earlyCount, t.early, hoursDecimal(t.extra), hoursDecimal(t.sup), hoursDecimal(t.missedExtra), hoursDecimal(t.offPlan), t.congeDays, hoursDecimal(t.conge), t.maladieDays, hoursDecimal(t.maladie), t.toCheck, hoursDecimal(t.toCheckPlanned), fixed];
+      if (!person.tracked) return [person.name, person.status, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", t.congeDays, hoursDecimal(t.conge), t.maladieDays, hoursDecimal(t.maladie), "", "", closure ? "Oui (mois clôturé)" : "", REASON[person.reason]];
+      return [person.name, person.status, frDate(person.start < `${report.month}-01` ? `${report.month}-01` : person.start), frDate(report.until), t.plannedDays, hoursDecimal(t.planned), hoursDecimal(t.worked), hoursDecimal(t.absence), t.absence, t.absentDays, hoursDecimal(t.absentFull), t.lateCount, t.late, t.earlyCount, t.early, hoursDecimal(t.extra), hoursDecimal(t.sup), hoursDecimal(t.missedExtra), hoursDecimal(t.offPlan), t.congeDays, hoursDecimal(t.conge), t.maladieDays, hoursDecimal(t.maladie), t.toCheck, hoursDecimal(t.toCheckPlanned), fixed, ""];
     });
     download(`pointages-absences-${report.month}.csv`, [header, ...lines]);
   };
   const exportDetail = () => {
     const header = ["Personne", "Date", "Jour", "État", "Prévu", "Heures prévues", "Pointages", "Temps pointé", "Pause retirée (minutes)", "Heures faites", "Absence", "En plus", "Hors planning", "Retard (minutes)", "Départ avant l'heure (minutes)", "Remarques"];
     const lines = report.people.flatMap((person) =>
-      [...person.days].reverse().map((day) => [person.name, frDate(day.date), WEEKDAYS_LONG[utc(day.date).getUTCDay()], STATE_LABEL[day.state], day.plannedLabel, hoursDecimal(day.planned), day.punches.map((punch) => `${punch.kind === "in" ? "Arrivée" : "Départ"} ${parisClock(punch.at)}${punch.by ? " (corrigé)" : ""}`).join(" ; "), hoursDecimal(day.gross), day.pause, day.counted && day.state !== "averifier" ? hoursDecimal(day.worked) : "", day.counted && day.state !== "averifier" ? hoursDecimal(day.absence) : "", day.counted && day.state !== "averifier" ? hoursDecimal(day.extra) : "", hoursDecimal(day.offPlan), day.late, day.early, notes(day).join(" · ")]),
+      [...person.days].reverse().map((day) => [person.name, frDate(day.date), WEEKDAYS_LONG[utc(day.date).getUTCDay()], STATE_LABEL[day.state], day.plannedLabel, day.counted ? hoursDecimal(day.planned) : "", day.punches.map((punch) => `${punch.kind === "in" ? "Arrivée" : "Départ"} ${parisClock(punch.at)}${punch.by ? " (corrigé)" : ""}`).join(" ; "), day.punches.length ? hoursDecimal(day.gross) : "", day.counted ? day.pause : "", day.counted && day.state !== "averifier" ? hoursDecimal(day.worked) : "", day.counted && day.state !== "averifier" ? hoursDecimal(day.absence) : "", day.counted && day.state !== "averifier" ? hoursDecimal(day.extra) : "", day.counted ? hoursDecimal(day.offPlan) : "", day.counted ? day.late : "", day.counted ? day.early : "", notes(day).join(" · ")]),
     );
     download(`pointages-detail-${report.month}.csv`, [header, ...lines]);
   };
@@ -405,7 +428,7 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
         <td colSpan={COLUMNS.length + 1} className="p-0">
           {/* Le détail garde la largeur de l'écran, même quand le tableau est plus large et défile (téléphone). */}
           <div className="sticky left-0 w-[100cqw]">
-            <PersonDetail person={person} report={report} direction={canEdit} run={run} pending={pending} />
+            <PersonDetail key={`${person.id}|${person.chosen}|${person.start}|${person.days.find((day) => day.check === "depart")?.date ?? ""}`} person={person} report={report} direction={canEdit} run={run} pending={pending} />
           </div>
         </td>
       </tr>
@@ -447,11 +470,13 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
         <span data-compte-jusqu className="ml-2 text-sm font-normal text-slate-500">
           {closure
             ? `mois clôturé le ${frDate(parisDay(closure.at))}${closure.by ? ` par ${closure.by}` : ""} : chiffres figés`
-            : report.until
+            : report.until && report.trackedCount > 0
               ? current
                 ? `compté jusqu'à hier soir (${dayLabel(report.until)}) : aujourd'hui n'est pas encore compté`
                 : `mois entier${definitive ? "" : " · chiffres pas encore définitifs"}`
-              : "rien n'est encore compté : la première journée sera comptée demain"}
+              : current
+                ? "rien n'est encore compté : pour chaque personne, le comptage commence le lendemain de son premier pointage"
+                : "aucun jour compté ce mois-là"}
         </span>
       </h2>
 
@@ -527,7 +552,8 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
                   type="button"
                   data-relier
                   disabled={pending || unlinked.every((account) => choice(account) === "")}
-                  onClick={() => run(() => linkAccounts(unlinked.filter((account) => choice(account) !== "").map((account) => ({ who: account.who, employeeId: Number(choice(account)) }))), "Comptes reliés")}
+                  // Une fois reliés, les choix sont oubliés : un compte qui reviendrait ici repart de zéro.
+                  onClick={() => run(() => linkAccounts(unlinked.filter((account) => choice(account) !== "").map((account) => ({ who: account.who, employeeId: Number(choice(account)) }))), "Comptes reliés", () => setChoices({}))}
                   className={`${buttonPrimary} mt-3`}
                 >
                   {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Relier
@@ -542,12 +568,17 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
           <div key={date} data-personne-na-pointe={date} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
             <CalendarOff size={16} className="shrink-0" />
             <span className="min-w-0 flex-1 basis-60">
-              <strong>{cap(dayLong(date))}</strong> : personne n&apos;a pointé. Aucune absence n&apos;est comptée ce jour-là tant que ce n&apos;est pas réglé. Le magasin était fermé ?
+              <strong>{cap(dayLong(date))}</strong> : personne n&apos;a scanné le QR code. Aucune absence n&apos;est comptée ce jour-là tant que ce n&apos;est pas réglé. Le magasin était fermé ?
             </span>
             {canEdit ? (
-              <button type="button" data-magasin-ferme disabled={pending} onClick={() => run(() => setClosedDay({ date, closed: true }), "Jour noté « magasin fermé »")} className={buttonSecondary}>
-                Oui, magasin fermé
-              </button>
+              <span className="flex flex-wrap gap-2">
+                <button type="button" data-magasin-ferme disabled={pending} onClick={() => run(() => setClosedDay({ date, closed: true }), "Jour noté « magasin fermé »")} className={buttonSecondary}>
+                  Oui, magasin fermé
+                </button>
+                <button type="button" data-magasin-ouvert disabled={pending} title="Ceux qui n'ont aucun pointage ce jour-là seront comptés absents" onClick={() => run(() => setOpenDay({ date, open: true }), "Magasin noté ouvert : ceux qui n'ont pas pointé sont comptés absents")} className={buttonSecondary}>
+                  Non, il était ouvert
+                </button>
+              </span>
             ) : null}
           </div>
         ))}
@@ -570,12 +601,12 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
       </div>
 
       <div className="my-4 grid grid-cols-2 gap-2 lg:grid-cols-3 xl:grid-cols-6">
-        <Tile id="absence" label="Heures d'absence" value={hoursText(total.absence, "0h00")} hint={total.absentDays ? `dont ${plural(total.absentDays, "journée entière", "journées entières")} sans pointage` : "aucune journée entière"} />
-        <Tile id="faites" label="Heures faites" value={hoursText(total.worked, "0h00")} hint={`sur ${hoursText(total.planned, "0h00")} prévues · ${plural(report.trackedCount, "personne suivie", "personnes suivies")}`} />
-        <Tile id="enplus" label="Heures en plus" value={hoursText(total.extra, "0h00")} hint={total.offPlan ? `et ${hoursText(total.offPlan)} hors planning, à part` : "au-delà des heures prévues"} />
-        <Tile id="retards" label="Retards" value={String(total.lateCount)} hint={total.lateCount ? `${minutesText(total.late)} en tout` : "plus de 5 minutes"} />
-        <Tile id="conges" label="Congés · maladie" value={`${total.congeDays} j · ${total.maladieDays} j`} hint={`${hoursText(total.conge, "0h")} et ${hoursText(total.maladie, "0h")}`} />
-        <Tile id="averifier" label="À vérifier" value={String(total.toCheck)} hint={total.toCheck ? "journées non comptées en attendant" : "tout est complet"} warn={total.toCheck > 0} />
+        <Tile id="absence" label="Heures d'absence" value={none ? "—" : hoursText(total.absence, "0h00")} hint={none ? "personne n'est encore suivi" : total.absentDays ? `dont ${plural(total.absentDays, "journée entière", "journées entières")} sans pointage` : "aucune journée entière"} />
+        <Tile id="faites" label="Heures faites" value={none ? "—" : hoursText(total.worked, "0h00")} hint={none ? "personne n'est encore suivi" : `sur ${hoursText(total.planned, "0h00")} prévues · ${plural(report.trackedCount, "personne suivie", "personnes suivies")}`} />
+        <Tile id="enplus" label="Heures en plus" value={none ? "—" : hoursText(total.extra, "0h00")} hint={total.offPlan ? `et ${hoursText(total.offPlan)} hors planning, à part` : "au-delà des heures prévues"} />
+        <Tile id="retards" label="Retards" value={none ? "—" : String(total.lateCount)} hint={total.lateCount ? `${minutesText(total.late)} en tout` : "plus de 5 minutes"} />
+        <Tile id="conges" label="Congés · maladie" value={`${leaveTotal.congeDays} j · ${leaveTotal.maladieDays} j`} hint={`${hoursText(leaveTotal.conge, "0h")} et ${hoursText(leaveTotal.maladie, "0h")}`} />
+        <Tile id="averifier" label="À vérifier" value={none ? "—" : String(total.toCheck)} hint={none ? "rien à vérifier pour l'instant" : total.toCheck ? "journées non comptées en attendant" : "tout est complet"} warn={total.toCheck > 0} />
       </div>
 
       <div className="no-print mb-4">
@@ -641,7 +672,7 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
                     </th>
                     {COLUMNS.map(([key]) => (
                       <td key={key} data-col={key} className="tabular whitespace-nowrap px-2 py-2.5 text-right sm:px-3">
-                        {cell(total, key)}
+                        {cell(key === "congeDays" || key === "maladieDays" ? leaveTotal : total, key)}
                       </td>
                     ))}
                   </tr>
@@ -654,12 +685,13 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
             <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
               <li>Le planning dit ce qui était prévu, le pointage dit ce qui a été fait. <strong>Heures d&apos;absence = heures prévues − heures faites</strong>, jour par jour.</li>
               <li>Un jour prévu <strong>sans aucun pointage</strong> est compté absent en entier. Si la personne était là et a oublié de pointer, ouvrez-la et cliquez « Il était là ».</li>
-              <li><strong>Pause</strong> : la pause prévue au planning est retirée même si elle n&apos;a pas été pointée (exemple : 10h–19h avec 1 h de pause = 8 h, pas 9 h). Elle n&apos;est retirée que si la personne est restée assez longtemps pour la prendre : plus de 6 heures (pour une petite journée, plus que ses heures prévues).</li>
+              <li><strong>Pause</strong> : la pause prévue au planning est retirée même si elle n&apos;a pas été pointée (exemple : 10h–19h avec 1 h de pause = 8 h, pas 9 h). Elle n&apos;est retirée que sur le temps de présence au-delà de 6 heures (pour une petite journée : au-delà de ses heures prévues moins la pause).</li>
               <li><strong>5 minutes de tolérance</strong> par jour : un écart de 5 minutes ou moins n&apos;est pas compté. Au-delà, tout l&apos;écart compte.</li>
-              <li><strong>Retards et départs avant l&apos;heure</strong> expliquent l&apos;absence : leurs minutes y sont déjà, ne les ajoutez pas.</li>
+              <li><strong>Retards et départs avant l&apos;heure</strong> expliquent l&apos;absence : quand ils ne sont pas rattrapés, leurs minutes y sont déjà. Ne les ajoutez jamais.</li>
               <li><strong>Congé et maladie</strong> notés au planning ne sont jamais une absence : ils sont comptés à part. Pensez à les noter au planning, sinon le jour est compté absent.</li>
-              <li><strong>À vérifier</strong> (départ non pointé, pointages à revoir, jour où personne n&apos;a pointé) : rien n&apos;est compté tant que ce n&apos;est pas corrigé.</li>
-              <li>Les heures pointées <strong>un jour de repos</strong> sont comptées à part (« hors planning »).</li>
+              <li><strong>À vérifier</strong> (départ non pointé, pointages à revoir, jour où personne n&apos;a scanné) : rien n&apos;est compté tant que ce n&apos;est pas corrigé.</li>
+              <li><strong>Jour où personne n&apos;a scanné le QR code</strong> : dites si le magasin était fermé (personne n&apos;est attendu) ou ouvert (ceux qui n&apos;ont pas pointé sont comptés absents). Une journée saisie à la main ne compte pas comme un scan.</li>
+              <li>Les heures pointées <strong>un jour de repos ou un jour où le magasin est noté fermé</strong> sont comptées à part (« hors planning »).</li>
               <li>On ne compte rien à une personne avant le lendemain de son premier pointage, ni aujourd&apos;hui (la journée n&apos;est pas finie).</li>
               <li>Les heures prévues suivent le planning d&apos;aujourd&apos;hui : changer une semaine type change aussi les mois passés. <strong>Une fois la paie préparée, clôturez le mois</strong> (bouton en haut de la page, quand le mois est terminé) : ses chiffres sont figés. Gardez aussi le fichier exporté.</li>
             </ul>
@@ -744,7 +776,7 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
                     </th>
                     <td className="px-3 py-2.5">
                       {account.manual ? (
-                        <span className="text-slate-700">{report.employees.find((employee) => employee.id === account.employeeId)?.name ?? "—"}</span>
+                        <span className="text-slate-700">{report.employees.find((employee) => employee.id === account.employeeId)?.name ?? "Personne retirée du planning"}</span>
                       ) : (
                         <select
                           data-lien
@@ -776,19 +808,35 @@ export default function PointageAbsences({ report, direction }: { report: Absenc
           <Card>
             <CardHeader title="Jours de fermeture" hint="Un jour où le magasin était fermé : personne n'est attendu, aucune absence n'est comptée." />
             <ul data-fermetures className="mt-3 divide-y divide-slate-100 border-y border-slate-100">
-              {report.closed.length === 0 ? <li className="px-5 py-3 text-sm text-slate-500">Aucun jour de fermeture ce mois-ci.</li> : null}
+              {report.closed.length === 0 && report.opened.length === 0 ? <li className="px-5 py-3 text-sm text-slate-500">Aucun jour de fermeture ce mois-ci.</li> : null}
+              {report.opened.map((date) => (
+                <li key={`ouvert-${date}`} data-ouverture={date} className="flex items-center justify-between gap-2 px-5 py-2.5 text-sm">
+                  <span className="text-slate-900">
+                    {cap(dayLong(date))} <span className="block text-xs text-slate-500">noté ouvert : personne n&apos;avait scanné</span>
+                  </span>
+                  {canEdit ? (
+                    <button type="button" disabled={pending} onClick={() => run(() => setOpenDay({ date, open: false }), "Réglage retiré")} className="text-xs font-medium text-slate-600 underline hover:text-slate-900">
+                      Retirer
+                    </button>
+                  ) : null}
+                </li>
+              ))}
               {report.closed.map((date) => (
                 <li key={date} data-fermeture={date} className="flex items-center justify-between gap-2 px-5 py-2.5 text-sm">
                   <span className="text-slate-900">{cap(dayLong(date))}</span>
-                  <button type="button" disabled={pending} onClick={() => run(() => setClosedDay({ date, closed: false }), "Jour rouvert")} className="text-xs font-medium text-slate-600 underline hover:text-slate-900">
-                    Retirer
-                  </button>
+                  {canEdit ? (
+                    <button type="button" disabled={pending} onClick={() => run(() => setClosedDay({ date, closed: false }), "Jour rouvert")} className="text-xs font-medium text-slate-600 underline hover:text-slate-900">
+                      Retirer
+                    </button>
+                  ) : null}
                 </li>
               ))}
             </ul>
+            {canEdit ? null : <p className="px-5 py-4 text-xs text-slate-500">Mois clôturé : rouvrez-le pour changer les jours de fermeture.</p>}
             <form
               data-ajout-fermeture
-              className="flex flex-wrap items-end gap-2 px-5 py-4"
+              hidden={!canEdit}
+              className={canEdit ? "flex flex-wrap items-end gap-2 px-5 py-4" : "hidden"}
               onSubmit={(e) => {
                 e.preventDefault();
                 if (closing) run(() => setClosedDay({ date: closing, closed: true }), "Jour noté « magasin fermé »");

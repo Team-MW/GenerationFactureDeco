@@ -112,6 +112,8 @@ export async function renewCode(): Promise<string> {
  * `since`   : compte → jour de son tout premier pointage.
  * `from`    : personne du planning → jour choisi par la Direction à partir duquel on lui compte ses absences.
  * `closed`  : jours où le magasin était fermé (personne n'était attendu).
+ * `opened`  : jours où personne n'a scanné mais où la Direction a confirmé que le magasin était ouvert
+ *             (ceux qui n'ont pas pointé sont alors comptés absents).
  * `scanned` : mois à partir duquel `since` doit être relu (les mois d'avant sont déjà connus).
  */
 export interface PointageLinks {
@@ -121,6 +123,7 @@ export interface PointageLinks {
   since: Record<string, string>;
   from: Record<string, string>;
   closed: string[];
+  opened: string[];
   scanned: string;
 }
 
@@ -140,6 +143,7 @@ function tidyLinks(value: Partial<PointageLinks> | null): PointageLinks {
     since: record(value?.since, isDay),
     from: record(value?.from, isDay),
     closed: Array.isArray(value?.closed) ? [...new Set(value.closed.filter(isDay))].sort() : [],
+    opened: Array.isArray(value?.opened) ? [...new Set(value.opened.filter(isDay))].sort() : [],
     scanned: typeof value?.scanned === "string" && validMonth(value.scanned) ? value.scanned : "",
   };
 }
@@ -156,7 +160,7 @@ export async function updatePointageLinks(change: (state: PointageLinks) => bool
   const key = await linksKey();
   for (let attempt = 0; attempt < 8; attempt++) {
     const current = tidyLinks(await read<PointageLinks>(key));
-    const next: PointageLinks = { ...current, links: { ...current.links }, names: { ...current.names }, since: { ...current.since }, from: { ...current.from }, closed: [...current.closed] };
+    const next: PointageLinks = { ...current, links: { ...current.links }, names: { ...current.names }, since: { ...current.since }, from: { ...current.from }, closed: [...current.closed], opened: [...current.opened] };
     if (!change(next)) return current;
     next.version = current.version + 1;
     if (!USES_SUPABASE) {
@@ -189,7 +193,7 @@ const monthsFrom = (first: string, last: string) => {
  * Les mois terminés ne sont lus qu'une fois : ensuite seul le mois en cours est relu. `currentMonth` : « AAAA-MM ».
  * Une panne à l'écriture ne bloque pas l'affichage : on renvoie ce qui a été calculé.
  */
-export async function syncPointageLinks(currentMonth: string): Promise<PointageLinks> {
+export async function syncPointageLinks(currentMonth: string, retry = true): Promise<PointageLinks> {
   const state = await getPointageLinks();
   const first = state.scanned && state.scanned >= START_MONTH && state.scanned <= currentMonth ? state.scanned : START_MONTH;
   const punches = await getPunches(monthsFrom(first, currentMonth));
@@ -203,6 +207,9 @@ export async function syncPointageLinks(currentMonth: string): Promise<PointageL
     if (punch.name) names[punch.who] = punch.name;
   }
   const apply = (target: PointageLinks) => {
+    // Les mois relus dépendent du « scanned » lu au début. Si quelqu'un l'a changé entre-temps (un premier pointage
+    // retiré demande de tout relire), on n'écrit rien ici : on recommence avec les bons mois.
+    if (target !== state && target.scanned !== state.scanned) return false;
     let changed = target.scanned !== currentMonth;
     target.scanned = currentMonth;
     for (const [who, day] of Object.entries(since)) {
@@ -220,7 +227,9 @@ export async function syncPointageLinks(currentMonth: string): Promise<PointageL
     return changed;
   };
   try {
-    return await updatePointageLinks(apply);
+    const saved = await updatePointageLinks(apply);
+    if (retry && saved.scanned !== currentMonth) return syncPointageLinks(currentMonth, false);
+    return saved;
   } catch (error) {
     console.error("[pointage] premiers pointages non enregistrés", error);
     apply(state);

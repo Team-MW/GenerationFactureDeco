@@ -125,7 +125,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Chaque compte ne voit que les espaces qui lui ont été donnés (Paramètres › Accès de l'équipe).
   const access = await currentAccess();
   // Le pointage a son propre bouton, bien en vue au-dessus des espaces.
-  const spaces = SPACES.filter(({ href }) => href !== "/pointage" && canOpen(access, href));
+  // Le SAV est rangé dans « Gestion commandes » (son menu) : il ne garde sa propre case que pour un compte qui a le
+  // SAV sans les commandes, pour que personne ne le perde.
+  const savInOrders = canOpen(access, "/commandes") && canOpen(access, "/sav");
+  const spaces = SPACES.filter(({ href }) => href !== "/pointage" && !(href === "/sav" && savInOrders) && canOpen(access, href)).map((space) =>
+    space.href === "/commandes" && savInOrders ? { ...space, description: "Bons de commande, planning des livraisons, SAV, stock et tableau des ventes." } : space,
+  );
   const refused = (await searchParams).refus === "1";
   // Compte auquel la direction n'a encore rien donné : il ne voit que ce qui est ouvert à tous (les numéros utiles).
   const unset = !access.all && access.sections.length === 0;
