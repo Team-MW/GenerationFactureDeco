@@ -385,7 +385,7 @@ export function DeleteArticle({ article, onDone, icon = false, className = "" }:
   const remove = async () => {
     const ok = await confirmDialog({
       title: `Supprimer « ${name} » ?`,
-      message: `${article.stock > 0 ? `Il en reste ${article.stock} en stock : ${article.stock > 1 ? "elles disparaissent" : "elle disparaît"} du stock. ` : ""}Les bons de commande déjà faits gardent cet article. La suppression est définitive.`,
+      message: `${article.stock > 0 ? `Il en reste ${article.stock} en stock : ${article.stock > 1 ? "elles disparaissent" : "elle disparaît"} du stock. ` : ""}Les bons de commande déjà faits gardent cet article. Il part dans la corbeille du stock : vous pourrez le remettre tel quel.`,
       confirmLabel: "Supprimer l'article",
       cancelLabel: "Garder",
       tone: "danger",
@@ -395,7 +395,7 @@ export function DeleteArticle({ article, onDone, icon = false, className = "" }:
     const result = await deleteArticle(article.id);
     setPending(false);
     if (!result.ok) return void toast(result.error, "error");
-    toast(`« ${result.data.label} » supprimé du stock${result.data.arrivals.length ? ` (retiré aussi de l'arrivage ${result.data.arrivals.join(", ")})` : ""}`);
+    toast(`« ${result.data.label} » retiré du stock (il est dans la corbeille)${result.data.arrivals.length ? ` (retiré aussi de l'arrivage ${result.data.arrivals.join(", ")})` : ""}`);
     onDone?.();
     router.refresh();
   };

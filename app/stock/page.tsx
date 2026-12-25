@@ -5,6 +5,7 @@ import { parisToday } from "@/lib/orders/logic";
 import { PageHeader } from "@/components/ui";
 import { getPricing } from "@/lib/orders/charges";
 import { getPhotoIndex } from "@/lib/orders/photos";
+import { getTrash } from "@/lib/orders/trash";
 import { chargeRate } from "@/lib/orders/pricing";
 import { averageMonthlyRevenue } from "@/lib/orders/revenue";
 import { stockRows } from "@/lib/orders/stock";
@@ -15,14 +16,14 @@ export const metadata = { title: "Stock" };
 
 /** Tout le stock dans un seul grand tableau : recherche, filtres, ajout de produits, entrées et sorties. */
 export default async function StockPage() {
-  const [db, pricing, photos] = await Promise.all([loadDb(), getPricing(), getPhotoIndex().catch(() => ({}))]);
+  const [db, pricing, photos, trash] = await Promise.all([loadDb(), getPricing(), getPhotoIndex().catch(() => ({})), getTrash().catch(() => [])]);
   const rows = stockRows(db, pricing.transports);
   return (
     <>
       <AutoRefresh />
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
       <ArrivalsBanner transports={pricing.transports} rows={rows} today={parisToday()} />
-      <StockGrid rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
+      <StockGrid trash={trash} rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />
     </>
   );
 }

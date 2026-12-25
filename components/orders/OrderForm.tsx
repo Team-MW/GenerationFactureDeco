@@ -219,7 +219,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     setSaving(false);
     if (!result.ok) return toast(result.error, "error");
     toast(`${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${immediate ? " · retrait immédiat noté" : partial && takenNow > 0 ? ` · ${takenNow} pièce${takenNow > 1 ? "s" : ""} déjà retirée${takenNow > 1 ? "s" : ""}` : ""}`);
-    router.push(`/commandes/${result.data}`);
+    // « nouveau » : la page du bon rappelle alors de le faire signer au client.
+    router.push(`/commandes/${result.data}?nouveau=1`);
   };
 
   const text = (key: keyof typeof customer, placeholder = "") => ({

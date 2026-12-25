@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, ClipboardCheck, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, ClipboardCheck, Download, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addSize, importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
@@ -12,6 +12,7 @@ import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv
 import { LOCATIONS, locationLabel, sizeText } from "@/lib/orders/logic";
 import { configSummary, groupModels, modelOf } from "@/lib/orders/models";
 import type { PhotoIndex } from "@/lib/orders/photos";
+import type { TrashLine } from "@/lib/orders/trash";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
 import { sellable, stockValue, type StockRow } from "@/lib/orders/stock";
 import type { Result } from "@/lib/orders/types";
@@ -19,6 +20,7 @@ import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
 import ProductPhoto from "./ProductPhoto";
 import StockAudit from "./StockAudit";
+import StockTrash from "./StockTrash";
 import { ArticleForm, DeleteArticle, StockEntry, type PriceEngine } from "./StockTable";
 import { inputClass } from "./bits";
 
@@ -691,7 +693,9 @@ function FeesCoefficient({ engine }: { engine: PriceEngine }) {
   );
 }
 
-export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges, photos = {}, feesNote = true }: { /** Bandeau « Coefficient des frais du magasin » : affiché dans l'espace Stock, pas dans le stock des vendeurs (côté commandes). */ feesNote?: boolean; photos?: PhotoIndex; rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
+export default function StockGrid({ rows, costItems = [], transports = [], pricing, charges, photos = {}, feesNote = true, trash = [] }: {
+  /** Articles supprimés (corbeille) : gardés, et remis dans le stock d'un clic. */
+  trash?: TrashLine[]; /** Bandeau « Coefficient des frais du magasin » : affiché dans l'espace Stock, pas dans le stock des vendeurs (côté commandes). */ feesNote?: boolean; photos?: PhotoIndex; rows: StockRow[]; costItems?: CostItem[]; transports?: Transport[]; pricing?: PricingSettings; charges?: ChargeRate }) {
   // Réglages de prix transmis à la fiche produit (prix de vente automatique et prix plancher).
   const engine = pricing && charges ? { pricing, charges } : undefined;
   // Prix automatique et prix plancher de chaque produit, calculés une fois par le moteur.
@@ -735,7 +739,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   // Information manquante recherchée (clé de MISSING), pour compléter les fiches plus tard.
   const [missing, setMissing] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "category", desc: false });
-  const [panel, setPanel] = useState<"" | "create" | "import" | "audit">("");
+  const [panel, setPanel] = useState<"" | "create" | "import" | "audit" | "trash">("");
   // Nombre de points relevés par l'analyse du stock (pastille du bouton « Analyse »).
   const auditCount = useMemo(() => auditStock(rows).count, [rows]);
   const [editing, setEditing] = useState<string | null>(null);
@@ -815,7 +819,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     ["achat", "Sans prix d'achat", noCost],
   ];
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "name" && key !== "category" }));
-  const togglePanel = (next: "create" | "import" | "audit") => {
+  const togglePanel = (next: "create" | "import" | "audit" | "trash") => {
     setPanel((current) => (current === next ? "" : next));
     setEditing(null);
   };
@@ -959,6 +963,12 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             {panel === "audit" ? <X size={16} /> : <ClipboardCheck size={16} />} {panel === "audit" ? "Fermer" : "Analyse"}
             {panel !== "audit" && auditCount > 0 ? <span data-analyse-pastille className="tabular rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{auditCount}</span> : null}
           </button>
+          {trash.length > 0 || panel === "trash" ? (
+            <button type="button" data-bouton-corbeille aria-pressed={panel === "trash"} onClick={() => togglePanel("trash")} className={`${buttonSecondary} justify-center max-sm:flex-1`} title="Articles supprimés : ils sont gardés ici et peuvent être remis dans le stock">
+              {panel === "trash" ? <X size={16} /> : <Trash2 size={16} />} {panel === "trash" ? "Fermer" : "Corbeille"}
+              {panel !== "trash" ? <span className="tabular rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{trash.length}</span> : null}
+            </button>
+          ) : null}
           {/* Téléphone : les raccourcis tiennent sur une seule ligne que l'on fait glisser. */}
           <div data-raccourcis-stock className="flex w-full items-center gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:flex-wrap">
             {filters.map(([key, label, count]) => (
@@ -998,6 +1008,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
         </div>
         {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
+        {panel === "trash" ? <StockTrash items={trash} onClose={() => setPanel("")} /> : null}
         {panel === "audit" ? (
           <StockAudit
             rows={rows}

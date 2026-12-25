@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { addPunch, punch, removePunch } from "@/app/pointage/actions";
 import { toast } from "@/lib/client";
+import { armSound, beep } from "@/lib/sound";
 import { monthLabel } from "@/lib/format";
 import type { Result } from "@/lib/orders/types";
-import { decimalHours, duration, parisClock, shiftMonth, type DaySummary, type PersonSummary, type PunchKind } from "@/lib/pointage";
+import { codeFromQr, decimalHours, duration, parisClock, shiftMonth, type DaySummary, type PersonSummary, type PunchKind } from "@/lib/pointage";
 import { confirmDialog } from "./ConfirmDialog";
+import QrScanner, { type ScanAnswer } from "./QrScanner";
 import { inputClass } from "./orders/bits";
 import { Card, buttonSecondary } from "./ui";
 
@@ -135,6 +137,7 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState("");
+  const [scanning, setScanning] = useState(false);
   // Minutes écoulées depuis le chargement : le compteur d'une personne présente avance sans recharger la page.
   const [drift, setDrift] = useState(0);
   useEffect(() => {
@@ -152,13 +155,37 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
       router.refresh();
     });
 
-  const doPunch = () =>
+  /** Le scanner a lu un QR code : si c'est celui du magasin, le pointage part tout de suite, avec un son. */
+  const onScan = async (text: string): Promise<ScanAnswer> => {
+    const found = codeFromQr(text);
+    if (!found) {
+      beep("error");
+      return { ok: false, message: "Ce n'est pas le QR code du pointage. Scannez celui affiché au magasin." };
+    }
+    const result = await punch(found);
+    if (!result.ok) {
+      beep("error");
+      return { ok: false, message: result.error };
+    }
+    beep("ok");
+    router.refresh();
+    return { ok: true, message: result.data.kind === "in" ? `Arrivée pointée à ${result.data.time}` : `Départ pointé à ${result.data.time}` };
+  };
+
+  const doPunch = () => {
+    // Préparé pendant le clic : sans cela le téléphone refuse le son qui suit.
+    armSound();
     start(async () => {
       const result = await punch(code);
-      if (!result.ok) return void toast(result.error, "error");
+      if (!result.ok) {
+        beep("error");
+        return void toast(result.error, "error");
+      }
+      beep("ok");
       toast(result.data.kind === "in" ? `Arrivée pointée à ${result.data.time}. Bonne journée !` : `Départ pointé à ${result.data.time}. À bientôt !`);
       router.refresh();
     });
+  };
 
   const present = Boolean(mine.today.since);
   const lastOut = mine.today.punches.filter((p) => p.kind === "out").at(-1);
@@ -182,6 +209,7 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
 
   return (
     <div className="grid gap-5">
+      {scanning ? <QrScanner title={next === "in" ? "Pointer mon arrivée" : "Pointer mon départ"} hint="Placez le QR code du magasin dans le cadre" onRead={onScan} onClose={() => setScanning(false)} /> : null}
       <Card className="mx-auto w-full max-w-xl px-4 py-5 sm:px-6">
         <div className="text-center">
           <p className="text-sm text-slate-500">Bonjour</p>
@@ -206,13 +234,27 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
             {next === "in" ? "Pointer mon arrivée" : "Pointer mon départ"}
           </button>
         ) : (
-          <div data-sans-code className={`mt-5 flex items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm ${scanned ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
+          <>
+            <button
+              type="button"
+              data-ouvrir-scanner
+              onClick={() => {
+                armSound();
+                setScanning(true);
+              }}
+              className={`mt-5 flex w-full items-center justify-center gap-3 rounded-2xl px-5 py-5 text-lg font-semibold text-white shadow-sm transition ${next === "in" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-black hover:bg-neutral-800"}`}
+            >
+              <ScanLine size={22} />
+              {next === "in" ? "Scanner pour pointer mon arrivée" : "Scanner pour pointer mon départ"}
+            </button>
+          <div data-sans-code className={`mt-3 flex items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm ${scanned ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
             <ScanLine size={20} className="mt-0.5 shrink-0" />
             <p>
               {scanned ? "Ce QR code n'est plus valable. " : ""}
-              Pour pointer, scannez le QR code affiché au magasin avec l&apos;appareil photo de votre téléphone.
+              Pour pointer, appuyez sur le bouton puis scannez le QR code affiché au magasin : le pointage part tout seul, avec un bip.
             </p>
           </div>
+          </>
         )}
 
         <div className="mt-5 grid grid-cols-3 gap-2">

@@ -11,6 +11,7 @@ import CustomerEdit from "@/components/orders/CustomerEdit";
 import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, PaymentList, RemoveExtraButton } from "@/components/orders/OrderActions";
 import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
+import SignPrompt from "@/components/orders/SignPrompt";
 import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
@@ -23,8 +24,9 @@ export const dynamic = "force-dynamic";
 const when = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ nouveau?: string }> }) {
   const { id } = await params;
+  const { nouveau } = await searchParams;
   let db = await loadDb();
   let order = db.orders.find((o) => o.id === id);
   if (!order) {
@@ -44,6 +46,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
 
   return (
     <>
+      {/* Bon tout juste créé : on rappelle au vendeur de le faire signer avant que le client reparte. */}
+      {nouveau === "1" && order.status !== "cancelled" && !signature && order.signToken ? <SignPrompt number={order.number} customer={order.customer.name} href={`/signer/${order.signToken}`} /> : null}
       <Link href="/commandes" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900">
         <ArrowLeft size={16} /> Toutes les commandes
       </Link>

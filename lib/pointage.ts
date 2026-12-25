@@ -121,6 +121,19 @@ export function summarizeDay(punches: Punch[], date: string, now: number): DaySu
 }
 
 /** Prochain pointage attendu d'une personne aujourd'hui : un départ si elle est arrivée, sinon une arrivée. */
+/**
+ * Le code secret porté par le QR code du magasin (son texte est l'adresse « …/pointage?c=<code> »).
+ * Chaîne vide si le QR code lu n'est pas celui du pointage.
+ */
+export function codeFromQr(text: string): string {
+  try {
+    const url = new URL(String(text).trim());
+    return /\/pointage\/?$/.test(url.pathname) ? (url.searchParams.get("c") ?? "").trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 export function nextKind(punches: Punch[], who: string, now: number): PunchKind {
   const today = parisDay(now);
   const last = punches.filter((p) => p.who === who && parisDay(p.at) === today).sort(byTime).at(-1);

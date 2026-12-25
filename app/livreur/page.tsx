@@ -19,7 +19,10 @@ export default async function DriverPage({ searchParams }: { searchParams: Promi
   // Passages de SAV chez des clients ce jour-là : ils font partie de la tournée, avec le commentaire du SAV.
   const visits = sav.tickets.filter((ticket) => inTour(ticket, date));
   return (
-    <SectionShell companyName={settings.companyName} section="Livreur" nav={[{ href: "/livreur", label: "Tournée du jour", short: "Tournée", icon: "truck" }]}>
+    <SectionShell companyName={settings.companyName} section="Livreur" nav={[
+        { href: "/livreur", label: "Tournée du jour", short: "Tournée", icon: "truck", exact: true },
+        { href: "/livreur/planning", label: "Planning", short: "Planning", icon: "calendar" },
+      ]}>
       <AutoRefresh />
       <DriverBoard companyName={settings.companyName} date={date} today={today} orders={deliveries} visits={visits} depot={depot} depotAddress={settings.depotAddress.trim() || DEFAULT_SETTINGS.depotAddress} />
     </SectionShell>

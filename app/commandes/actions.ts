@@ -17,7 +17,8 @@ import { EMAIL_KINDS, buildEmail, isEmailKind, type EmailKind } from "@/lib/orde
 import { renderDeliveryNote, renderInvoice } from "@/lib/orders/pdf";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { removePhoto, savePhoto } from "@/lib/orders/photos";
-import { note as journalNote } from "@/lib/actor";
+import { addToTrash, removeFromTrash, trashed } from "@/lib/orders/trash";
+import { actorName, note as journalNote } from "@/lib/actor";
 import { tracked } from "@/lib/journal";
 
 
@@ -103,6 +104,10 @@ export async function createArticle(input: ArticleInput & { stock: number }, var
 export async function deleteArticle(articleId: string) {
   return run(async () => {
     const pricing = await getPricing();
+    // La fiche est mise à la corbeille AVANT d'être retirée du stock : une coupure entre les deux ne perd rien.
+    const before = (await loadDb()).articles.find((a) => a.id === articleId);
+    if (!before) throw new UserError("Cet article n'existe plus : il a déjà été supprimé.");
+    await addToTrash(structuredClone(before), actorName());
     const removed = await mutate((db) => {
       const article = db.articles.find((a) => a.id === articleId);
       if (!article) throw new UserError("Cet article n'existe plus : il a déjà été supprimé.");
@@ -112,15 +117,42 @@ export async function deleteArticle(articleId: string) {
         throw new UserError(`Cet article est sur ${open.length} bon${open.length > 1 ? "s" : ""} en cours (${numbers}${open.length > 4 ? "…" : ""}). Terminez, annulez ou modifiez ${open.length > 1 ? "ces bons" : "ce bon"} avant de le supprimer.`);
       }
       const label = [article.name, article.dimensions, article.color].filter(Boolean).join(" · ");
+      // Sa fiche complète est gardée : elle part dans la corbeille, d'où on peut la remettre telle quelle.
+      const kept = structuredClone(article);
       removeArticle(db, articleId);
-      return { label, stock: article.stock };
+      return { label, stock: article.stock, kept };
+    }).catch(async (error) => {
+      // Suppression refusée (article sur un bon en cours…) : il n'a rien à faire dans la corbeille.
+      await removeFromTrash(String(articleId)).catch(() => undefined);
+      throw error;
     });
+    // La fiche telle qu'elle était à l'instant du retrait (une vente a pu passer entre-temps).
+    await addToTrash(removed.kept, actorName());
     // Il sort aussi des arrivages à venir : on n'attend plus un produit qui n'existe plus.
     const arrivals = pricing.transports.filter((t) => t.expected && (t.items ?? []).some((item) => item.articleId === articleId));
     if (arrivals.length > 0) await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.expected ? { ...t, items: (t.items ?? []).filter((item) => item.articleId !== articleId) } : t)) });
-    await removePhoto(String(articleId)).catch(() => undefined);
-    journalNote(`Produit supprimé (il en restait ${removed.stock} en stock)`, removed.label, "/stock");
-    return { ...removed, arrivals: arrivals.map((t) => t.number) };
+    // Sa photo est gardée elle aussi : elle revient avec lui s'il est remis dans le stock.
+    journalNote(`Produit retiré du stock et mis à la corbeille (il en restait ${removed.stock} en stock)`, removed.label, "/stock");
+    return { label: removed.label, stock: removed.stock, arrivals: arrivals.map((t) => t.number) };
+  });
+}
+
+/** Remet dans le stock un article de la corbeille, tel qu'il était (même fiche, même quantité, même photo). */
+export async function restoreArticle(articleId: string) {
+  return run(async () => {
+    const article = await trashed(String(articleId));
+    if (!article) throw new UserError("Cet article n'est plus dans la corbeille.");
+    const label = await mutate((db) => {
+      if (db.articles.some((a) => a.id === article.id)) return tag(article);
+      const twin = article.reference ? db.articles.find((a) => a.reference.toLowerCase() === article.reference.toLowerCase()) : undefined;
+      if (twin) throw new UserError(`Un autre produit du stock porte déjà la référence ${article.reference} (« ${twin.name} »). Changez sa référence ou supprimez-le avant de remettre celui-ci.`);
+      db.articles.push(structuredClone(article));
+      allocate(db, [article.id]);
+      journalNote(`Produit remis dans le stock depuis la corbeille (${article.stock} en stock)`, tag(article), "/stock");
+      return tag(article);
+    });
+    await removeFromTrash(article.id);
+    return { label };
   });
 }
 
