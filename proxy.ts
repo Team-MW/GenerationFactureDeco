@@ -13,7 +13,9 @@ function isPublic(pathname: string): boolean {
   // Icônes et fiche d'installation : le téléphone les demande avant toute connexion.
   if (PUBLIC_FILES.has(pathname)) return true;
   // Page de signature du bon de commande : ouverte au client, protégée par le jeton secret du lien.
-  return pathname.startsWith("/signer/") || pathname.startsWith("/api/signer/");
+  if (pathname.startsWith("/signer/") || pathname.startsWith("/api/signer/")) return true;
+  // Désinscription des e-mails du magasin : ouverte au client, protégée par le jeton du lien reçu.
+  return pathname.startsWith("/desinscription/");
 }
 
 /**

@@ -225,6 +225,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <div className="mt-1.5 flex items-start gap-2 text-sm text-slate-600">
                 <MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" /> {address}
               </div>
+            ) : !pickup && order.status === "active" ? (
+              <div data-adresse-manquante className="mt-1.5 flex items-start gap-2 rounded-lg bg-amber-50 px-2.5 py-2 text-sm text-amber-900">
+                <MapPin size={15} className="mt-0.5 shrink-0" /> Adresse de livraison à compléter avant la livraison
+              </div>
             ) : null}
             {order.customer.email ? <div className="mt-1.5 break-all text-sm text-slate-600">{order.customer.email}</div> : null}
             {order.customer.notes ? <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{order.customer.notes}</p> : null}

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, READ_ONLY, ensureDataDir } from "../settings";
 import { cookies } from "next/headers";
-import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, writeValue } from "../supabase";
+import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, table, writeValue } from "../supabase";
 import { demoDb } from "./demo";
 import { createCache } from "../swr";
 import { readEntry } from "../supabase";
@@ -262,6 +262,21 @@ async function loadRemote(): Promise<{ db: Db; version: number; columns: boolean
   };
 }
 
+/**
+ * Articles à supprimer pendant l'enregistrement en cours. La suppression est toujours demandée explicitement par
+ * `removeArticle` : un article simplement absent de la liste (erreur de code) n'est jamais effacé de la base.
+ */
+const removals = new WeakMap<Db, Set<string>>();
+
+/** Retire un article du stock. En base, sa ligne est effacée à l'enregistrement. */
+export function removeArticle(db: Db, articleId: string): boolean {
+  const at = db.articles.findIndex((a) => a.id === articleId);
+  if (at < 0) return false;
+  db.articles.splice(at, 1);
+  removals.set(db, (removals.get(db) ?? new Set()).add(articleId));
+  return true;
+}
+
 /** Lit, modifie, puis enregistre uniquement ce qui a changé. Recommence si un autre enregistrement est passé entre-temps. */
 // Lectures : valeur de moins de 4 s servie telle quelle ; jusqu'à 20 s, servie puis rafraîchie derrière.
 const remoteCache = createCache("gestion", loadRemote, 4000, 20000);
@@ -323,6 +338,12 @@ async function mutateRemote<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
       p_depot: db.depot,
     });
     if (saved === true) {
+      // Articles supprimés : leur ligne est effacée (l'enregistrement ci-dessus ne sait qu'ajouter et modifier).
+      // Seuls ceux qui existaient avant et ne sont plus dans la liste sont concernés.
+      for (const articleId of removals.get(db) ?? []) {
+        if (!before.has(`a:${articleId}`) || db.articles.some((a) => a.id === articleId)) continue;
+        await table<null>(`deco_articles?id=eq.${encodeURIComponent(articleId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      }
       // La page qui se recharge après l'action retrouve ces données sans nouvel appel à la base.
       remoteCache.set({ db: structuredClone(db), version: version + 1, columns });
       return result;

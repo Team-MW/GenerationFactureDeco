@@ -63,6 +63,8 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/chiffre-affaire", "chiffre-affaire"],
   ["/api/chiffre-affaire", "chiffre-affaire"],
   ["/clients", "clients"],
+  // Campagnes e-mail (envoi en nombre) et carte de la clientèle : rangées dans Clients, mais réservées à la Direction.
+  ["/clients/campagnes", "direction"],
   ["/stock", "stock"],
   ["/magasin", "magasin"],
   ["/api/magasin", "magasin"],

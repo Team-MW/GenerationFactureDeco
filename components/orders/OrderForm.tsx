@@ -277,14 +277,14 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                 </label>
               ) : null}
             </Field>
-            <Field label={mode === "retrait" ? "Adresse (facultatif)" : "Adresse de livraison"} className="sm:col-span-6">
-              <AddressInput className={inputClass} value={customer.address} required={mode !== "retrait"} onChange={(address) => setCustomer((c) => ({ ...c, address }))} onPick={(picked) => setCustomer((c) => ({ ...c, ...picked }))} />
+            <Field label={mode === "retrait" ? "Adresse (facultatif)" : "Adresse de livraison (facultatif)"} className="sm:col-span-6">
+              <AddressInput className={inputClass} value={customer.address} onChange={(address) => setCustomer((c) => ({ ...c, address }))} onPick={(picked) => setCustomer((c) => ({ ...c, ...picked }))} />
             </Field>
             <Field label="Code postal" className="sm:col-span-2">
               <input {...text("postalCode")} inputMode="numeric" maxLength={5} pattern="\d{5}" title="5 chiffres" onChange={(e) => setCustomer((c) => ({ ...c, postalCode: e.target.value.replace(/\D/g, "").slice(0, 5) }))} />
             </Field>
             <Field label="Ville" className="sm:col-span-4">
-              <input {...text("city")} required={mode !== "retrait"} />
+              <input {...text("city")} />
             </Field>
             <Field label="Précisions pour la livraison (étage, code, ascenseur…)" className="sm:col-span-6">
               <textarea {...text("notes")} rows={2} />

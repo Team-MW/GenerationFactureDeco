@@ -56,3 +56,9 @@ data/magasin_plan.json
 data/magasin_plan_test.json
 data/magasin_equipe.json
 data/magasin_equipe_test.json
+
+# Campagnes e-mail enregistrées en local (adresses e-mail et adresses postales de clients)
+data/campagnes.json
+data/campagnes_test.json
+data/campagnes_desinscrits.json
+data/carte_clients.json

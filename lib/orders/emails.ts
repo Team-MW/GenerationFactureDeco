@@ -43,7 +43,7 @@ function content(kind: EmailKind, order: Order, settings: Settings, signUrl: str
     ...(balance.paid > 0 ? ([["Déjà réglé", eur(balance.paid)]] as [string, string][]) : []),
     ["Reste à payer", balance.settled ? "0,00 € · commande réglée" : eur(balance.rest)],
   ];
-  const place: [string, string][] = pickup ? [["Lieu", "Au magasin"]] : [["Adresse", fullAddress(order)], ["Formule", mode]];
+  const place: [string, string][] = pickup ? [["Lieu", "Au magasin"]] : [["Adresse", fullAddress(order) || "À préciser avec le magasin"], ["Formule", mode]];
   const contact = [settings.phone, settings.email].filter(Boolean).join(" · ");
   const question = contact ? `Pour toute question : ${contact}.` : "";
 

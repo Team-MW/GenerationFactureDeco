@@ -17,7 +17,6 @@ export default function CustomerEdit({ order }: { order: Order }) {
   const [open, setOpen] = useState(false);
   const initial = () => ({ name: order.customer.name, phone: formatPhone(order.customer.phone), address: order.customer.address, postalCode: order.customer.postalCode, city: order.customer.city, notes: order.customer.notes ?? "" });
   const [customer, setCustomer] = useState(initial);
-  const pickup = order.delivery.mode === "retrait";
 
   if (!open) {
     return (
@@ -55,7 +54,7 @@ export default function CustomerEdit({ order }: { order: Order }) {
       </label>
       <label className="block">
         <span className={labelClass}>Adresse</span>
-        <AddressInput className={inputClass} value={customer.address} onChange={(address) => setCustomer((c) => ({ ...c, address }))} onPick={(picked) => setCustomer((c) => ({ ...c, ...picked }))} required={!pickup} />
+        <AddressInput className={inputClass} value={customer.address} onChange={(address) => setCustomer((c) => ({ ...c, address }))} onPick={(picked) => setCustomer((c) => ({ ...c, ...picked }))} />
       </label>
       <div className="grid grid-cols-2 gap-2">
         <label>
@@ -64,7 +63,7 @@ export default function CustomerEdit({ order }: { order: Order }) {
         </label>
         <label>
           <span className={labelClass}>Ville</span>
-          <input className={inputClass} value={customer.city} onChange={(e) => setCustomer((c) => ({ ...c, city: e.target.value }))} required={!pickup} />
+          <input className={inputClass} value={customer.city} onChange={(e) => setCustomer((c) => ({ ...c, city: e.target.value }))} />
         </label>
       </div>
       <label className="block">

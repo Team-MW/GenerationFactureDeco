@@ -6,7 +6,7 @@ import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, handedOf, handover, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeSize, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
-import { StoreError, currentScope, loadDb, mutate } from "@/lib/orders/store";
+import { StoreError, currentScope, loadDb, mutate, removeArticle } from "@/lib/orders/store";
 import type { Article, ArticleInput, Db, Order, OrderEditInput, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
 import { DEFAULT_SETTINGS, getSettings } from "@/lib/settings";
 import { getPricing, savePricing } from "@/lib/orders/charges";
@@ -81,6 +81,33 @@ export async function createArticle(input: ArticleInput & { stock: number }, var
       allocate(db);
       return { id: article.id, variants: others.map((a) => a.id) };
     });
+  });
+}
+
+/**
+ * Supprime un article du stock (doublon, produit qui n'existe plus). Les bons de commande déjà faits gardent sa
+ * désignation et son prix. Refusé tant qu'un bon en cours attend encore cet article : il resterait bloqué.
+ */
+export async function deleteArticle(articleId: string) {
+  return run(async () => {
+    const pricing = await getPricing();
+    const removed = await mutate((db) => {
+      const article = db.articles.find((a) => a.id === articleId);
+      if (!article) throw new UserError("Cet article n'existe plus : il a déjà été supprimé.");
+      const open = db.orders.filter((o) => o.status === "active" && o.lines.some((l) => l.articleId === articleId && handedOf(l) < l.quantity));
+      if (open.length > 0) {
+        const numbers = open.slice(0, 4).map((o) => o.number).join(", ");
+        throw new UserError(`Cet article est sur ${open.length} bon${open.length > 1 ? "s" : ""} en cours (${numbers}${open.length > 4 ? "…" : ""}). Terminez, annulez ou modifiez ${open.length > 1 ? "ces bons" : "ce bon"} avant de le supprimer.`);
+      }
+      const label = [article.name, article.dimensions, article.color].filter(Boolean).join(" · ");
+      removeArticle(db, articleId);
+      return { label, stock: article.stock };
+    });
+    // Il sort aussi des arrivages à venir : on n'attend plus un produit qui n'existe plus.
+    const arrivals = pricing.transports.filter((t) => t.expected && (t.items ?? []).some((item) => item.articleId === articleId));
+    if (arrivals.length > 0) await savePricing({ ...pricing, transports: pricing.transports.map((t) => (t.expected ? { ...t, items: (t.items ?? []).filter((item) => item.articleId !== articleId) } : t)) });
+    await removePhoto(String(articleId)).catch(() => undefined);
+    return { ...removed, arrivals: arrivals.map((t) => t.number) };
   });
 }
 
@@ -792,7 +819,8 @@ async function locate(orderId: string) {
 async function locateOrder(orderId: string) {
   const db = await loadDb();
   const order = db.orders.find((o) => o.id === orderId);
-  if (!order || order.geo || order.geoFailed || isPickup(order)) return;
+  // Pas d'adresse (elle est facultative) : rien à chercher. Elle sera placée sur la carte quand elle sera complétée.
+  if (!order || order.geo || order.geoFailed || isPickup(order) || !fullAddress(order)) return;
   // Une panne du service de carte lève une erreur ici : l'adresse n'est pas marquée « introuvable » et sera recherchée de nouveau.
   const geo = await findAddress(fullAddress(order));
   await mutate((fresh) => {
@@ -1038,7 +1066,6 @@ export async function setCustomerDetails(orderId: string, input: { name: string;
       if (order.status === "cancelled") throw new UserError("Cette commande est annulée.");
       const next = { name: clean(input?.name, 120), phone: clean(input?.phone, 30), address: clean(input?.address), postalCode: clean(input?.postalCode, 10), city: clean(input?.city, 80), notes: clean(input?.notes, 500) };
       if (!next.name) throw new UserError("Indiquez le nom du client.");
-      if (!isPickup(order) && (!next.address || !next.city)) throw new UserError("L'adresse et la ville sont nécessaires pour une livraison.");
       const before = fullAddress(order);
       Object.assign(order.customer, next);
       const changed = fullAddress(order) !== before;

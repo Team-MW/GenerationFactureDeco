@@ -1,8 +1,11 @@
 "use client";
 
-import { Check, Loader2, Plus, X } from "lucide-react";
+import { Check, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { adjustStock, createArticle, saveTransport, setArticleTransport, updateArticle } from "@/app/commandes/actions";
+import { adjustStock, createArticle, deleteArticle, saveTransport, setArticleTransport, updateArticle } from "@/app/commandes/actions";
+import { toast } from "@/lib/client";
+import { useRouter } from "next/navigation";
+import { confirmDialog } from "../ConfirmDialog";
 import { eur } from "@/lib/format";
 import { LOCATIONS, dimensionsWithSide } from "@/lib/orders/logic";
 import { coefficientPrice, priceAfterCost, recommend, type ChargeRate, type PricingSettings, type Transport } from "@/lib/orders/pricing";
@@ -358,15 +361,52 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
           <Plus size={16} /> {hasSides ? "Ajouter une couleur ou un côté" : "Ajouter une couleur"}
         </button>
       </div>
-      <div className="col-span-2 flex gap-2 sm:col-span-6">
+      <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-6">
         <button type="submit" disabled={pending} className={buttonPrimary}>
           {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {article ? "Enregistrer" : "Ajouter le produit"}
         </button>
         <button type="button" onClick={onClose} className={buttonSecondary}>
           Annuler
         </button>
+        {article ? <DeleteArticle article={article} onDone={onClose} className="ml-auto" /> : null}
       </div>
     </form>
+  );
+}
+
+/**
+ * Supprimer un article du stock, avec une confirmation qui dit ce qui disparaît. `icon` : simple corbeille (ligne du
+ * tableau) ; sinon le bouton complet de la fiche.
+ */
+export function DeleteArticle({ article, onDone, icon = false, className = "" }: { article: Pick<Article, "id" | "name" | "dimensions" | "color" | "stock">; onDone?: () => void; icon?: boolean; className?: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const name = [article.name, article.dimensions, article.color].filter(Boolean).join(" · ");
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: `Supprimer « ${name} » ?`,
+      message: `${article.stock > 0 ? `Il en reste ${article.stock} en stock : ${article.stock > 1 ? "elles disparaissent" : "elle disparaît"} du stock. ` : ""}Les bons de commande déjà faits gardent cet article. La suppression est définitive.`,
+      confirmLabel: "Supprimer l'article",
+      cancelLabel: "Garder",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setPending(true);
+    const result = await deleteArticle(article.id);
+    setPending(false);
+    if (!result.ok) return void toast(result.error, "error");
+    toast(`« ${result.data.label} » supprimé du stock${result.data.arrivals.length ? ` (retiré aussi de l'arrivage ${result.data.arrivals.join(", ")})` : ""}`);
+    onDone?.();
+    router.refresh();
+  };
+  return icon ? (
+    <button type="button" data-supprimer-article disabled={pending} onClick={() => void remove()} aria-label={`Supprimer ${name}`} title="Supprimer cet article" className={`grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 ${className}`}>
+      {pending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+    </button>
+  ) : (
+    <button type="button" data-supprimer-article disabled={pending} onClick={() => void remove()} className={`inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-white px-3.5 py-2 text-sm font-medium text-rose-700 shadow-sm transition hover:bg-rose-50 disabled:opacity-50 ${className}`}>
+      {pending ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />} Supprimer
+    </button>
   );
 }
 

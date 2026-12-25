@@ -176,9 +176,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     notes: clean(input.customer.notes, 500),
   };
   if (customer.email && !EMAIL.test(customer.email)) throw new UserError("L'adresse e-mail du client est invalide.");
-  if (mode !== "retrait" && (!customer.address || !customer.city)) {
-    throw new UserError("L'adresse et la ville sont obligatoires pour une livraison.");
-  }
+  // L'adresse est facultative, même pour une livraison : elle peut être complétée plus tard sur la fiche du bon.
   if (!Array.isArray(input.lines) || input.lines.length === 0) throw new UserError("Ajoutez au moins un article.");
 
   // Prix changés à la vente, gardés dans l'historique du bon.
@@ -374,9 +372,6 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
 
   const mode = input.delivery?.mode;
   if (!mode || !(mode in DELIVERY_MODES)) throw new UserError("Choisissez un mode de livraison.");
-  if (mode !== "retrait" && (!order.customer.address || !order.customer.city)) {
-    throw new UserError("Pour une livraison, il faut l'adresse et la ville du client : complétez d'abord ses coordonnées.");
-  }
   const delivery = {
     mode,
     // Le tarif d'origine est gardé tant que la formule ne change pas.

@@ -6,6 +6,7 @@ import {
   Boxes,
   Calculator,
   Landmark,
+  Mail,
   PanelLeftClose,
   PanelLeftOpen,
   Tags,
@@ -45,6 +46,7 @@ const ICONS: Record<string, LucideIcon> = {
   wrench: Wrench,
   phone: Phone,
   users: Users,
+  mail: Mail,
 };
 
 export interface NavItem {
@@ -126,7 +128,9 @@ export default function SectionShell({
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [pathname]);
-  const isActive = (item: NavItem) => (item.exact ? pathname === item.href : pathname.startsWith(item.href));
+  // Une page rangée sous deux entrées (« /clients » et « /clients/campagnes ») n'allume que la plus précise.
+  const isActive = (item: NavItem) =>
+    item.exact ? pathname === item.href : pathname.startsWith(item.href) && !nav.some((other) => other.href.length > item.href.length && pathname.startsWith(other.href));
   const current = nav.find(isActive);
 
   return (

@@ -35,7 +35,16 @@ const config = {
 
 export const MAIL_CONFIGURED = Boolean(config.host && config.from);
 
-export class MailError extends Error {}
+/**
+ * `kind` dit pourquoi l'envoi a échoué : « recipient » = cette adresse-là est refusée (les autres peuvent partir) ;
+ * « quota » = la boîte a atteint sa limite d'envois ; « auth » / « connection » / « other » = rien ne partira pour l'instant.
+ */
+export type MailErrorKind = "auth" | "connection" | "recipient" | "quota" | "config" | "other";
+export class MailError extends Error {
+  constructor(message: string, readonly kind: MailErrorKind = "other") {
+    super(message);
+  }
+}
 
 const mask = (value: string) => (value.length <= 4 ? value : `${value.slice(0, 2)}•••${value.slice(value.indexOf("@") > 0 ? value.indexOf("@") : -2)}`);
 
@@ -75,11 +84,15 @@ function transporter(): Transporter {
 function explain(error: unknown): MailError {
   const e = error as { code?: string; responseCode?: number; message?: string };
   console.error("[mail]", e?.code ?? "", e?.responseCode ?? "", e?.message ?? error);
-  if (e?.code === "EAUTH" || e?.responseCode === 535) return new MailError("Le serveur d'e-mail refuse l'identifiant ou le mot de passe (SMTP_USER / SMTP_PASSWORD).");
-  if (e?.code === "ECONNECTION" || e?.code === "ETIMEDOUT" || e?.code === "ESOCKET" || e?.code === "EDNS" || e?.code === "ENOTFOUND") {
-    return new MailError("Impossible de joindre le serveur d'e-mail (vérifiez SMTP_HOST, SMTP_PORT et SMTP_SECURE).");
+  if (e?.code === "EAUTH" || e?.responseCode === 535) return new MailError("Le serveur d'e-mail refuse l'identifiant ou le mot de passe (SMTP_USER / SMTP_PASSWORD).", "auth");
+  // Limite d'envois de la boîte (Gmail : « 5.4.5 Daily user sending limit exceeded », « 4.7.0 Too many… »).
+  if (/5\.4\.5|4\.7\.0|daily.{0,30}limit|sending limit|quota|rate limit|too many/i.test(e?.message ?? "") || [421, 450, 451, 452, 454].includes(e?.responseCode ?? 0)) {
+    return new MailError("La boîte d'envoi a atteint sa limite d'e-mails pour le moment. Reprenez l'envoi plus tard (demain pour une limite journalière).", "quota");
   }
-  if (e?.code === "EENVELOPE" || (e?.responseCode && e.responseCode >= 550)) return new MailError("Le serveur d'e-mail a refusé cette adresse de destinataire ou d'expéditeur (MAIL_FROM).");
+  if (e?.code === "ECONNECTION" || e?.code === "ETIMEDOUT" || e?.code === "ESOCKET" || e?.code === "EDNS" || e?.code === "ENOTFOUND") {
+    return new MailError("Impossible de joindre le serveur d'e-mail (vérifiez SMTP_HOST, SMTP_PORT et SMTP_SECURE).", "connection");
+  }
+  if (e?.code === "EENVELOPE" || (e?.responseCode && e.responseCode >= 550)) return new MailError("Le serveur d'e-mail a refusé cette adresse de destinataire ou d'expéditeur (MAIL_FROM).", "recipient");
   return new MailError("L'e-mail n'a pas pu être envoyé. Réessayez dans un instant.");
 }
 
@@ -89,17 +102,22 @@ export interface Mail {
   html: string;
   text: string;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
+  /** En-têtes ajoutés au message (« List-Unsubscribe » d'une campagne). */
+  headers?: Record<string, string>;
+  /** Envoi en nombre : pas de copie cachée (MAIL_BCC), sinon la boîte du magasin recevrait une copie par client. */
+  bulk?: boolean;
 }
 
 export async function sendMail(mail: Mail): Promise<void> {
-  if (!MAIL_CONFIGURED) throw new MailError("L'envoi d'e-mails n'est pas configuré : renseignez les variables SMTP_HOST, SMTP_USER, SMTP_PASSWORD et MAIL_FROM.");
-  if (!isEmail(mail.to)) throw new MailError("L'adresse e-mail du destinataire est invalide.");
+  if (!MAIL_CONFIGURED) throw new MailError("L'envoi d'e-mails n'est pas configuré : renseignez les variables SMTP_HOST, SMTP_USER, SMTP_PASSWORD et MAIL_FROM.", "config");
+  if (!isEmail(mail.to)) throw new MailError("L'adresse e-mail du destinataire est invalide.", "recipient");
   try {
     await transporter().sendMail({
       from: config.from,
       to: mail.to.trim(),
       replyTo: config.replyTo || undefined,
-      bcc: config.bcc || undefined,
+      bcc: mail.bulk ? undefined : config.bcc || undefined,
+      headers: mail.headers,
       subject: mail.subject,
       html: mail.html,
       text: mail.text,

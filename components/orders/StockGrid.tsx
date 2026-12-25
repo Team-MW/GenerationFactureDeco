@@ -17,7 +17,7 @@ import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
 import ProductPhoto from "./ProductPhoto";
-import { ArticleForm, StockEntry, type PriceEngine } from "./StockTable";
+import { ArticleForm, DeleteArticle, StockEntry, type PriceEngine } from "./StockTable";
 import { inputClass } from "./bits";
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -594,6 +594,7 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
                         <button type="button" onClick={() => onEdit(article.id)} aria-label={`Modifier ${article.name} ${article.dimensions} ${article.color}`} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                           <Pencil size={13} />
                         </button>
+                        <DeleteArticle article={article} icon />
                         {article.orientation && article.orientation !== "AD" && article.orientation !== "AG" ? <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">côté à vérifier</span> : null}
                         {article.location ? <span data-local className="whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800">{locationLabel(article.location)}</span> : null}
                       </div>
