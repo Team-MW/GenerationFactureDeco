@@ -676,6 +676,23 @@ export async function bulkUpdateArticles(articleIds: string[], field: BulkField,
   });
 }
 
+/** Range des produits dans une catégorie (bouton « Ranger » de l'analyse du stock). */
+export async function fileArticles(articleIds: string[], category: string) {
+  return run(() =>
+    mutate((db) => {
+      const target = clean(category, 60);
+      if (!target) throw new UserError("Choisissez une catégorie.");
+      if (!Array.isArray(articleIds) || articleIds.length === 0) throw new UserError("Aucun produit à ranger.");
+      const ids = new Set(articleIds.slice(0, 5000).map(String));
+      const moved = db.articles.filter((article) => ids.has(article.id) && article.category !== target);
+      for (const article of moved) article.category = target;
+      if (moved.length === 1) journalNote(`Rangé dans « ${target} »`, tag(moved[0]), "/stock");
+      else if (moved.length > 1) journalNote(`${moved.length} produits rangés dans « ${target} » : ${moved.slice(0, 6).map((a) => a.name).join(", ")}${moved.length > 6 ? "…" : ""}`, "Stock", "/stock");
+      return moved.length;
+    }),
+  );
+}
+
 /** Applique des prix de vente calculés (onglet PVC) à plusieurs produits d'un coup. */
 export async function applyPrices(prices: { id: string; price: number }[]) {
   return run(() =>

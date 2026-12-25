@@ -3,6 +3,7 @@ import {
   Box,
   Boxes,
   CalendarDays,
+  Clock,
   CreditCard,
   TrendingUp,
   Package,
@@ -93,6 +94,13 @@ const SPACES = [
     description:
       "Service après-vente : demandes des clients et rendez-vous chez eux.",
     icon: Wrench,
+  },
+  {
+    href: "/pointage",
+    title: "Pointage",
+    description:
+      "Pointez votre arrivée et votre départ avec le QR code du magasin, et suivez votre temps de présence.",
+    icon: Clock,
   },
   {
     href: "/contacts",

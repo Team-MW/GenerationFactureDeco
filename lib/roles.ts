@@ -5,7 +5,7 @@
  *   - "tout"                     → Direction : tout le logiciel, y compris les Paramètres et le réglage des accès ;
  *   - ["livreur", "sav"]         → seulement ces espaces ;
  *   - rien                       → aucun espace à lui.
- * Les « Numéros utiles » sont ouverts à tout compte connecté, quel que soit son accès : ils ne se règlent pas.
+ * Les « Numéros utiles » et le « Pointage » sont ouverts à tout compte connecté, quel que soit son accès : ils ne se règlent pas.
  *
  * Ce fichier ne contient que des règles, sans dépendance : il sert au contrôle à l'entrée du site (proxy.ts),
  * à l'accueil (tuiles affichées) et à la page de réglage des accès.
@@ -52,6 +52,9 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/api/photo", "ouvert"],
   // Numéros utiles : toute l'équipe en a besoin.
   ["/contacts", "ouvert"],
+  // Pointage : toute l'équipe pointe son arrivée et son départ. L'affiche du QR code reste à la Direction.
+  ["/pointage", "ouvert"],
+  ["/pointage/qr", "direction"],
   ["/parametres", "direction"],
   ["/api/parametres", "direction"],
   ["/commandes", "commandes"],

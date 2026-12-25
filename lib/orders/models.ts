@@ -86,11 +86,21 @@ function singular(category: string): string {
     .join(" ");
 }
 
-function kindOfCategory(category: string): string {
+export function kindOfCategory(category: string): string {
   const key = plain(category).replace(/[’']/g, "'");
   if (!key) return "";
   return CATEGORY_KINDS.find(([pattern]) => pattern.test(key))?.[1] ?? capital(singular(category));
 }
+
+/** Type annoncé au début du nom (« Table basse Romeo » → « Table basse »). Vide si le nom ne commence pas par un type. */
+export function kindFromName(name: string): string {
+  const clean = name.trim().replace(/\s+/g, " ");
+  const prefix = NAME_PREFIXES.find(([pattern]) => pattern.test(clean));
+  return prefix && clean.replace(prefix[0], "").trim() ? prefix[1] : "";
+}
+
+/** Deux catégories écrites différemment (« Table basse », « tables basses ») ont la même clé. */
+export const categoryKey = (category: string) => plain(singular(category)).replace(/[^a-z0-9]+/g, " ").trim();
 
 const hasConfig = (dimensions: string) => /\d\s*\+\s*(\d|l)/i.test(dimensions) || /l\s*\+\s*\d/i.test(dimensions);
 

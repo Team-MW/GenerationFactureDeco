@@ -1,7 +1,7 @@
 "use client";
 
 import { Camera, Loader2, Trash2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { setArticlePhoto } from "@/app/commandes/actions";
 import { toast } from "@/lib/client";
 import { buttonSecondary } from "../ui";
@@ -57,9 +57,35 @@ async function shrink(file: File): Promise<string> {
   }
 }
 
+/** Surlignage de la ligne du produit pendant qu'on fait glisser une image dessus. */
+const DROP_CLASSES = ["bg-sky-50", "outline-2", "-outline-offset-2", "outline-sky-500"];
+const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+
+/**
+ * Tant qu'un produit avec photo est à l'écran, une image lâchée à côté d'une ligne ne fait rien,
+ * au lieu de remplacer la page par l'image (comportement normal du navigateur).
+ */
+let guards = 0;
+const guard = (event: DragEvent) => {
+  if (hasFiles(event)) event.preventDefault();
+};
+function watchStrayDrops(): () => void {
+  if (guards++ === 0) {
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+  }
+  return () => {
+    if (--guards === 0) {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    }
+  };
+}
+
 /**
  * Petite photo d'un produit. Sans photo : un bouton appareil photo pour en ajouter une.
  * Avec photo : la vignette ; un clic l'ouvre en grand, avec de quoi la changer ou la retirer.
+ * On peut aussi faire glisser une image depuis l'ordinateur et la lâcher sur la ligne du produit.
  */
 export default function ProductPhoto({ id, name, version }: { id: string; name: string; version?: number }) {
   const input = useRef<HTMLInputElement>(null);
@@ -80,6 +106,53 @@ export default function ProductPhoto({ id, name, version }: { id: string; name: 
     setBusy(false);
     if (input.current) input.current.value = "";
   };
+
+  // Dépôt d'une image sur toute la ligne du produit (ligne du tableau, ou carte sur téléphone).
+  const drop = useRef(send);
+  useEffect(() => {
+    drop.current = send;
+  });
+  useEffect(() => {
+    const row = input.current?.closest<HTMLElement>("tr, li");
+    if (!row) return;
+    let depth = 0;
+    const mark = (on: boolean) => DROP_CLASSES.forEach((name) => row.classList.toggle(name, on));
+    const enter = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth++;
+      mark(true);
+    };
+    const over = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    };
+    const leave = () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) mark(false);
+    };
+    const dropped = (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth = 0;
+      mark(false);
+      void drop.current(event.dataTransfer?.files?.[0]);
+    };
+    row.addEventListener("dragenter", enter);
+    row.addEventListener("dragover", over);
+    row.addEventListener("dragleave", leave);
+    row.addEventListener("drop", dropped);
+    const release = watchStrayDrops();
+    return () => {
+      row.removeEventListener("dragenter", enter);
+      row.removeEventListener("dragover", over);
+      row.removeEventListener("dragleave", leave);
+      row.removeEventListener("drop", dropped);
+      mark(false);
+      release();
+    };
+  }, []);
 
   const remove = async () => {
     setBusy(true);
@@ -106,7 +179,7 @@ export default function ProductPhoto({ id, name, version }: { id: string; name: 
           disabled={busy}
           onClick={() => input.current?.click()}
           aria-label={`Ajouter une photo à ${name}`}
-          title="Ajouter une photo"
+          title="Ajouter une photo (ou déposez une image sur la ligne)"
           className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-dashed border-slate-300 text-slate-400 transition hover:border-slate-500 hover:text-slate-700"
         >
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Camera size={16} />}

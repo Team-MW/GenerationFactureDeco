@@ -14,6 +14,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Info,
   PackageCheck,
   Settings,
@@ -49,6 +50,7 @@ const ICONS: Record<string, LucideIcon> = {
   users: Users,
   mail: Mail,
   map: MapPin,
+  clock: Clock,
 };
 
 export interface NavItem {

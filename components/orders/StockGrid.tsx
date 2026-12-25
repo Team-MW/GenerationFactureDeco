@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, ClipboardCheck, Download, Loader2, Pencil, Plus, Search, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addSize, importArticles, importInventory, setArticleCost, setArticlePrice, setStock } from "@/app/commandes/actions";
 import { isInventory, matchInventory, parseInventory, type InventoryLine } from "@/lib/orders/inventory";
+import { auditStock } from "@/lib/orders/audit";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
@@ -17,6 +18,7 @@ import type { Result } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
 import ProductPhoto from "./ProductPhoto";
+import StockAudit from "./StockAudit";
 import { ArticleForm, DeleteArticle, StockEntry, type PriceEngine } from "./StockTable";
 import { inputClass } from "./bits";
 
@@ -733,7 +735,9 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
   // Information manquante recherchée (clé de MISSING), pour compléter les fiches plus tard.
   const [missing, setMissing] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "category", desc: false });
-  const [panel, setPanel] = useState<"" | "create" | "import">("");
+  const [panel, setPanel] = useState<"" | "create" | "import" | "audit">("");
+  // Nombre de points relevés par l'analyse du stock (pastille du bouton « Analyse »).
+  const auditCount = useMemo(() => auditStock(rows).count, [rows]);
   const [editing, setEditing] = useState<string | null>(null);
   // « modele » : vue simple, regroupée par modèle, quantités seulement. « detail » : toutes les colonnes de prix et de coûts.
   const [view, setView] = useState<"modele" | "detail">("modele");
@@ -811,7 +815,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     ["achat", "Sans prix d'achat", noCost],
   ];
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "name" && key !== "category" }));
-  const togglePanel = (next: "create" | "import") => {
+  const togglePanel = (next: "create" | "import" | "audit") => {
     setPanel((current) => (current === next ? "" : next));
     setEditing(null);
   };
@@ -951,6 +955,10 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
           <button type="button" onClick={download} disabled={list.length === 0} className={`${buttonSecondary} justify-center max-sm:flex-1`} title="Télécharger les lignes affichées (CSV, lisible par Excel)">
             <Download size={16} /> Exporter
           </button>
+          <button type="button" data-bouton-analyse aria-pressed={panel === "audit"} onClick={() => togglePanel("audit")} className={`${buttonSecondary} justify-center max-sm:flex-1`} title="Produits mal rangés, sans catégorie, chiffres à vérifier">
+            {panel === "audit" ? <X size={16} /> : <ClipboardCheck size={16} />} {panel === "audit" ? "Fermer" : "Analyse"}
+            {panel !== "audit" && auditCount > 0 ? <span data-analyse-pastille className="tabular rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">{auditCount}</span> : null}
+          </button>
           {/* Téléphone : les raccourcis tiennent sur une seule ligne que l'on fait glisser. */}
           <div data-raccourcis-stock className="flex w-full items-center gap-2 max-sm:-mx-1 max-sm:overflow-x-auto max-sm:px-1 sm:flex-wrap">
             {filters.map(([key, label, count]) => (
@@ -990,6 +998,24 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
         </div>
         {panel === "create" ? <ArticleForm categories={categories} suppliers={suppliers} transports={transports} engine={engine} onClose={() => setPanel("")} /> : null}
         {panel === "import" ? <ImportPanel rows={rows} onClose={() => setPanel("")} /> : null}
+        {panel === "audit" ? (
+          <StockAudit
+            rows={rows}
+            categories={categories}
+            onClose={() => setPanel("")}
+            onShow={(text) => {
+              // « Voir » : le produit est affiché seul dans la liste, tous filtres retirés.
+              setCategory("");
+              setSupplier("");
+              setFabric("");
+              setMissing("");
+              setPlace("");
+              setOnly("");
+              setQuery(text);
+              setPanel("");
+            }}
+          />
+        ) : null}
         {engine && feesNote && !compact ? <FeesCoefficient engine={engine} /> : null}
 
         {list.length === 0 ? (
