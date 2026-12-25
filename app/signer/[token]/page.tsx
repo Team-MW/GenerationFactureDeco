@@ -18,7 +18,7 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
   const contact = [settings.phone, settings.email].filter(Boolean).join(" · ");
 
   const frame = (children: React.ReactNode) => (
-    <main className="min-h-full bg-slate-100 px-4 py-6 sm:py-10">
+    <main className="palette-keep min-h-full bg-slate-100 px-4 py-6 sm:py-10">
       <div className="mx-auto w-full max-w-lg">
         <div className="rounded-t-2xl px-5 py-4 text-lg font-bold tracking-wide text-white" style={{ background: settings.accentColor }}>
           {settings.companyName}

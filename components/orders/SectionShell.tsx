@@ -21,6 +21,7 @@ import {
   ShoppingCart,
   Plus,
   Phone,
+  ScrollText,
   Truck,
   Users,
   Wrench,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import ThemeToggle from "../ThemeToggle";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ToastKind } from "@/lib/client";
 
@@ -51,6 +53,7 @@ const ICONS: Record<string, LucideIcon> = {
   mail: Mail,
   map: MapPin,
   clock: Clock,
+  journal: ScrollText,
 };
 
 export interface NavItem {
@@ -136,11 +139,13 @@ export default function SectionShell({
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href) && !nav.some((other) => other.href.length > item.href.length && pathname.startsWith(other.href));
   const current = nav.find(isActive);
-  const onPointage = pathname.startsWith("/pointage");
+  // Pas de bouton « Pointer » sur la page de pointage elle-même, ni dans l'espace Planning (on y consulte les pointages de l'équipe).
+  const onPointage = pathname.startsWith("/pointage") || pathname.startsWith("/planning");
 
   return (
     <div className="flex h-full">
-      <aside className={`hidden h-full shrink-0 flex-col overflow-y-auto bg-black py-6 transition-[width] duration-150 md:flex ${collapsed ? "w-[68px] px-2.5" : "w-64 px-4"}`}>
+      {/* `palette-keep` : le menu reste noir, en mode sombre comme en mode clair. */}
+      <aside className={`palette-keep hidden h-full shrink-0 flex-col overflow-y-auto bg-black py-6 transition-[width] duration-150 md:flex ${collapsed ? "w-[68px] px-2.5" : "w-64 px-4"}`}>
         <div className={`flex items-start gap-2 pb-8 ${collapsed ? "justify-center" : "justify-between px-3"}`}>
           {collapsed ? null : (
             <div className="min-w-0">
@@ -187,11 +192,12 @@ export default function SectionShell({
             {collapsed ? null : "Pointer"}
           </Link>
         )}
+        <ThemeToggle native="light" label={!collapsed} className={`${onPointage ? "mt-auto" : "mt-1"} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`} />
         <Link
           href="/"
           aria-label={collapsed ? "Retour à l'accueil" : undefined}
           title={collapsed ? "Retour à l'accueil" : undefined}
-          className={`${onPointage ? "mt-auto" : "mt-1"} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`}
+          className={`mt-1 flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium text-neutral-400 transition-colors hover:bg-white/10 hover:text-white ${collapsed ? "justify-center px-0" : "px-3"}`}
         >
           <ArrowLeft size={18} strokeWidth={1.8} />
           {collapsed ? null : <>Retour à l&apos;accueil</>}
@@ -207,8 +213,9 @@ export default function SectionShell({
             <div className="truncate text-sm font-semibold leading-tight text-slate-900">{companyName}</div>
             <div className="text-[11px] leading-tight text-slate-500">{current?.label ?? section}</div>
           </div>
+          <ThemeToggle native="light" className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-600 active:bg-slate-100" />
           {onPointage ? null : (
-            <Link href="/pointage" data-menu-pointage className="ml-auto mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white active:bg-emerald-700">
+            <Link href="/pointage" data-menu-pointage className="mr-1 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white active:bg-emerald-700">
               <Clock size={14} strokeWidth={2.2} /> Pointer
             </Link>
           )}

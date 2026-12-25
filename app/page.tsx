@@ -22,6 +22,7 @@ import { canOpen } from "@/lib/roles";
 import { currentAccess } from "@/lib/roles-server";
 import { getSettings } from "@/lib/settings";
 import { TestModeSwitch } from "@/components/TestMode";
+import ThemeToggle from "@/components/ThemeToggle";
 import { currentScope } from "@/lib/orders/store";
 import { logout } from "./connexion/actions";
 
@@ -129,13 +130,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Compte auquel la direction n'a encore rien donné : il ne voit que ce qui est ouvert à tous (les numéros utiles).
   const unset = !access.all && access.sections.length === 0;
   return (
-    <main className="flex min-h-full flex-col bg-black px-5 py-10 text-white sm:px-10">
-      <header className="mx-auto w-full max-w-4xl">
+    // `native-dark` : l'accueil est sombre d'origine, et devient clair en « mode clair » (app/theme.css).
+    <main className="native-dark palette-keep flex min-h-full flex-col bg-black px-5 py-10 text-white sm:px-10">
+      <header className="mx-auto w-full max-w-6xl">
         <div className="flex items-center justify-between gap-4">
           <div className="text-lg font-semibold tracking-tight">
             {companyName}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1">
+            <ThemeToggle native="dark" label className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-400 transition hover:bg-white/10 hover:text-white" />
             {access.all ? (
               <>
                 <TestModeSwitch active={testMode} />
@@ -179,7 +182,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center py-10">
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center py-10">
         <p className="text-xs font-medium uppercase tracking-[0.18em] text-neutral-500">
           Espace de gestion
         </p>
@@ -200,7 +203,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Link
           href="/pointage"
           data-accueil-pointage
-          className="mt-8 flex items-center gap-4 rounded-2xl bg-emerald-600 px-5 py-4 text-white transition hover:bg-emerald-500 sm:px-6"
+          className="palette-keep mt-8 flex items-center gap-4 rounded-2xl bg-emerald-600 px-5 py-4 text-white transition hover:bg-emerald-500 sm:px-6"
         >
           <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/15">
             <Clock size={24} strokeWidth={1.8} />
@@ -212,7 +215,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <ArrowUpRight size={22} className="shrink-0" />
         </Link>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {/* Trois espaces par ligne sur grand écran, deux sur tablette, un sur téléphone. */}
+        <div data-espaces className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {spaces.map(({ href, title, description, icon: Icon, ...rest }) => {
             // Une application à part (pas une page de ce logiciel) s'ouvre par un chargement complet de la page.
             const Tile = ("plain" in rest ? "a" : Link) as typeof Link;
@@ -220,7 +224,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               <Tile
                 key={href}
                 href={href}
-                className="group flex min-h-40 flex-col justify-between gap-6 rounded-2xl border border-white/10 bg-neutral-950 p-6 transition duration-200 hover:border-white hover:bg-white hover:text-black active:scale-[0.99] sm:min-h-52 sm:p-7"
+                className="group flex min-h-40 flex-col justify-between gap-6 rounded-2xl border border-white/10 bg-neutral-950 p-6 transition duration-200 hover:border-white hover:bg-white hover:text-black active:scale-[0.99] sm:min-h-48 sm:p-7"
               >
                 <div className="flex items-start justify-between">
                   <span className="grid h-12 w-12 place-items-center rounded-xl bg-white/10 transition group-hover:bg-black group-hover:text-white">

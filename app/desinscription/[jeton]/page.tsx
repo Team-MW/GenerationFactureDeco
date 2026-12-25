@@ -17,7 +17,7 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ je
   const contact = [settings.phone, settings.email].filter(Boolean).join(" · ");
   const already = email ? (await getUnsubscribed()).some((u) => u.email === email) : false;
   return (
-    <main className="min-h-full bg-slate-100 px-4 py-6 sm:py-10">
+    <main className="palette-keep min-h-full bg-slate-100 px-4 py-6 sm:py-10">
       <div className="mx-auto w-full max-w-lg">
         <div className="rounded-t-2xl px-5 py-4 text-lg font-bold tracking-wide text-white" style={{ background: settings.accentColor }}>
           {settings.companyName}

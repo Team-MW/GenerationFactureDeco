@@ -10,8 +10,12 @@ export default async function PlanningLayout({ children }: { children: React.Rea
   const nav: NavItem[] = [
     { href: "/planning", label: "Planning du personnel", short: "Planning", icon: "calendar", exact: true },
     { href: "/planning/statistiques", label: "Statistiques", short: "Stats", icon: "chart" },
+    // Ce que chacun a pointé, comparé au planning : heures d'absence, retards, heures en plus.
+    { href: "/planning/pointages", label: "Pointages et absences", short: "Pointages", icon: "clock" },
     // Qui a accès à quoi dans le logiciel : proposé seulement à la Direction.
     { href: "/planning/acces", label: "Accès de l'équipe", short: "Accès", icon: "users" },
+    // Le journal (qui a fait quoi) : avec les accès, et réservé à la Direction comme eux.
+    { href: "/planning/journal", label: "Journal", short: "Journal", icon: "journal" },
   ];
   const access = await currentAccess();
   return (

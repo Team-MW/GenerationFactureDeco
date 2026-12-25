@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import AdminTabs from "@/components/AdminTabs";
 import JournalBoard from "@/components/JournalBoard";
 import SectionShell from "@/components/orders/SectionShell";
 import { PageHeader } from "@/components/ui";
@@ -27,6 +28,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
       <Link href="/parametres" className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900">
         <ArrowLeft size={15} /> Paramètres
       </Link>
+      <AdminTabs current="journal" />
       <PageHeader title="Journal" subtitle="Qui a fait quoi, et à quelle heure : bons de commande, paiements, livraisons, stock, prix et arrivages" />
       <JournalBoard entries={entries.slice(0, SHOWN)} days={days} periods={PERIODS} cut={entries.length > SHOWN} />
     </SectionShell>

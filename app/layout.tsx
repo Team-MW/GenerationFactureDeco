@@ -41,7 +41,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     </>
   );
   return (
-    <html lang="fr" className={inter.variable}>
+    // Le thème choisi (sombre ou clair) est lu avant le premier affichage : pas d'éclair de la mauvaise couleur.
+    <html lang="fr" className={inter.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()` }} />
+      </head>
       <body className="flex h-dvh flex-col overflow-hidden font-sans">
         {/* Comptes utilisateurs : seulement si les clés Clerk sont configurées. */}
         {CLERK_ON ? (

@@ -17,7 +17,8 @@ const PERIOD_LABEL: Record<number, string> = { 1: "Aujourd'hui", 7: "7 jours", 3
 const NOBODY = "\u0000";
 
 /** Journal : les actions de l'équipe, jour par jour, avec le nom de la personne et l'heure. */
-export default function JournalBoard({ entries, days, periods, cut }: { entries: JournalEntry[]; days: number; periods: number[]; cut: boolean }) {
+/** `base` : l'adresse de la page qui l'affiche (le journal existe dans les Paramètres et dans l'espace Planning). */
+export default function JournalBoard({ entries, days, periods, cut, base = "/parametres/journal" }: { entries: JournalEntry[]; days: number; periods: number[]; cut: boolean; base?: string }) {
   const [person, setPerson] = useState("");
   const [kind, setKind] = useState<"" | "bon" | "stock">("");
   const [query, setQuery] = useState("");
@@ -53,7 +54,7 @@ export default function JournalBoard({ entries, days, periods, cut }: { entries:
       <Card className="mb-3 p-3 md:p-4">
         <div className="flex flex-wrap items-center gap-2" data-periodes>
           {periods.map((p) => (
-            <Link key={p} href={`/parametres/journal?jours=${p}`} className={pill(p === days)} aria-current={p === days ? "page" : undefined}>
+            <Link key={p} href={`${base}?jours=${p}`} className={pill(p === days)} aria-current={p === days ? "page" : undefined}>
               {PERIOD_LABEL[p] ?? `${p} jours`}
             </Link>
           ))}

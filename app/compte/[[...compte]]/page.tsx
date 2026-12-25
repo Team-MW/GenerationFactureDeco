@@ -12,7 +12,7 @@ export const metadata = { title: "Connexion" };
 export default async function AccountPage() {
   if (!CLERK_ON) notFound();
   return (
-    <main className="grid min-h-full place-items-center bg-black px-5 py-10 text-white">
+    <main className="palette-keep grid min-h-full place-items-center bg-black px-5 py-10 text-white">
       <div className="flex w-full max-w-sm flex-col items-center">
         <div className="self-start text-lg font-semibold tracking-tight">{(await getSettings()).companyName}</div>
         <h1 className="mt-6 self-start text-3xl font-semibold tracking-tight">Espace de gestion</h1>

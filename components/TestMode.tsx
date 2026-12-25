@@ -13,7 +13,7 @@ export function TestBanner() {
   const [pending, start] = useTransition();
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-3 py-1.5 text-sm font-medium text-black sm:px-4 sm:py-2">
+      <div data-mode-test className="palette-keep flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-400 px-3 py-1.5 text-sm font-medium text-black sm:px-4 sm:py-2">
         <span className="inline-flex items-center gap-2">
           <FlaskConical size={16} />
           <span className="sm:hidden">Mode test · commandes fictives</span>
@@ -29,7 +29,7 @@ export function TestBanner() {
         </button>
       </div>
       {/* Rappel toujours visible, même après avoir fait défiler la page */}
-      <div className="pointer-events-none fixed bottom-20 left-1/2 z-[60] inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-black shadow-lg md:bottom-3">
+      <div data-mode-test className="palette-keep pointer-events-none fixed bottom-20 left-1/2 z-[60] inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-black shadow-lg md:bottom-3">
         <FlaskConical size={14} /> Mode test
       </div>
     </>

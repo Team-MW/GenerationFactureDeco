@@ -165,7 +165,7 @@ export default function QrScanner({ title, hint, onRead, onClose }: { title: str
   }, []);
 
   return createPortal(
-    <div data-scanner={state} role="dialog" aria-modal="true" aria-label={heading} className="fixed inset-0 z-[70] flex flex-col bg-black text-white">
+    <div data-scanner={state} role="dialog" aria-modal="true" aria-label={heading} className="palette-keep fixed inset-0 z-[70] flex flex-col bg-black text-white">
       <video ref={video} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
       <div className="relative z-10 flex items-center justify-between gap-3 bg-gradient-to-b from-black/70 to-transparent px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
         <p className="text-base font-semibold">{heading}</p>

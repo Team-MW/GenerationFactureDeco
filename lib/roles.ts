@@ -75,6 +75,10 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/planning", "planning"],
   // Le tableau des accès est aussi rangé dans le planning, mais il reste réservé à la Direction.
   ["/planning/acces", "direction"],
+  // Le journal (qui a fait quoi), rangé à côté des accès : Direction seulement, lui aussi.
+  ["/planning/journal", "direction"],
+  // Pointages et absences : retards, absences et maladies de toute l'équipe, pour la paie. Direction seulement.
+  ["/planning/pointages", "direction"],
   ["/api/planning", "planning"],
   ["/magasinier", "magasinier"],
   ["/livreur", "livreur"],

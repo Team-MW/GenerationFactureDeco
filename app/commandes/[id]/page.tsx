@@ -263,7 +263,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                   <div className="flex items-center gap-2 text-sm font-medium text-emerald-700">
                     <CheckCircle2 size={17} /> Bon signé le {when(signature.at)}
                   </div>
-                  <svg viewBox="0 0 600 200" role="img" aria-label="Signature du client" className="mt-3 w-full rounded-lg border border-slate-200 bg-white">
+                  <svg viewBox="0 0 600 200" role="img" aria-label="Signature du client" className="palette-keep mt-3 w-full rounded-lg border border-slate-200 bg-white">
                     <path d={signature.path} fill="none" stroke="#0f172a" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                   {!signatureCurrent ? (

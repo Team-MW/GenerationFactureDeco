@@ -95,7 +95,8 @@ export default function Shell({ companyName, testMode = false, children }: { com
 
   return (
     <div className="flex h-full">
-      <aside className="hidden h-full w-64 shrink-0 flex-col overflow-y-auto bg-black px-4 py-6 md:flex">
+      {/* `palette-keep` : le menu reste noir, en mode sombre comme en mode clair. */}
+      <aside className="palette-keep hidden h-full w-64 shrink-0 flex-col overflow-y-auto bg-black px-4 py-6 md:flex">
         <div className="px-3 pb-8">
           <div className="truncate text-lg font-semibold tracking-tight text-white">{companyName}</div>
           <div className="mt-0.5 text-xs font-medium uppercase tracking-[0.14em] text-neutral-500">Gestion Lenbox</div>
