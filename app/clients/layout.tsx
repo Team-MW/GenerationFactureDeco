@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 export default async function ClientsLayout({ children }: { children: React.ReactNode }) {
   const nav: NavItem[] = [
     { href: "/clients", label: "Clients", short: "Clients", icon: "users" },
-    // Envoi d'e-mails en nombre et carte de la clientèle : proposés seulement à la Direction.
+    { href: "/clients/carte", label: "Carte des clients", short: "Carte", icon: "map" },
+    // Envoi d'e-mails en nombre : proposé seulement à la Direction.
     { href: "/clients/campagnes", label: "Campagnes e-mail", short: "E-mails", icon: "mail" },
   ];
   const access = await currentAccess();

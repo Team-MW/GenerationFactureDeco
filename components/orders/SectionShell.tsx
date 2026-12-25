@@ -7,6 +7,7 @@ import {
   Calculator,
   Landmark,
   Mail,
+  MapPin,
   PanelLeftClose,
   PanelLeftOpen,
   Tags,
@@ -47,6 +48,7 @@ const ICONS: Record<string, LucideIcon> = {
   phone: Phone,
   users: Users,
   mail: Mail,
+  map: MapPin,
 };
 
 export interface NavItem {

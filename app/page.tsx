@@ -47,7 +47,7 @@ const SPACES = [
     href: "/clients",
     title: "Clients",
     description:
-      "Chaque client et tout son historique : commandes, paiements et demandes de SAV.",
+      "Chaque client et tout son historique : commandes, paiements et demandes de SAV. Carte des clients et campagnes e-mail.",
     icon: Users,
   },
   {

@@ -33,6 +33,19 @@ export function placeKey(customer: Pick<CustomerRecord, "address" | "postalCode"
   return [plain(customer.address), postal, city].join("|");
 }
 
+/** Villes de la clientèle, de la plus représentée à la moins représentée (« TOULOUSE » et « Toulouse » comptent ensemble). */
+export function topCities(customers: Pick<CustomerRecord, "city">[], limit = 10): { label: string; count: number }[] {
+  const cities = new Map<string, { label: string; count: number }>();
+  for (const customer of customers) {
+    const key = plain(customer.city);
+    if (!key) continue;
+    const entry = cities.get(key) ?? { label: customer.city.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase()), count: 0 };
+    entry.count += 1;
+    cities.set(key, entry);
+  }
+  return [...cities.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "fr")).slice(0, limit);
+}
+
 /** Petit décalage toujours identique pour un même client : les clients d'une même ville ne se cachent pas les uns les autres. */
 function spread(key: string): [number, number] {
   let hash = 2166136261;

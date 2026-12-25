@@ -5,8 +5,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { BATCH_SIZE, HTML_MAX, looksLikeHtml, renderHtml, renderSubject, renderText, summarize, type Campaign, type CampaignSummary } from "@/lib/campaigns/logic";
-import { customerMap, findPlace } from "@/lib/campaigns/map";
-import { getCampaigns, getPlaces, getUnsubscribed, saveCampaign, savePlaces, setUnsubscribed, unsubscribeToken } from "@/lib/campaigns/store";
+import { getCampaigns, getUnsubscribed, saveCampaign, setUnsubscribed, unsubscribeToken } from "@/lib/campaigns/store";
 import { buildCustomers, emailKey } from "@/lib/customers";
 import { MAIL_CONFIGURED, MailError, isEmail, sendMail } from "@/lib/mail";
 import { siteUrl } from "@/lib/orders/signature";
@@ -158,29 +157,5 @@ export async function setCustomerUnsubscribed(email: string, unsubscribed: boole
     if (!emailKey(String(email ?? ""))) throw new UserError("Adresse e-mail invalide.");
     await setUnsubscribed(email, unsubscribed);
     return undefined;
-  });
-}
-
-/**
- * Carte de la clientèle : cherche la position des adresses pas encore placées (quelques dizaines par appel).
- * Renvoie ce qu'il reste à chercher ; l'écran rappelle jusqu'à zéro.
- */
-export async function placeCustomers() {
-  return run(async () => {
-    const [db, sav, places] = await Promise.all([loadDb(), getSav(), getPlaces()]);
-    const { missing } = customerMap(buildCustomers(db.orders, sav.tickets), db.orders, places);
-    const batch = missing.slice(0, 24);
-    let found = 0;
-    // Six recherches à la fois : rapide, sans surcharger le service d'adresses.
-    for (let i = 0; i < batch.length; i += 6) {
-      const results = await Promise.all(batch.slice(i, i + 6).map((wanted) => findPlace(wanted).then((place) => ({ wanted, place, ok: true as const }), () => ({ wanted, place: null, ok: false as const }))));
-      for (const result of results) {
-        if (!result.ok) continue; // service injoignable : on réessaiera
-        places[result.wanted.key] = result.place;
-        found += 1;
-      }
-    }
-    if (found) await savePlaces(places);
-    return { remaining: missing.length - found, progressed: found > 0 };
   });
 }

@@ -28,7 +28,7 @@ export const NO_ACCESS: Access = { all: false, sections: [] };
 export const SECTIONS: { key: SectionKey; label: string; hint: string }[] = [
   { key: "commandes", label: "Gestion commandes", hint: "Bons de commande, nouveau bon, livraisons à programmer" },
   { key: "chiffre-affaire", label: "Chiffre d'affaires", hint: "Chiffre d'affaires, encaissements et cockpit des ventes" },
-  { key: "clients", label: "Clients", hint: "Fiches clients et leur historique" },
+  { key: "clients", label: "Clients", hint: "Fiches clients, leur historique et la carte des clients" },
   { key: "stock", label: "Stock", hint: "Stock, arrivages, et aussi prix d'achat, marges et charges" },
   { key: "magasin", label: "Magasin en 3D", hint: "Plan du magasin et équipe en direct" },
   { key: "planning", label: "Planning du personnel", hint: "Horaires de toute l'équipe et heures D / B" },
@@ -63,7 +63,8 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/chiffre-affaire", "chiffre-affaire"],
   ["/api/chiffre-affaire", "chiffre-affaire"],
   ["/clients", "clients"],
-  // Campagnes e-mail (envoi en nombre) et carte de la clientèle : rangées dans Clients, mais réservées à la Direction.
+  // Campagnes e-mail (envoi en nombre) : rangées dans Clients, mais réservées à la Direction.
+  // La carte des clients (/clients/carte) suit l'espace Clients, comme les fiches.
   ["/clients/campagnes", "direction"],
   ["/stock", "stock"],
   ["/magasin", "magasin"],

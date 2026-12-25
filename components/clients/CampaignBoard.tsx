@@ -1,16 +1,14 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, FileUp, FlaskConical, Loader2, Mail, MapPin, Monitor, Pause, Play, RotateCcw, Search, Send, Smartphone, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, FlaskConical, Loader2, Mail, Monitor, Pause, Play, RotateCcw, Search, Send, Smartphone, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { campaignMessage, placeCustomers, sendCampaignBatch, sendCampaignTest, setCustomerUnsubscribed, startCampaign } from "@/app/clients/campagnes/actions";
+import { campaignMessage, sendCampaignBatch, sendCampaignTest, setCustomerUnsubscribed, startCampaign } from "@/app/clients/campagnes/actions";
 import { HTML_MAX, looksLikeHtml, renderHtml, renderSubject, type CampaignSummary } from "@/lib/campaigns/logic";
-import type { MapCustomer } from "@/lib/campaigns/map";
 import { toast } from "@/lib/client";
 import { confirmDialog } from "../ConfirmDialog";
 import { inputClass } from "../orders/bits";
 import { Card, CardHeader, buttonPrimary, buttonSecondary } from "../ui";
-import CustomerMap, { EXACT_COLOR, TOWN_COLOR } from "./CustomerMap";
 
 export interface CampaignRecipientRow {
   email: string;
@@ -29,9 +27,6 @@ interface Props {
   withoutEmail: number;
   campaigns: CampaignSummary[];
   sentToday: number;
-  map: { points: MapCustomer[]; missing: number; unplaced: number; total: number };
-  cities: { label: string; count: number }[];
-  shop: { lat: number; lon: number } | null;
 }
 
 const DRAFT_KEY = "campagne-brouillon";
@@ -59,9 +54,8 @@ function Progress({ summary }: { summary: CampaignSummary }) {
   );
 }
 
-export default function CampaignBoard({ company, test, mail, recipients, withoutEmail, campaigns, sentToday, map, cities, shop }: Props) {
+export default function CampaignBoard({ company, test, mail, recipients, withoutEmail, campaigns, sentToday }: Props) {
   const router = useRouter();
-  const [tab, setTab] = useState<"campagne" | "carte">("campagne");
 
   /* ───────────── Le message ───────────── */
   const [subject, setSubject] = useState("");
@@ -237,57 +231,9 @@ export default function CampaignBoard({ company, test, mail, recipients, without
   const history = campaigns.map((c) => (running && running.id === c.id ? running : c));
   const live = running && !history.some((c) => c.id === running.id) ? [running, ...history] : history;
 
-  /* ───────────── La carte ───────────── */
-  const [placing, setPlacing] = useState(false);
-  const [toPlace, setToPlace] = useState(map.missing);
-  const asked = useRef(false);
-  useEffect(() => setToPlace(map.missing), [map.missing]);
-  // À l'ouverture de la carte, les adresses pas encore placées sont cherchées, par paquets, jusqu'à la dernière.
-  useEffect(() => {
-    if (tab !== "carte" || asked.current || map.missing === 0) return;
-    asked.current = true;
-    let cancelled = false;
-    (async () => {
-      setPlacing(true);
-      for (let round = 0; round < 400 && !cancelled; round++) {
-        const result = await placeCustomers();
-        if (!result.ok) {
-          toast(result.error, "error");
-          break;
-        }
-        setToPlace(result.data.remaining);
-        if (round % 3 === 2) router.refresh();
-        if (result.data.remaining <= 0 || !result.data.progressed) break;
-      }
-      if (!cancelled) {
-        setPlacing(false);
-        router.refresh();
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
-
-  const exact = map.points.filter((p) => p.exact).length;
-  const town = map.points.length - exact;
-  const maxCity = Math.max(1, ...cities.map((c) => c.count));
-  const tabButton = (key: "campagne" | "carte") => `inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition sm:flex-none sm:px-4 ${tab === key ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`;
 
   return (
     <div className="space-y-4">
-      <div data-onglets-campagne className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:inline-flex" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "campagne"} data-onglet="campagne" onClick={() => setTab("campagne")} className={tabButton("campagne")}>
-          <Mail size={16} /> Campagne<span className="max-sm:hidden"> e-mail</span>
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "carte"} data-onglet="carte" onClick={() => setTab("carte")} className={tabButton("carte")}>
-          <MapPin size={16} /> Carte<span className="max-sm:hidden"> des clients</span>
-        </button>
-      </div>
-
-      {tab === "campagne" ? (
-        <>
           {test ? (
             <p data-note-test className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               <FlaskConical size={17} className="mt-0.5 shrink-0" /> Mode test : les clients sont fictifs et aucun e-mail ne part vraiment. L&apos;envoi est simulé pour vous montrer comment ça se passe.
@@ -554,76 +500,6 @@ export default function CampaignBoard({ company, test, mail, recipients, without
               </ul>
             </Card>
           ) : null}
-        </>
-      ) : (
-        /* ───────────── Carte des clients ───────────── */
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
-          <Card className="overflow-hidden">
-            <CustomerMap points={map.points} shop={shop} company={company} />
-          </Card>
-          <div className="space-y-4">
-            <Card>
-              <CardHeader title="Vos clients sur la carte" />
-              <div className="px-5 pb-5 pt-3">
-                <p data-clients-places className="tabular text-3xl font-semibold tracking-tight text-slate-900">
-                  {map.points.length.toLocaleString("fr-FR")}
-                  <span className="ml-1.5 text-sm font-normal text-slate-500">sur {plural(map.total, "client")}</span>
-                </p>
-                <ul className="mt-3 space-y-2 text-sm text-slate-700">
-                  <li className="flex items-center gap-2">
-                    <span className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white" style={{ background: EXACT_COLOR }} />
-                    <span className="flex-1">Adresse exacte</span>
-                    <span className="tabular font-medium text-slate-900">{exact.toLocaleString("fr-FR")}</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="h-3 w-3 shrink-0 rounded-full opacity-70 ring-2 ring-white" style={{ background: TOWN_COLOR }} />
-                    <span className="flex-1">Ville seulement (placé au centre)</span>
-                    <span className="tabular font-medium text-slate-900">{town.toLocaleString("fr-FR")}</span>
-                  </li>
-                  {shop ? (
-                    <li className="flex items-center gap-2">
-                      <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 border-slate-900 text-[8px] font-bold leading-none">M</span>
-                      <span className="flex-1">Le magasin</span>
-                    </li>
-                  ) : null}
-                </ul>
-                {placing || toPlace > 0 ? (
-                  <p data-recherche-adresses className="mt-3 flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                    {placing ? <Loader2 size={14} className="mt-0.5 shrink-0 animate-spin" /> : null}
-                    {placing ? `Recherche des adresses en cours… encore ${toPlace.toLocaleString("fr-FR")}. Les points arrivent au fur et à mesure.` : `${plural(toPlace, "adresse")} pas encore placée${toPlace > 1 ? "s" : ""} : le service d'adresses ne répond pas, rouvrez la page plus tard.`}
-                  </p>
-                ) : null}
-                {map.unplaced ? (
-                  <p className="mt-3 text-xs text-slate-500">
-                    {plural(map.unplaced, "client")} sans adresse ni ville (ou adresse introuvable) : {map.unplaced > 1 ? "ils ne sont" : "il n'est"} pas sur la carte.
-                  </p>
-                ) : null}
-                <p className="mt-3 text-xs text-slate-500">Cliquez sur un point pour voir le client et ouvrir sa fiche.</p>
-              </div>
-            </Card>
-            {cities.length ? (
-              <Card>
-                <CardHeader title="D'où viennent vos clients" hint="Les villes les plus représentées" />
-                <ol data-villes className="space-y-2.5 px-5 pb-5 pt-3">
-                  {cities.map((c) => (
-                    <li key={c.label}>
-                      <div className="flex items-baseline justify-between gap-3 text-sm">
-                        <span className="truncate text-slate-800">{c.label}</span>
-                        <span className="tabular shrink-0 text-slate-600">
-                          <span className="font-semibold text-slate-900">{c.count.toLocaleString("fr-FR")}</span> · {Math.round((c.count / Math.max(1, map.total)) * 100)} %
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 rounded-full bg-slate-100">
-                        <div className="h-1.5 rounded-full bg-slate-800" style={{ width: `${Math.max(2, (c.count / maxCity) * 100)}%` }} />
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </Card>
-            ) : null}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
