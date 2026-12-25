@@ -1,6 +1,6 @@
 "use client";
 
-import { Printer, RefreshCw } from "lucide-react";
+import { Download, Printer, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { changeCode } from "@/app/pointage/actions";
@@ -8,7 +8,7 @@ import { toast } from "@/lib/client";
 import { confirmDialog } from "./ConfirmDialog";
 import { buttonPrimary, buttonSecondary } from "./ui";
 
-/** Boutons de l'affiche du QR code : imprimer, et changer le code. */
+/** Boutons de l'affiche du QR code : changer le code, télécharger l'affiche en PDF, imprimer. */
 export default function QrActions() {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -33,6 +33,10 @@ export default function QrActions() {
       <button type="button" data-changer-qr disabled={pending} onClick={renew} className={buttonSecondary}>
         <RefreshCw size={16} className={pending ? "animate-spin" : ""} /> Changer le QR code
       </button>
+      {/* Le fichier est fabriqué par le serveur (app/pointage/qr/pdf) : même affiche, même QR code que cette page. */}
+      <a href="/pointage/qr/pdf" download data-telecharger-pdf className={buttonSecondary}>
+        <Download size={16} /> Télécharger le PDF
+      </a>
       <button type="button" onClick={() => window.print()} className={buttonPrimary}>
         <Printer size={16} /> Imprimer
       </button>

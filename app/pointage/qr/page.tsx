@@ -2,8 +2,7 @@ import QRCode from "qrcode";
 import Link from "next/link";
 import { ArrowLeft, Coffee, LogIn, LogOut, Smartphone } from "lucide-react";
 import QrActions from "@/components/PointageQr";
-import { siteUrl } from "@/lib/orders/signature";
-import { getCode } from "@/lib/pointage-store";
+import { pointageUrl } from "@/lib/pointage-affiche";
 import { getLogo, getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -55,8 +54,7 @@ function Moment({ icon, title, hint }: { icon: React.ReactNode; title: string; h
  * à l'écran, sur une feuille A4 et sur une feuille plus petite.
  */
 export default async function PointageQrPage() {
-  const [settings, code, site, logo] = await Promise.all([getSettings(), getCode(), siteUrl(), getLogo()]);
-  const url = `${site}/pointage?c=${code}`;
+  const [settings, url, logo] = await Promise.all([getSettings(), pointageUrl(), getLogo()]);
   // Dessin fabriqué ici à partir de notre propre adresse : aucun contenu venu de l'extérieur.
   const svg = await QRCode.toString(url, { type: "svg", margin: 0, errorCorrectionLevel: "Q", color: { dark: "#001a4d", light: "#ffffff" } });
   // Le logo des paramètres (celui des bons de commande) ; à défaut, l'icône du logiciel.
@@ -120,7 +118,7 @@ export default async function PointageQrPage() {
         </section>
 
         <p className="mt-5 max-w-md text-center text-xs text-slate-500 print:hidden">
-          Cliquez sur « Imprimer » et collez l&apos;affiche à l&apos;entrée du magasin. Pour une affiche plus petite, choisissez « 2 pages par feuille » ou le papier A5 dans la fenêtre d&apos;impression. Si
+          Cliquez sur « Imprimer » et collez l&apos;affiche à l&apos;entrée du magasin. « Télécharger le PDF » donne le même dessin en fichier, à garder ou à envoyer à un imprimeur. Pour une affiche plus petite, choisissez « 2 pages par feuille » ou le papier A5 dans la fenêtre d&apos;impression. Si
           quelqu&apos;un pointe sans être sur place (photo du code gardée dans son téléphone), cliquez sur « Changer le QR code » puis réimprimez l&apos;affiche : l&apos;ancien code ne marche plus.
         </p>
         <p className="mt-2 max-w-md break-all text-center text-[11px] text-slate-400 print:hidden">
