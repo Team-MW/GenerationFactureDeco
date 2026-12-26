@@ -794,29 +794,37 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     return filtered.sort((a, b) => (sort.desc ? -compare(a, b) : compare(a, b)));
   }, [rows, models, query, category, supplier, fabric, missing, place, only, sort, proposals]);
 
-  const units = rows.reduce((t, a) => t + a.stock, 0);
-  const reserved = rows.reduce((t, a) => t + a.reserved, 0);
+  // Pastilles de filtre (« En stock », « Rupture »…) : comptées sur tout le stock.
   const inStock = rows.filter((a) => a.stock > 0).length;
   const toRestock = rows.filter((a) => a.waiting > 0).length;
   const noPrice = rows.filter((a) => a.price === 0).length;
-  // Valeur = colonne « En stock » × colonne « Vente TTC », additionnée sur tous les produits (les pièces réservées
-  // à un client sont déjà vendues : elles n'y sont pas). Coût et bénéfice portent sur les mêmes pièces.
-  const value = stockValue(rows);
-  const pricedPieces = rows.reduce((t, a) => t + (a.price > 0 ? sellable(a) : 0), 0);
-  const unpricedPieces = rows.reduce((t, a) => t + (a.price > 0 ? 0 : sellable(a)), 0);
+  const noCostAll = rows.filter((a) => unitCost(a) <= 0).length;
+  // Tuiles : sur les produits affichés. Sans filtre ni recherche, c'est tout le stock ; avec un filtre (« Canapés (tous) »,
+  // « Teddy »…), seulement ce qui est à l'écran. Elles suivent chaque changement de quantité dès qu'il est enregistré.
+  const filtering = Boolean(category || supplier || fabric || missing || place || only || query.trim());
+  const shown = filtering ? list : rows;
+  const units = shown.reduce((t, a) => t + a.stock, 0);
+  const reserved = shown.reduce((t, a) => t + a.reserved, 0);
+  const restockShown = shown.filter((a) => a.waiting > 0).length;
+  // Valeur = pour chaque produit, colonne « En stock » × colonne « Vente TTC », le tout additionné (3 chaises à 30 € = 90 € ;
+  // 0 pièce = 0 €). Les pièces réservées à un client sont déjà vendues : elles n'y sont pas. Coût et bénéfice portent sur les mêmes pièces.
+  const value = stockValue(shown);
+  const pricedPieces = shown.reduce((t, a) => t + (a.price > 0 ? sellable(a) : 0), 0);
+  const unpricedPieces = shown.reduce((t, a) => t + (a.price > 0 ? 0 : sellable(a)), 0);
   // Calculs sur les pièces en stock dont on connaît le prix de revient (achat + transport).
-  const costed = rows.filter((a) => unitCost(a) > 0);
+  const costed = shown.filter((a) => unitCost(a) > 0);
   const stockCost = costed.reduce((t, a) => t + unitCost(a) * sellable(a), 0);
   const profit = costed.reduce((t, a) => t + (articleMargin(a)?.amount ?? 0) * sellable(a), 0);
   const costedValue = costed.reduce((t, a) => t + (articleMargin(a)?.priceHt ?? 0) * sellable(a), 0);
-  const noCost = rows.length - costed.length;
+  const noCost = shown.length - costed.length;
+  const scope = filtering ? "Produits affichés seulement · " : "";
   const filters: [Only, string, number][] = [
     ["", "Tout", rows.length],
     ["stock", "En stock", inStock],
     ["rupture", "Rupture", rows.length - inStock],
     ["attente", "À réapprovisionner", toRestock],
     ["prix", "Sans prix de vente", noPrice],
-    ["achat", "Sans prix d'achat", noCost],
+    ["achat", "Sans prix d'achat", noCostAll],
   ];
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "name" && key !== "category" }));
   const togglePanel = (next: "create" | "import" | "audit" | "trash") => {
@@ -839,14 +847,14 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     <>
       {compact ? null : (
       <div className="mb-3 grid grid-cols-2 gap-2 max-lg:[&>*:last-child]:col-span-2 lg:grid-cols-5">
-        <Tile label="Produits" value={String(rows.length)} hint={`${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
-        <Tile label="Pièces" value={String(units + reserved)} hint={`${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${toRestock ? ` · ${toRestock} à réapprovisionner` : ""}`} />
+        <Tile label="Produits" value={String(shown.length)} hint={filtering ? `affichés, sur ${rows.length} produits` : `${categories.length} catégorie${categories.length > 1 ? "s" : ""}${suppliers.length ? ` · ${suppliers.length} fournisseur${suppliers.length > 1 ? "s" : ""}` : ""}`} />
+        <Tile label="Pièces" value={String(units + reserved)} hint={`${scope}${units} disponible${units > 1 ? "s" : ""} · ${reserved} réservée${reserved > 1 ? "s" : ""}${restockShown ? ` · ${restockShown} à réapprovisionner` : ""}`} />
         <Tile
-          label="Valeur"
+          label={filtering ? "Valeur (sélection)" : "Valeur"}
           value={eur(value)}
-          hint={`En stock × prix de vente TTC : ${pricedPieces} pièce${pricedPieces > 1 ? "s" : ""} comptée${pricedPieces > 1 ? "s" : ""}${unpricedPieces ? ` · ${unpricedPieces} pièce${unpricedPieces > 1 ? "s" : ""} sans prix de vente, comptée${unpricedPieces > 1 ? "s" : ""} pour 0 €` : ""}${reserved ? ` · les ${reserved} réservée${reserved > 1 ? "s" : ""} aux clients ne sont pas comptées` : ""}`}
+          hint={`${scope}Quantité en stock × prix de vente TTC, pour chaque article : ${pricedPieces} pièce${pricedPieces > 1 ? "s" : ""} comptée${pricedPieces > 1 ? "s" : ""}${unpricedPieces ? ` · ${unpricedPieces} pièce${unpricedPieces > 1 ? "s" : ""} sans prix de vente, comptée${unpricedPieces > 1 ? "s" : ""} pour 0 €` : ""}${reserved ? ` · les ${reserved} réservée${reserved > 1 ? "s" : ""} aux clients ne sont pas comptées` : ""}`}
         />
-        <Tile label="Coût" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? "coût de revient HT des pièces en stock" : "renseignez les prix d'achat"} />
+        <Tile label="Coût" value={costed.length ? eur(stockCost) : "—"} hint={costed.length ? `${scope}coût de revient HT des pièces en stock` : "renseignez les prix d'achat"} />
         <Tile
           label="Bénéfice"
           value={costed.length ? eur(profit) : "—"}

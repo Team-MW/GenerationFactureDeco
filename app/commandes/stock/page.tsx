@@ -1,3 +1,4 @@
+import AutoRefresh from "@/components/AutoRefresh";
 import { ArrivalsBanner } from "@/components/orders/ArrivalCheck";
 import StockGrid from "@/components/orders/StockGrid";
 import { parisToday } from "@/lib/orders/logic";
@@ -19,6 +20,8 @@ export default async function StockPage() {
   const rows = stockRows(db, pricing.transports);
   return (
     <>
+      {/* Les quantités saisies par un collègue (inventaire, ventes) apparaissent seules, avec la Valeur à jour. */}
+      <AutoRefresh seconds={10} />
       <PageHeader title="Stock" subtitle="Produits et quantités · une entrée de stock sert d'abord les commandes en attente" />
       <ArrivalsBanner transports={pricing.transports} rows={rows} today={parisToday()} />
       <StockGrid trash={trash} feesNote={false} rows={rows} photos={photos} costItems={pricing.costItems} transports={pricing.transports} pricing={pricing} charges={chargeRate(pricing, averageMonthlyRevenue(db.orders).average)} />

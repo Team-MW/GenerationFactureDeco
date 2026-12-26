@@ -577,6 +577,9 @@ Ce sont des choix, pas des erreurs. Ils sont à connaître avant d'interpréter 
 9. **Valeur du stock de l'onglet Stock** : `stockValue` (`lib/orders/stock.ts`) = pour chaque produit, colonne
    « En stock » × prix de vente **TTC**, additionné. Les pièces réservées à un client n'y sont pas (déjà vendues) ;
    un produit sans prix compte pour 0. Les tuiles Coût et Bénéfice de cet onglet portent sur les mêmes pièces.
+   Sans filtre ni recherche, les tuiles portent sur tout le stock ; avec un filtre (catégorie, « Canapés (tous) »,
+   fournisseur, recherche…), seulement sur les produits affichés (libellé « Valeur (sélection) »). Les pastilles
+   « En stock », « Rupture »… restent comptées sur tout le stock. La page se recharge toute seule toutes les 10 s.
    Les onglets Coûts et PVC, eux, comptent leur propre colonne « Pièces » (en stock + réservées) et donnent la
    valeur de vente **HT**. Les libellés le précisent.
 10. **Seuil de rentabilité d'un produit** (fiche produit) : nombre de pièces de ce seul produit dont la marge
