@@ -36,6 +36,15 @@ export default function PushReminder({ publicKey }: { publicKey: string }) {
   const [status, setStatus] = useState<Status>("chargement");
   const [endpoint, setEndpoint] = useState("");
   const [pending, start] = useTransition();
+  // Heure prévue de la notification d'essai qui suit l'activation (0 : aucune en attente).
+  const [testAt, setTestAt] = useState(0);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!testAt) return;
+    const timer = window.setInterval(() => (Date.now() > testAt + 30_000 ? setTestAt(0) : setTick((t) => t + 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [testAt]);
+  const waiting = testAt ? Math.max(0, Math.ceil((testAt - Date.now()) / 1000)) : -1;
 
   useEffect(() => {
     let alive = true;
@@ -73,9 +82,9 @@ export default function PushReminder({ publicKey }: { publicKey: string }) {
         if (!result.ok) return void toast(result.error, "error");
         setEndpoint(subscription.endpoint);
         setStatus("actif");
-        toast("Rappels activés sur ce téléphone");
-        // Une notification d'essai tout de suite : la personne voit que ça marche.
-        await testReminder(subscription.endpoint);
+        setTestAt(Date.now() + 60_000);
+        // La notification d'essai part une minute plus tard (app/api/rappels) : le temps de fermer l'application.
+        toast("Rappels activés. Une notification d'essai arrive dans 1 minute : vous pouvez fermer l'application.");
       } catch {
         toast("Ce téléphone n'a pas pu être abonné. Réessayez.", "error");
       }
@@ -121,6 +130,12 @@ export default function PushReminder({ publicKey }: { publicKey: string }) {
             <button type="button" data-activer-rappels disabled={pending} onClick={activate} className={`${buttonPrimary} mt-3 max-sm:w-full max-sm:justify-center`}>
               {pending ? <Loader2 size={16} className="animate-spin" /> : <Bell size={16} />} Activer les rappels
             </button>
+          ) : null}
+
+          {status === "actif" && waiting >= 0 ? (
+            <p data-essai-attendu className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+              {waiting > 0 ? `Notification d'essai dans ${waiting} s. Vous pouvez fermer l'application ou verrouiller le téléphone.` : "La notification d'essai arrive."}
+            </p>
           ) : null}
 
           {status === "actif" ? (

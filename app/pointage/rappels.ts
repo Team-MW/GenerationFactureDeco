@@ -6,6 +6,7 @@ import { accountKey } from "@/lib/actor";
 import { CLERK_ON } from "@/lib/clerk";
 import { currentActor } from "@/lib/journal";
 import type { Result } from "@/lib/orders/types";
+import { TEST_TEXT } from "@/lib/pointage-rappels";
 import { PUSH_ON, sendPush } from "@/lib/push";
 import { cleanDevice, getPushState, updatePushState } from "@/lib/push-store";
 import { StoreError } from "@/lib/supabase";
@@ -19,6 +20,8 @@ class UserError extends Error {}
 
 /** Téléphones gardés par compte : au-delà, les plus anciens sont oubliés. */
 const MAX_DEVICES = 4;
+/** Délai de la notification d'essai envoyée après l'activation. */
+const TEST_DELAY_MS = 60_000;
 
 async function run<T>(work: (who: string, name: string) => Promise<T>): Promise<Result<T>> {
   try {
@@ -49,6 +52,10 @@ export async function subscribeReminders(subscription: unknown) {
       const mine = others.filter((d) => d.who === who).sort((a, b) => a.at.localeCompare(b.at));
       const dropped = new Set(mine.slice(0, Math.max(0, mine.length - (MAX_DEVICES - 1))).map((d) => d.endpoint));
       state.devices = [...others.filter((d) => !dropped.has(d.endpoint)), { ...device, who, name, at: new Date().toISOString() }];
+      for (const endpoint of dropped) delete state.tests[endpoint];
+      // Notification d'essai une minute plus tard (envoyée par app/api/rappels) : le temps de fermer l'application
+      // et de voir arriver la notification comme un vrai rappel.
+      state.tests[device.endpoint] = new Date(Date.now() + TEST_DELAY_MS).toISOString();
       return true;
     });
     return true;
@@ -61,7 +68,9 @@ export async function unsubscribeReminders(endpoint: string) {
     await updatePushState((state) => {
       const before = state.devices.length;
       state.devices = state.devices.filter((d) => !(d.endpoint === endpoint && d.who === who));
-      return state.devices.length !== before;
+      if (state.devices.length === before) return false;
+      delete state.tests[endpoint];
+      return true;
     });
     return true;
   });
@@ -79,7 +88,7 @@ export async function testReminder(endpoint: string) {
   return run(async (who) => {
     const device = (await getPushState()).devices.find((d) => d.endpoint === endpoint && d.who === who);
     if (!device) throw new UserError("Ce téléphone n'est pas abonné. Activez d'abord les rappels.");
-    const answer = await sendPush(device, { title: "Pointage DECOSHOP", body: "C'est bon : vous recevrez ici un rappel pour pointer votre départ, à l'heure de fin prévue au planning.", url: "/pointage" });
+    const answer = await sendPush(device, TEST_TEXT);
     if (answer === "gone") {
       await updatePushState((state) => {
         state.devices = state.devices.filter((d) => d.endpoint !== endpoint);

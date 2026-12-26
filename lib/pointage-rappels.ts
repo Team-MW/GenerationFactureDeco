@@ -14,7 +14,7 @@ import { TIMED_KINDS, formatTime, timeToMinutes, type Employee, type ResolvedPla
 import { personOfAccount, type Account } from "./pointage-absences";
 import { parisDay, type Punch } from "./pointage";
 
-/** Minutes après l'heure de fin pendant lesquelles le rappel peut encore partir (la tâche passe toutes les 5 minutes). */
+/** Minutes après l'heure de fin pendant lesquelles le rappel peut encore partir (la tâche passe chaque minute). */
 export const REMIND_WINDOW = 30;
 /** Rappels envoyés gardés en mémoire ce nombre de jours, puis oubliés. */
 export const SENT_DAYS = 3;
@@ -73,6 +73,25 @@ export const reminderText = (due: Due) => ({
   body: `Votre journée se termine à ${formatTime(due.end)}. N'oubliez pas de pointer votre départ : scannez le QR code du magasin.`,
   url: "/pointage",
 });
+
+/** La notification d'essai, envoyée une minute après l'activation (ou tout de suite avec « Envoyer un essai »). */
+export const TEST_TEXT = {
+  title: "Pointage DECOSHOP",
+  body: "C'est bon : vous recevrez ici un rappel pour pointer votre départ, à l'heure de fin prévue sur votre planning.",
+  url: "/pointage",
+};
+
+/** Notifications d'essai à envoyer maintenant, et celles trop vieilles (plus de 10 minutes de retard) à oublier sans envoi. */
+export function testsDue(tests: Record<string, string>, now: number): { send: string[]; drop: string[] } {
+  const send: string[] = [];
+  const drop: string[] = [];
+  for (const [endpoint, at] of Object.entries(tests)) {
+    const time = Date.parse(at);
+    if (!Number.isFinite(time) || now - time > 10 * 60_000) drop.push(endpoint);
+    else if (time <= now) send.push(endpoint);
+  }
+  return { send, drop };
+}
 
 /** Rappels envoyés trop anciens : à oublier. */
 export function oldSent(sent: Record<string, string>, today: string): string[] {

@@ -3,7 +3,8 @@
  * « rappels_pointage » : { version, devices, sent }, ou dans data/rappels.json sans base (en mémoire sur un serveur sans disque).
  *
  *   - `devices` : un téléphone par entrée, avec le compte (sa clé, comme pour le pointage) qui l'a abonné ;
- *   - `sent`    : rappels déjà envoyés (« compte|jour » → instant), pour n'en envoyer qu'un par jour et par personne.
+ *   - `sent`    : rappels déjà envoyés (« compte|jour » → instant), pour n'en envoyer qu'un par jour et par personne ;
+ *   - `tests`   : notifications d'essai à envoyer (adresse du téléphone → instant prévu), une minute après l'activation.
  *
  * Toujours les vraies données, même en mode test : un téléphone est un vrai appareil, et les rappels portent sur le vrai planning.
  */
@@ -26,6 +27,7 @@ export interface PushState {
   version: number;
   devices: PushDevice[];
   sent: Record<string, string>;
+  tests: Record<string, string>;
 }
 
 const KEY = "rappels_pointage";
@@ -53,7 +55,9 @@ function tidy(value: Partial<PushState> | null): PushState {
   }
   const sent: Record<string, string> = {};
   if (value?.sent && typeof value.sent === "object") for (const [key, at] of Object.entries(value.sent)) if (typeof at === "string") sent[key] = at;
-  return { version: Number(value?.version) > 0 ? Number(value?.version) : 0, devices, sent };
+  const tests: Record<string, string> = {};
+  if (value?.tests && typeof value.tests === "object") for (const [endpoint, at] of Object.entries(value.tests)) if (typeof at === "string" && Number.isFinite(Date.parse(at))) tests[endpoint] = at;
+  return { version: Number(value?.version) > 0 ? Number(value?.version) : 0, devices, sent, tests };
 }
 
 async function read(): Promise<PushState> {
@@ -75,7 +79,7 @@ export const getPushState = read;
 export async function updatePushState(change: (state: PushState) => boolean): Promise<PushState> {
   for (let attempt = 0; attempt < 8; attempt++) {
     const current = await read();
-    const next: PushState = { ...current, devices: current.devices.map((d) => ({ ...d, keys: { ...d.keys } })), sent: { ...current.sent } };
+    const next: PushState = { ...current, devices: current.devices.map((d) => ({ ...d, keys: { ...d.keys } })), sent: { ...current.sent }, tests: { ...current.tests } };
     if (!change(next)) return current;
     next.version = current.version + 1;
     if (!USES_SUPABASE) {
