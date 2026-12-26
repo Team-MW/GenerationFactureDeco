@@ -14,6 +14,8 @@ function isPublic(pathname: string): boolean {
   if (PUBLIC_FILES.has(pathname)) return true;
   // Page de signature du bon de commande : ouverte au client, protégée par le jeton secret du lien.
   if (pathname.startsWith("/signer/") || pathname.startsWith("/api/signer/")) return true;
+  // Rappels de pointage : tâche de fond lancée par Vercel, protégée par son secret (CRON_SECRET).
+  if (pathname === "/api/rappels") return true;
   // Désinscription des e-mails du magasin : ouverte au client, protégée par le jeton du lien reçu.
   return pathname.startsWith("/desinscription/");
 }

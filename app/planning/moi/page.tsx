@@ -1,12 +1,14 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
+import PushReminder from "@/components/PushReminder";
 import { Card, PageHeader, buttonSecondary } from "@/components/ui";
 import { parisToday } from "@/lib/orders/logic";
 import { DAY_NAMES, DAY_SHORT, addDays, addMonths, endOfMonth, formatDuration, formatMonth, formatShort, formatTime, isISODate, makeResolver, rangeDays, startOfMonth, startOfWeek, weekday, type ResolvedPlan } from "@/lib/planning/logic";
 import { mySheet } from "@/lib/planning/mine";
 import { dayView, totalText, workedTotal } from "@/lib/planning/my-day";
 import { planningState } from "@/lib/planning/store";
+import { PUSH_ON, PUSH_PUBLIC_KEY } from "@/lib/push";
 import { currentAccess } from "@/lib/roles-server";
 
 export const dynamic = "force-dynamic";
@@ -188,6 +190,13 @@ export default async function MyPlanningPage({ searchParams }: { searchParams: P
       <p className="mt-1 text-xs text-slate-500">
         Ce planning est celui de {person.name}, tel que la Direction l&apos;a préparé : il se met à jour tout seul. Ce n&apos;est pas vous, ou un horaire est faux ? Prévenez la Direction.
       </p>
+
+      {/* Rappel de départ sur le téléphone, à l'heure de fin prévue ci-dessus (app/api/rappels). */}
+      {PUSH_ON ? (
+        <div className="mt-6 [&>*]:max-w-none">
+          <PushReminder publicKey={PUSH_PUBLIC_KEY} />
+        </div>
+      ) : null}
     </>
   );
 }

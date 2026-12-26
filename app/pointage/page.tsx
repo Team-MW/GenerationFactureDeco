@@ -1,9 +1,11 @@
 import PointageBoard from "@/components/PointageBoard";
+import PushReminder from "@/components/PushReminder";
 import SectionShell from "@/components/orders/SectionShell";
 import { PageHeader } from "@/components/ui";
 import { currentActor } from "@/lib/journal";
 import { monthOf, nextKind, parisDay, summarize, summarizeDay, weekStart, type PersonSummary } from "@/lib/pointage";
 import { getCode, getPunches } from "@/lib/pointage-store";
+import { PUSH_ON, PUSH_PUBLIC_KEY } from "@/lib/push";
 import { currentAccess } from "@/lib/roles-server";
 import { getSettings } from "@/lib/settings";
 
@@ -46,6 +48,12 @@ export default async function PointagePage({ searchParams }: { searchParams: Pro
         today={today}
         now={now}
       />
+      {/* Rappel de départ sur le téléphone, à l'heure de fin prévue au planning (app/api/rappels). */}
+      {PUSH_ON ? (
+        <div className="mt-5">
+          <PushReminder publicKey={PUSH_PUBLIC_KEY} />
+        </div>
+      ) : null}
     </SectionShell>
   );
 }
