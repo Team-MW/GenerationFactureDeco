@@ -1,6 +1,6 @@
 "use client";
 
-import { modelOf, modelTitle } from "@/lib/orders/models";
+import { categoryOptions, matchesCategory, modelOf, modelTitle } from "@/lib/orders/models";
 import { ArrowDown, ArrowUp, Check, ChevronsUpDown, Loader2, RotateCcw, Search, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -101,7 +101,7 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
       }
     };
     return computed
-      .filter(({ row }) => !category || row.category === category)
+      .filter(({ row }) => !category || matchesCategory(category, row.category))
       .filter((item) => !status || item.status === status)
       .filter(({ row }) => words.every((w) => normalize(`${modelTitle(row)} ${row.name} ${row.category} ${row.dimensions} ${row.color} ${row.reference} ${row.supplier}`).includes(w)))
       .sort((a, b) => {
@@ -210,9 +210,10 @@ export default function PvcTable({ rows, pricing, vatRate, averageRevenue, reven
             <div className="w-full sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">Toutes les catégories</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {categoryOptions(categories).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.sub ? "\u00a0\u00a0\u00a0↳ " : ""}
+                    {o.label}
                   </option>
                 ))}
               </select>

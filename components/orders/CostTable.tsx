@@ -1,6 +1,6 @@
 "use client";
 
-import { modelOf, modelTitle } from "@/lib/orders/models";
+import { categoryOptions, matchesCategory, modelOf, modelTitle } from "@/lib/orders/models";
 import { ArrowDown, ArrowUp, ChevronsUpDown, ListPlus, Loader2, PencilLine, Plus, Save, Search, Trash2, Truck, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { bulkUpdateArticles, saveCostItems, saveTransport, setArticleCost, setArticlePrice, type BulkField, type BulkMode, type CostField } from "@/app/commandes/actions";
@@ -248,7 +248,7 @@ export default function CostTable({ rows, vatRate, pricing, averageRevenue }: { 
       }
     };
     return computed
-      .filter(({ row }) => !category || row.category === category)
+      .filter(({ row }) => !category || matchesCategory(category, row.category))
       .filter(({ row }) => !supplier || row.supplier === supplier)
       .filter(({ row }) => !transportFilter || row.truckId === transportFilter)
       .filter((item) => (only === "chiffres" ? item.cost.total > 0 : only === "a-chiffrer" ? item.cost.total === 0 : only === "perte" ? Boolean(item.margin && item.margin.amount < 0) : true))
@@ -339,9 +339,10 @@ export default function CostTable({ rows, vatRate, pricing, averageRevenue }: { 
             <div className="w-full sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">Toutes les catégories</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {categoryOptions(categories).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.sub ? "\u00a0\u00a0\u00a0↳ " : ""}
+                    {o.label}
                   </option>
                 ))}
               </select>

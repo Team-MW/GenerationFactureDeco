@@ -92,6 +92,32 @@ export function kindOfCategory(category: string): string {
   return CATEGORY_KINDS.find(([pattern]) => pattern.test(key))?.[1] ?? capital(singular(category));
 }
 
+/**
+ * Filtre « Canapés » des listes du stock : un seul choix qui montre tous les canapés, qu'ils soient rangés en
+ * « Canapés », « Canapés d'angle » ou « Salons complets ». Pratique pour l'inventaire.
+ */
+export const SOFAS_FILTER = "groupe:canapes";
+export const isSofaCategory = (category: string) => kindOfCategory(category) === "Canapé";
+
+/** Le produit de cette catégorie passe-t-il le filtre choisi (une catégorie, ou le groupe « Canapés ») ? */
+export const matchesCategory = (filter: string, category: string) => (filter === SOFAS_FILTER ? isSofaCategory(category) : category === filter);
+
+/**
+ * Choix du filtre par catégorie, dans l'ordre alphabétique. Quand plusieurs catégories sont des canapés, elles sont
+ * précédées d'un choix « Canapés (tous) » qui les réunit, et affichées en retrait juste dessous.
+ */
+export function categoryOptions(categories: string[]): { value: string; label: string; sub: boolean }[] {
+  const sorted = [...categories].sort((a, b) => a.localeCompare(b, "fr"));
+  const sofas = sorted.filter(isSofaCategory);
+  if (sofas.length < 2) return sorted.map((c) => ({ value: c, label: c, sub: false }));
+  const others = sorted.filter((c) => !isSofaCategory(c));
+  const at = others.findIndex((c) => c.localeCompare("Canapés", "fr") > 0);
+  const group = [{ value: SOFAS_FILTER, label: "Canapés (tous)", sub: false }, ...sofas.map((c) => ({ value: c, label: c, sub: true }))];
+  const before = at === -1 ? others : others.slice(0, at);
+  const after = at === -1 ? [] : others.slice(at);
+  return [...before.map((c) => ({ value: c, label: c, sub: false })), ...group, ...after.map((c) => ({ value: c, label: c, sub: false }))];
+}
+
 /** Type annoncé au début du nom (« Table basse Romeo » → « Table basse »). Vide si le nom ne commence pas par un type. */
 export function kindFromName(name: string): string {
   const clean = name.trim().replace(/\s+/g, " ");

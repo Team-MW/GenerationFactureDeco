@@ -147,6 +147,16 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
     return () => window.clearInterval(timer);
   }, [now]);
 
+  // Le QR code de l'affiche ouvre « /pointage?c=… ». Le code est retiré de l'adresse dès l'ouverture : la page ne peut
+  // pas être gardée en favori, ni rouverte depuis l'historique, pour pointer sans être au magasin. Le bouton garde le
+  // code reçu le temps d'un pointage ; ensuite il faut rescanner l'affiche sur place.
+  const [held, setHeld] = useState(code);
+  // QR code scanné mais plus valable (affiche changée) : le message reste, même une fois l'adresse nettoyée.
+  const [badCode] = useState(scanned && !code);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("c")) router.replace("/pointage", { scroll: false });
+  }, [router]);
+
   const run = (action: () => Promise<Result<unknown>>, success: string) =>
     start(async () => {
       const result = await action();
@@ -176,12 +186,13 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
     // Préparé pendant le clic : sans cela le téléphone refuse le son qui suit.
     armSound();
     start(async () => {
-      const result = await punch(code);
+      const result = await punch(held);
       if (!result.ok) {
         beep("error");
         return void toast(result.error, "error");
       }
       beep("ok");
+      setHeld("");
       toast(result.data.kind === "in" ? `Arrivée pointée à ${result.data.time}. Bonne journée !` : `Départ pointé à ${result.data.time}. À bientôt !`);
       router.refresh();
     });
@@ -222,7 +233,7 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
           </p>
         </div>
 
-        {code ? (
+        {held ? (
           <button
             type="button"
             data-pointer={next}
@@ -247,10 +258,10 @@ export default function PointageBoard({ name, mine, next, code, scanned, directi
               <ScanLine size={22} />
               {next === "in" ? "Scanner pour pointer mon arrivée" : "Scanner pour pointer mon départ"}
             </button>
-          <div data-sans-code className={`mt-3 flex items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm ${scanned ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
+          <div data-sans-code className={`mt-3 flex items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm ${badCode ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
             <ScanLine size={20} className="mt-0.5 shrink-0" />
             <p>
-              {scanned ? "Ce QR code n'est plus valable. " : ""}
+              {badCode ? "Ce QR code n'est plus valable. " : ""}
               Pour pointer, appuyez sur le bouton puis scannez le QR code affiché au magasin : le pointage part tout seul, avec un bip.
             </p>
           </div>

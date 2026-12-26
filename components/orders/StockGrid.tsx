@@ -10,7 +10,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { parseProducts, productsToCsv, type ProductLine } from "@/lib/orders/csv";
 import { LOCATIONS, locationLabel, sizeText } from "@/lib/orders/logic";
-import { configSummary, groupModels, modelOf } from "@/lib/orders/models";
+import { categoryOptions, configSummary, groupModels, matchesCategory, modelOf } from "@/lib/orders/models";
 import type { PhotoIndex } from "@/lib/orders/photos";
 import type { TrashLine } from "@/lib/orders/trash";
 import { VAT_RATE, landedCost, margin as productMargin, profitability, proposePrice, transportPerUnit, type ChargeRate, type PriceProposal, type CostItem, type PricingSettings, type Transport } from "@/lib/orders/pricing";
@@ -768,7 +768,7 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
     // Chaque mot saisi doit se retrouver dans le nom, le type de meuble, la catégorie, les dimensions, le coloris ou la référence.
     const words = normalize(query.trim()).split(/\s+/).filter(Boolean);
     const filtered = rows
-      .filter((a) => !category || (category === NONE ? !a.category : a.category === category))
+      .filter((a) => !category || (category === NONE ? !a.category : matchesCategory(category, a.category)))
       .filter((a) => !supplier || (supplier === NONE ? !a.supplier : a.supplier === supplier))
       .filter((a) => !fabric || a.fabric === fabric)
       .filter((a) => !missing || !a[missing as MissingKey])
@@ -870,9 +870,10 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
             <div className="w-[calc(50%-0.25rem)] sm:w-52">
               <select className={inputClass} aria-label="Filtrer par catégorie" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">Toutes les catégories</option>
-                {categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c} ({rows.filter((a) => a.category === c).length})
+                {categoryOptions(categories).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.sub ? "\u00a0\u00a0\u00a0↳ " : ""}
+                    {o.label} ({rows.filter((a) => a.category && matchesCategory(o.value, a.category)).length})
                   </option>
                 ))}
                 {rows.some((a) => !a.category) ? <option value={NONE}>Sans catégorie ({rows.filter((a) => !a.category).length})</option> : null}
