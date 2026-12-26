@@ -57,6 +57,20 @@ remplace la semaine type, les périodes de présence et l'alternance : hors de c
 ne se répète. Un intérimaire n'a pas de pôle à choisir mais un rôle (`job` : « Travaux »…) ; il est rangé dans la section
 « Intérimaires », créée toute seule. Modifier un de ces jours depuis la semaine change directement la liste (`setShift` dans `actions.ts`).
 
+## « Mon planning » : chacun voit ses propres horaires
+
+`/planning/moi` est ouvert à tout compte connecté : la personne y voit ses horaires (semaine ou mois), et seulement les siens, en
+consultation seule. Le planning de toute l'équipe (`/planning`) reste à la Direction et aux comptes qui ont l'espace « Planning » ; un
+compte qui ne l'a pas et ouvre `/planning` arrive sur « Mon planning » (`proxy.ts`).
+
+- **Quel planning ?** Le lien compte ↔ personne est celui du pointage (`pointage_liens`). La Direction le choisit dans « Accès de
+  l'équipe », colonne « Fiche du planning » (`components/AccessBoard.tsx`), ou dans « Pointages et absences ». Tant que rien n'est
+  choisi, le prénom du compte suffit s'il désigne une seule personne du planning, sans le moindre doute (`personOfAccount` dans
+  `lib/pointage-absences.ts`) ; sinon la page dit de demander à la Direction. Pour la paie, en revanche, seul un lien choisi compte.
+- **Ce qui est montré.** `lib/planning/my-day.ts` : heures, pause, heures supplémentaires, repos, congé, maladie, école. Jamais les
+  étiquettes D / B ni les notes de la Direction. La page est calculée sur le serveur (`app/planning/moi/page.tsx`,
+  `lib/planning/mine.ts`) : rien des autres personnes n'est envoyé au navigateur.
+
 ## En direct sur la maquette 3D
 
 `/magasin` (bouton « En direct ») lit ce planning, sans jamais le modifier : `lib/magasin-equipe.ts` et `app/api/magasin/equipe/route.ts`.

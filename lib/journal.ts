@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { runAs, type Actor, type Note } from "./actor";
+import { accountName, runAs, type Actor, type Note } from "./actor";
 import { CLERK_ON } from "./clerk";
 import { currentScope } from "./orders/store";
 import type { Order } from "./orders/types";
@@ -72,7 +72,7 @@ export async function currentActor(): Promise<Actor> {
     if (known && Date.now() - known.at < 300_000) return known.actor;
     const user = await (await clerkClient()).users.getUser(userId);
     const email = user.primaryEmailAddress?.emailAddress ?? user.emailAddresses[0]?.emailAddress ?? "";
-    const name = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.username || email.split("@")[0] || "Compte sans nom";
+    const name = accountName(user.firstName, user.lastName, user.username, email);
     const actor = { name, email };
     cache.set(userId, { at: Date.now(), actor });
     return actor;

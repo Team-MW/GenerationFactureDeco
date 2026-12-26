@@ -1,7 +1,9 @@
+import { redirect } from "next/navigation";
 import JournalBoard from "@/components/JournalBoard";
 import { PageHeader } from "@/components/ui";
 import { journalSince } from "@/lib/journal";
 import { loadDb } from "@/lib/orders/store";
+import { currentAccess } from "@/lib/roles-server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Journal" };
@@ -16,6 +18,8 @@ const SHOWN = 4000;
  * (voir lib/roles.ts).
  */
 export default async function PlanningJournalPage({ searchParams }: { searchParams: Promise<{ jours?: string }> }) {
+  // Deuxième verrou, en plus du contrôle à l'entrée du site : le journal ne sort que pour la Direction.
+  if (!(await currentAccess()).all) redirect("/?refus=1");
   const wanted = Number((await searchParams).jours);
   const days = PERIODS.includes(wanted) ? wanted : 7;
   const db = await loadDb();

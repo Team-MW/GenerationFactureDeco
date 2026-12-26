@@ -5,7 +5,8 @@
  *   - "tout"                     → Direction : tout le logiciel, y compris les Paramètres et le réglage des accès ;
  *   - ["livreur", "sav"]         → seulement ces espaces ;
  *   - rien                       → aucun espace à lui.
- * Les « Numéros utiles » et le « Pointage » sont ouverts à tout compte connecté, quel que soit son accès : ils ne se règlent pas.
+ * Les « Numéros utiles », le « Pointage » et « Mon planning » (ses propres horaires) sont ouverts à tout compte connecté,
+ * quel que soit son accès : ils ne se règlent pas.
  *
  * Ce fichier ne contient que des règles, sans dépendance : il sert au contrôle à l'entrée du site (proxy.ts),
  * à l'accueil (tuiles affichées) et à la page de réglage des accès.
@@ -31,7 +32,7 @@ export const SECTIONS: { key: SectionKey; label: string; hint: string }[] = [
   { key: "clients", label: "Clients", hint: "Fiches clients, leur historique et la carte des clients" },
   { key: "stock", label: "Stock", hint: "Stock, arrivages, et aussi prix d'achat, marges et charges" },
   { key: "magasin", label: "Magasin en 3D", hint: "Plan du magasin et équipe en direct" },
-  { key: "planning", label: "Planning du personnel", hint: "Horaires de toute l'équipe et heures D / B" },
+  { key: "planning", label: "Planning du personnel", hint: "Horaires de toute l'équipe et heures D / B. Sans cette case, chacun ne voit que son propre planning" },
   { key: "magasinier", label: "Magasinier", hint: "Commandes à préparer" },
   { key: "livreur", label: "Livreur", hint: "Tournée du jour et confirmation des livraisons" },
   { key: "sav", label: "SAV", hint: "Demandes de service après-vente" },
@@ -73,6 +74,8 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/magasin", "magasin"],
   ["/api/magasin", "magasin"],
   ["/planning", "planning"],
+  // « Mon planning » : chacun y voit ses propres horaires, et seulement les siens. Ouvert à tout compte.
+  ["/planning/moi", "ouvert"],
   // Le tableau des accès est aussi rangé dans le planning, mais il reste réservé à la Direction.
   ["/planning/acces", "direction"],
   // Le journal (qui a fait quoi), rangé à côté des accès : Direction seulement, lui aussi.
@@ -92,10 +95,25 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
 
 const under = (pathname: string, prefix: string) => (prefix === "/" ? pathname === "/" : pathname === prefix || pathname.startsWith(`${prefix}/`));
 
+/**
+ * L'adresse telle que le site la lira : « /planning/%70ointages » vaut « /planning/pointages ». Sans cela, une lettre
+ * écrite en code dans l'adresse ferait passer une page réservée pour une page de l'espace d'à côté.
+ * Adresse illisible : null (rien n'est ouvert).
+ */
+function plainPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname).replace(/\/{2,}/g, "/");
+  } catch {
+    return null;
+  }
+}
+
 /** Ce qu'il faut pour ouvrir cette adresse : un espace, "ouvert" (tout compte) ou "direction". */
 export function requirementOf(pathname: string): SectionKey | "ouvert" | "direction" {
+  const path = plainPath(pathname);
+  if (path === null) return "direction";
   let best: (typeof RULES)[number] | null = null;
-  for (const rule of RULES) if (under(pathname, rule[0]) && (!best || rule[0].length > best[0].length)) best = rule;
+  for (const rule of RULES) if (under(path, rule[0]) && (!best || rule[0].length > best[0].length)) best = rule;
   return best ? best[1] : "direction";
 }
 

@@ -4,6 +4,7 @@ import { Check, Copy, Loader2, Lock, Minus, RefreshCw, Trash2, UserPlus, X } fro
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createUserAccount, deleteUserAccount, setUserAccess } from "@/app/parametres/acces/actions";
+import { linkAccounts } from "@/app/pointage/actions";
 import { toast } from "@/lib/client";
 import { PROFILES, SECTIONS, profileOf, writeAccess, type Access, type SectionKey } from "@/lib/roles";
 import { confirmDialog } from "./ConfirmDialog";
@@ -19,7 +20,22 @@ export interface Person {
   lastSignInAt: number | null;
   /** Le compte de la personne qui regarde la page. */
   me: boolean;
+  /** Clé du compte dans le pointage et le planning (son adresse, en minuscules). */
+  who: string;
+  /** Sa fiche du planning : celle dont il voit les horaires dans « Mon planning ». null : planning illisible. */
+  sheet: Sheet | null;
 }
+
+/**
+ * La fiche du planning d'un compte. `by` : "direction" = choisie ici ; "prenom" = reconnue toute seule d'après le
+ * prénom du compte ; "exclu" = noté « pas au planning » ; "aucun" = à choisir.
+ */
+export interface Sheet {
+  id: number;
+  by: "direction" | "prenom" | "exclu" | "aucun";
+  name: string;
+}
+type Team = { id: number; name: string }[] | null;
 
 const frDay = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" });
 
@@ -45,10 +61,27 @@ function Fixed({ on, title }: { on: boolean; title: string }) {
   );
 }
 
-function Row({ person }: { person: Person }) {
+function Row({ person, team }: { person: Person; team: Team }) {
   const router = useRouter();
   const [access, setAccess] = useState(person.access);
   const [pending, start] = useTransition();
+  // Fiche du planning : "auto" = rien de choisi (le prénom décide s'il n'y a aucun doute), "0" = pas au planning.
+  const sheet = person.sheet;
+  const savedSheet = !sheet ? "auto" : sheet.by === "direction" ? String(sheet.id) : sheet.by === "exclu" ? "0" : "auto";
+  const [pickedSheet, setPickedSheet] = useState<string | null>(null);
+  const sheetValue = pickedSheet ?? savedSheet;
+  const saveSheet = (value: string) => {
+    setPickedSheet(value);
+    start(async () => {
+      const result = await linkAccounts([{ who: person.who, employeeId: value === "auto" ? -1 : Number(value) }]);
+      if (!result.ok) {
+        setPickedSheet(null);
+        return void toast(result.error, "error");
+      }
+      toast(value === "auto" ? `Fiche du planning de ${person.name} : remise sur « automatique »` : value === "0" ? `${person.name} : noté « pas au planning »` : `${person.name} verra le planning de ${team?.find((one) => String(one.id) === value)?.name ?? "cette personne"}`);
+      router.refresh();
+    });
+  };
   const [removed, setRemoved] = useState(false);
   const profile = profileOf(access);
 
@@ -120,6 +153,29 @@ function Row({ person }: { person: Person }) {
           {profile === "perso" ? <option value="perso">Sur mesure</option> : null}
         </select>
       </td>
+      {team && sheet ? (
+        <td className="px-2 py-2">
+          <select
+            data-fiche-planning={sheetValue}
+            aria-label={`Fiche du planning de ${person.name}`}
+            title="Les horaires que cette personne voit dans « Mon planning »"
+            className={`${inputClass} min-w-[11rem] py-1.5 ${sheetValue === "auto" && sheet.by !== "prenom" && !access.all ? "border-amber-300 bg-amber-50 text-amber-900" : ""}`}
+            disabled={pending || !person.who}
+            value={sheetValue}
+            onChange={(event) => saveSheet(event.target.value)}
+          >
+            <option value="auto">{sheet.by === "prenom" && sheet.name ? `${sheet.name} (d'après le prénom)` : "À choisir"}</option>
+            {team.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+            {/* Fiche choisie puis retirée de la liste (personne désactivée) : elle reste lisible. */}
+            {sheet.by === "direction" && !team.some((one) => one.id === sheet.id) ? <option value={sheet.id}>{sheet.name || "Fiche retirée du planning"}</option> : null}
+            <option value="0">Pas au planning</option>
+          </select>
+        </td>
+      ) : null}
       {COLUMNS.map((key) => {
         if (key === "contacts")
           return (
@@ -317,7 +373,7 @@ function AddPerson() {
 }
 
 /** Réglage des accès : un tableau « qui a accès à quoi », une ligne par compte, une case à cliquer par espace. */
-export default function AccessBoard({ people }: { people: Person[] }) {
+export default function AccessBoard({ people, team }: { people: Person[]; team: Team }) {
   const direction = people.filter((p) => p.access.all).length;
   const none = people.filter((p) => !p.access.all && p.access.sections.length === 0).length;
   return (
@@ -363,7 +419,7 @@ export default function AccessBoard({ people }: { people: Person[] }) {
       <AddPerson />
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <table data-tableau-acces className="w-full min-w-[1040px] border-collapse text-sm">
+        <table data-tableau-acces className="w-full min-w-[1220px] border-collapse text-sm">
           <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <tr>
               <th scope="col" className="sticky left-0 z-[1] bg-slate-50 px-3 py-2.5 text-left font-medium shadow-[1px_0_0_#e2e8f0]">
@@ -372,6 +428,11 @@ export default function AccessBoard({ people }: { people: Person[] }) {
               <th scope="col" className="px-2 py-2.5 text-left font-medium">
                 Profil
               </th>
+              {team ? (
+                <th scope="col" title="Les horaires que la personne voit dans « Mon planning » : seulement les siens" className="px-2 py-2.5 text-left font-medium">
+                  Fiche du planning
+                </th>
+              ) : null}
               {COLUMNS.map((key) => (
                 <th key={key} scope="col" title={hintOf(key)} className="px-1 py-2.5 text-center text-[10px] font-medium leading-tight tracking-normal">
                   {labelOf(key)}
@@ -384,7 +445,7 @@ export default function AccessBoard({ people }: { people: Person[] }) {
           </thead>
           <tbody>
             {people.map((person) => (
-              <Row key={person.id} person={person} />
+              <Row key={person.id} person={person} team={team} />
             ))}
           </tbody>
         </table>
@@ -392,6 +453,12 @@ export default function AccessBoard({ people }: { people: Person[] }) {
       <p className="text-xs text-slate-500">
         À savoir : « Stock » montre aussi les prix d&apos;achat et les marges ; « Chiffre d&apos;affaires » ouvre aussi le cockpit des ventes.
       </p>
+      {team ? (
+        <p className="text-xs text-slate-500">
+          « Fiche du planning » : chaque personne voit ses propres horaires dans « Mon planning », et seulement les siens. Quand le prénom du compte est celui d&apos;une seule personne du planning, la fiche est
+          trouvée toute seule ; sinon, choisissez-la ici. La case « Planning » ouvre, elle, le planning de toute l&apos;équipe. Ce choix sert aussi à compter les pointages de la personne.
+        </p>
+      ) : null}
     </div>
   );
 }

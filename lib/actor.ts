@@ -51,3 +51,10 @@ export async function runAs<T>(actor: Actor, work: () => Promise<T>): Promise<{ 
   const data = await storage.run(context, work);
   return { data, notes: context.notes };
 }
+
+/** Clé d'un compte dans le pointage et le planning : son adresse e-mail, sinon son nom, en minuscules. */
+export const accountKey = (account: { name: string; email: string }) => (account.email || account.name).trim().toLowerCase();
+
+/** Nom d'un compte : prénom et nom, sinon son identifiant, sinon le début de son adresse. */
+export const accountName = (first: string | null, last: string | null, username: string | null, email: string) =>
+  [first, last].filter(Boolean).join(" ").trim() || username || email.split("@")[0] || "Compte sans nom";

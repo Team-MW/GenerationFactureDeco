@@ -128,7 +128,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Le SAV est rangé dans « Gestion commandes » (son menu) : il ne garde sa propre case que pour un compte qui a le
   // SAV sans les commandes, pour que personne ne le perde.
   const savInOrders = canOpen(access, "/commandes") && canOpen(access, "/sav");
-  const spaces = SPACES.filter(({ href }) => href !== "/pointage" && !(href === "/sav" && savInOrders) && canOpen(access, href)).map((space) =>
+  // Sans l'espace « Planning » (toute l'équipe), la case du planning ouvre « Mon planning » : ses propres horaires.
+  const ownPlanning = !canOpen(access, "/planning");
+  const spaces = SPACES.map((space) => (space.href === "/planning" && ownPlanning ? { ...space, href: "/planning/moi", title: "Mon planning", description: "Vos horaires de travail, semaine par semaine et mois par mois." } : space)).filter(({ href }) => href !== "/pointage" && !(href === "/sav" && savInOrders) && canOpen(access, href)).map((space) =>
     space.href === "/commandes" && savInOrders ? { ...space, description: "Bons de commande, planning des livraisons, SAV, stock et tableau des ventes." } : space,
   );
   const refused = (await searchParams).refus === "1";
@@ -201,7 +203,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         ) : null}
         {unset ? (
           <p data-aucun-acces className="mt-4 max-w-xl text-base leading-relaxed text-neutral-400">
-            Votre compte est bien connecté. Pour l&apos;instant, il n&apos;ouvre que les numéros utiles : demandez à la direction de régler votre accès.
+            Votre compte est bien connecté. Pour l&apos;instant, il n&apos;ouvre que votre planning, le pointage et les numéros utiles : demandez à la direction de régler votre accès.
           </p>
         ) : null}
 

@@ -254,7 +254,7 @@ export function dayReport({ date, plan, usual, pairing, today, tracked, closed =
     state: "repos",
     check: "",
     kind: plan.kind,
-    plannedLabel: plan.outside ? "Hors de ses dates de présence" : plannedText(plan),
+    plannedLabel: plan.outside ? "Hors de ses dates de présence" : shut ? `Magasin fermé (d'habitude ${plannedText(plan)})` : plannedText(plan),
     // Un jour noté fermé garde ses horaires : ils servent à proposer l'heure d'un départ oublié.
     start: expected || shut ? (plan.start ?? "") : "",
     end: expected || shut ? (plan.end ?? "") : "",
@@ -535,6 +535,29 @@ export function suggestLinks(accounts: Account[], employees: Pick<Employee, "id"
     if (candidates.filter((other) => other.possible.includes(ids[0])).length === 1) result.set(who, ids[0]);
   }
   return result;
+}
+
+/**
+ * À quelle fiche du planning appartient un compte, pour lui montrer SON planning (page « Mon planning ») :
+ *   - "direction" : la Direction a relié ce compte à cette personne ;
+ *   - "prenom"    : rien de choisi, mais le prénom du compte désigne une seule personne du planning, sans le moindre
+ *                   doute (les règles des propositions de lien, ci-dessus) ;
+ *   - "exclu"     : la Direction a noté que ce compte ne fait pas partie du planning ;
+ *   - "aucun"     : rien ne permet de le dire, la Direction doit choisir.
+ * `accounts` : tous les comptes de l'équipe, pour vérifier qu'un seul compte porte ce prénom ; null si la liste n'a
+ * pas pu être lue : seul un lien choisi par la Direction compte alors.
+ */
+export interface SheetOwner {
+  id: number;
+  by: "direction" | "prenom" | "exclu" | "aucun";
+}
+export function personOfAccount(account: Account, accounts: Account[] | null, employees: Pick<Employee, "id" | "name" | "active">[], links: Record<string, number>): SheetOwner {
+  const all = !accounts ? [account] : accounts.some((other) => other.who === account.who) ? accounts : [...accounts, account];
+  const linked = linkedAccounts(all, employees, links);
+  const chosen = linked.get(account.who);
+  if (chosen !== undefined) return chosen ? { id: chosen, by: "direction" } : { id: 0, by: "exclu" };
+  const guess = accounts ? suggestLinks(all, employees.filter((employee) => employee.active), linked).get(account.who) : undefined;
+  return guess ? { id: guess, by: "prenom" } : { id: 0, by: "aucun" };
 }
 
 /* ───────────────────────── Affichage ───────────────────────── */

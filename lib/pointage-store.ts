@@ -129,7 +129,12 @@ export interface PointageLinks {
 
 const START_MONTH = "2026-12";
 const linksKey = async () => `pointage_${(await currentScope()) === "test" ? "test_" : ""}liens`;
-const isDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+/** Un jour qui existe vraiment (« 2027-01-32 » est refusé : il ferait tomber les calculs de date). */
+const isDay = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T12:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+};
 const record = <T>(value: unknown, keep: (item: unknown) => item is T): Record<string, T> => {
   const result: Record<string, T> = {};
   if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) if (key && keep(item)) result[key] = item;
@@ -193,7 +198,7 @@ const monthsFrom = (first: string, last: string) => {
  * Les mois terminés ne sont lus qu'une fois : ensuite seul le mois en cours est relu. `currentMonth` : « AAAA-MM ».
  * Une panne à l'écriture ne bloque pas l'affichage : on renvoie ce qui a été calculé.
  */
-export async function syncPointageLinks(currentMonth: string, retry = true): Promise<PointageLinks> {
+export async function syncPointageLinks(currentMonth: string, attempt = 0): Promise<PointageLinks> {
   const state = await getPointageLinks();
   const first = state.scanned && state.scanned >= START_MONTH && state.scanned <= currentMonth ? state.scanned : START_MONTH;
   const punches = await getPunches(monthsFrom(first, currentMonth));
@@ -206,10 +211,14 @@ export async function syncPointageLinks(currentMonth: string, retry = true): Pro
     if (!since[punch.who] || day < since[punch.who]) since[punch.who] = day;
     if (punch.name) names[punch.who] = punch.name;
   }
+  let stale = false;
   const apply = (target: PointageLinks) => {
-    // Les mois relus dépendent du « scanned » lu au début. Si quelqu'un l'a changé entre-temps (un premier pointage
-    // retiré demande de tout relire), on n'écrit rien ici : on recommence avec les bons mois.
-    if (target !== state && target.scanned !== state.scanned) return false;
+    // Les mois relus dépendent des réglages lus au début. Si quelqu'un les a écrits entre-temps (un premier pointage
+    // retiré demande de tout relire), on n'écrit rien ici : on recommence avec les bons mois, deux fois au plus.
+    if (attempt < 2 && target !== state && target.version !== state.version) {
+      stale = true;
+      return false;
+    }
     let changed = target.scanned !== currentMonth;
     target.scanned = currentMonth;
     for (const [who, day] of Object.entries(since)) {
@@ -228,8 +237,7 @@ export async function syncPointageLinks(currentMonth: string, retry = true): Pro
   };
   try {
     const saved = await updatePointageLinks(apply);
-    if (retry && saved.scanned !== currentMonth) return syncPointageLinks(currentMonth, false);
-    return saved;
+    return stale ? syncPointageLinks(currentMonth, attempt + 1) : saved;
   } catch (error) {
     console.error("[pointage] premiers pointages non enregistrés", error);
     apply(state);
@@ -257,7 +265,9 @@ export async function noteFirstPunch(who: string, name: string, day: string): Pr
 export async function forgetFirstPunch(who: string, day: string): Promise<void> {
   try {
     await updatePointageLinks((state) => {
-      if (state.since[who] !== day) return false;
+      // Son premier pointage connu est plus ancien : rien ne change. Sinon (c'était lui, ou il n'est pas encore
+      // noté), on l'oublie et tout est relu : l'écriture prévient aussi un affichage en cours.
+      if (state.since[who] && state.since[who] < day) return false;
       delete state.since[who];
       state.scanned = "";
       return true;

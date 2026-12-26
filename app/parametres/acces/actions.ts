@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
 import { CLERK_ON } from "@/lib/clerk";
 import type { Result } from "@/lib/orders/types";
+import { forgetTeamAccounts } from "@/lib/planning/mine";
 import { PROFILES, readAccess, writeAccess } from "@/lib/roles";
 import { accessOfUser, forgetAccess } from "@/lib/roles-server";
 
@@ -27,6 +28,8 @@ async function directionOnly(userId?: unknown): Promise<{ me: string } | { error
 const MIN_PASSWORD = 15;
 
 const refresh = () => {
+  // Un compte créé ou supprimé change qui porte quel prénom : « Mon planning » relit la liste des comptes.
+  forgetTeamAccounts();
   revalidatePath("/parametres/acces");
   revalidatePath("/planning/acces");
 };

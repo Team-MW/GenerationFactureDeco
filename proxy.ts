@@ -26,6 +26,8 @@ function accessGate(access: Access, request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (canOpen(access, pathname)) return null;
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Vous n'avez pas accès à cette partie du logiciel." }, { status: 403 });
+  // Le planning de toute l'équipe est fermé à ce compte : il voit le sien.
+  if (pathname === "/planning") return NextResponse.redirect(new URL("/planning/moi", request.url));
   const home = new URL("/", request.url);
   home.searchParams.set("refus", "1");
   return NextResponse.redirect(home);

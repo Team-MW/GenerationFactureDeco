@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { ACCESS_COOKIE, accessPassword, accessToken } from "@/lib/access";
-import { note, type Actor } from "@/lib/actor";
+import { accountKey, note } from "@/lib/actor";
 import { CLERK_ON } from "@/lib/clerk";
 import { currentActor, tracked } from "@/lib/journal";
 import { currentScope } from "@/lib/orders/store";
@@ -41,7 +41,7 @@ async function run<T>(work: () => Promise<T>): Promise<Result<T>> {
 }
 
 /** Qui pointe : l'adresse du compte, sinon son nom. */
-const personKey = (actor: Actor) => (actor.email || actor.name).trim().toLowerCase();
+const personKey = accountKey;
 
 const id = () => randomUUID().replace(/-/g, "").slice(0, 12);
 
@@ -176,7 +176,7 @@ export async function linkAccounts(input: { who: string; employeeId: number }[])
     });
     for (const { who, employeeId } of wanted) {
       const person = employeeId > 0 ? (employees.find((employee) => employee.id === employeeId)?.name ?? "") : "";
-      note(employeeId === -1 ? "Compte de pointage délié" : employeeId === 0 ? "Compte de pointage noté « ne fait pas partie du planning »" : `Compte de pointage relié à ${person}`, state.names[who] || who, "/planning/pointages");
+      note(employeeId === -1 ? "Compte délié de sa fiche du planning" : employeeId === 0 ? "Compte noté « ne fait pas partie du planning »" : `Compte relié à la fiche du planning de ${person}`, state.names[who] || who, "/planning/pointages");
     }
     return undefined;
   });

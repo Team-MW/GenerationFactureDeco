@@ -1,7 +1,8 @@
+import { redirect } from "next/navigation";
 import PointageAbsences from "@/components/planning/PointageAbsences";
 import { PageHeader } from "@/components/ui";
 import { monthOf, parisDay } from "@/lib/pointage";
-import { absenceReport, withoutEmails } from "@/lib/pointage-report";
+import { absenceReport } from "@/lib/pointage-report";
 import { currentAccess } from "@/lib/roles-server";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ export const metadata = { title: "Pointages et absences" };
  */
 export default async function PointagesAbsencesPage({ searchParams }: { searchParams: Promise<{ mois?: string }> }) {
   const [{ mois }, access] = await Promise.all([searchParams, currentAccess()]);
+  // Deuxième verrou, en plus du contrôle à l'entrée du site : ces chiffres ne sortent que pour la Direction.
+  if (!access.all) redirect("/?refus=1");
   const now = Date.now();
   const currentMonth = monthOf(parisDay(now));
   // De la mise en service (décembre 2026) au mois en cours.
@@ -24,7 +27,7 @@ export default async function PointagesAbsencesPage({ searchParams }: { searchPa
       <div className="no-print">
         <PageHeader title="Pointages et absences" subtitle="Qui a pointé, et les heures d'absence de chacun dans le mois, pour préparer les salaires" />
       </div>
-      <PointageAbsences key={month} report={access.all ? report : withoutEmails(report)} direction={access.all} />
+      <PointageAbsences key={month} report={report} direction />
     </>
   );
 }

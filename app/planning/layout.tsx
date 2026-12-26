@@ -18,8 +18,10 @@ export default async function PlanningLayout({ children }: { children: React.Rea
     { href: "/planning/journal", label: "Journal", short: "Journal", icon: "journal" },
   ];
   const access = await currentAccess();
+  // Sans l'espace « Planning » (toute l'équipe), on ne voit que son propre planning.
+  const mine: NavItem[] = canOpen(access, "/planning") ? [] : [{ href: "/planning/moi", label: "Mon planning", short: "Mon planning", icon: "calendar" }];
   return (
-    <SectionShell companyName={(await getSettings()).companyName} section="Planning du personnel" wide nav={nav.filter(({ href }) => canOpen(access, href))}>
+    <SectionShell companyName={(await getSettings()).companyName} section="Planning du personnel" wide nav={[...mine, ...nav.filter(({ href }) => canOpen(access, href))]}>
       {children}
     </SectionShell>
   );

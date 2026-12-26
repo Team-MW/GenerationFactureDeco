@@ -289,15 +289,3 @@ export async function liveReport(month: string, now: number): Promise<AbsenceRep
     closure: null,
   };
 }
-
-/** Pour un compte qui n'est pas de la Direction : les adresses e-mail des comptes ne sortent pas du serveur. */
-export function withoutEmails(report: AbsenceReport): AbsenceReport {
-  const alias = new Map<string, string>();
-  const hide = (who: string) => alias.get(who) ?? alias.set(who, `compte-${alias.size + 1}`).get(who)!;
-  return {
-    ...report,
-    people: report.people.map((person) => ({ ...person, accounts: person.accounts.map((account) => ({ ...account, who: hide(account.who) })), days: person.days.map((day) => ({ ...day, punches: day.punches.map((punch) => ({ ...punch, who: hide(punch.who) })) })) })),
-    accounts: report.accounts.map((account) => ({ ...account, who: hide(account.who), name: account.name.includes("@") ? "Compte" : account.name })),
-    history: report.history.map((line) => ({ ...line, who: hide(line.who), account: line.account.includes("@") ? "Compte" : line.account })),
-  };
-}
