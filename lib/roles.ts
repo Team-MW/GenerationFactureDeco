@@ -85,6 +85,8 @@ const RULES: [string, SectionKey | "ouvert" | "direction"][] = [
   ["/api/planning", "planning"],
   ["/magasinier", "magasinier"],
   ["/livreur", "livreur"],
+  // Bons de livraison pour le livreur : il les imprime depuis sa tournée et son planning.
+  ["/api/livreur", "livreur"],
   ["/sav", "sav"],
   ["/lenbox", "lenbox"],
   ["/api/factures", "lenbox"],

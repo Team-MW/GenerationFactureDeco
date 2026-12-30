@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Hourglass, PackageOpen, PenLine } from "lucide-react";
-import { STAGE_STYLE, handover, hourLabel, isPickup, isStockComplete, orderStage, stageLabel } from "@/lib/orders/logic";
+import { STAGE_STYLE, handover, hourLabel, isPickup, isStockComplete, orderStage, stageLabel, takenAwayOf } from "@/lib/orders/logic";
 import type { Order, Slot } from "@/lib/orders/types";
 
 export const inputClass =
@@ -36,13 +36,18 @@ export function PreparedBadge({ order }: { order: Order }) {
   );
 }
 
-/** Commande remise en plusieurs fois : « Retiré en partie · 1/7 » tant qu'il reste des pièces à remettre. */
+/**
+ * Commande remise en plusieurs fois : « Retiré en partie · 1/7 » tant qu'il reste des pièces à remettre.
+ * Livraison : « Emporté en partie » quand le client a emporté un article au magasin (retrait direct).
+ */
 export function HandoverBadge({ order }: { order: Order }) {
   const state = handover(order);
   if (!state.partial) return null;
+  const away = isPickup(order) ? 0 : order.lines.reduce((sum, l) => sum + takenAwayOf(l), 0);
+  const word = isPickup(order) ? "Retiré" : away === state.handed ? "Emporté" : away === 0 ? "Livré" : "Remis";
   return (
     <span data-remise-partielle className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
-      <PackageOpen size={12} strokeWidth={2.2} /> {isPickup(order) ? "Retiré" : "Livré"} en partie · {state.handed}/{state.total}
+      <PackageOpen size={12} strokeWidth={2.2} /> {word} en partie · {state.handed}/{state.total}
     </span>
   );
 }

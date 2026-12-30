@@ -15,7 +15,7 @@ import SignPrompt from "@/components/orders/SignPrompt";
 import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
-import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, promoOf, signatureMatches } from "@/lib/orders/logic";
+import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, promoOf, signatureMatches, takenAwayOf } from "@/lib/orders/logic";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -47,7 +47,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   return (
     <>
       {/* Bon tout juste créé : on rappelle au vendeur de le faire signer avant que le client reparte. */}
-      {nouveau === "1" && order.status !== "cancelled" && !signature && order.signToken ? <SignPrompt number={order.number} customer={order.customer.name} href={`/signer/${order.signToken}`} /> : null}
+      {nouveau === "1" && order.status !== "cancelled" && !signature && order.signToken ? <SignPrompt number={order.number} customer={order.customer.name} href={`/signer/${order.signToken}`} bon={`/api/commandes/${order.id}/bl`} /> : null}
       <Link href="/commandes" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900">
         <ArrowLeft size={16} /> Toutes les commandes
       </Link>
@@ -107,14 +107,17 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               {order.lines.map((line) => {
                 // Remise en plusieurs fois : ce qui est déjà parti remplace l'état du stock.
                 const gone = order.status === "active" ? handedOf(line) : 0;
+                // Livraison : pièces emportées par le client au magasin (retrait direct), le reste est livré.
+                const away = order.status === "active" && !pickup ? takenAwayOf(line) : 0;
+                const goneWord = pickup ? "Retiré" : away === gone ? "Emporté" : away === 0 ? "Livré" : "Remis";
                 const stock =
                   order.status !== "active" ? null : gone >= line.quantity ? (
                     <span data-ligne-remise="tout" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
-                      <Check size={12} strokeWidth={2.5} /> {pickup ? "Retiré" : "Livré"}
+                      <Check size={12} strokeWidth={2.5} /> {goneWord}
                     </span>
                   ) : gone > 0 ? (
                     <span data-ligne-remise="partie" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
-                      <PackageOpen size={12} /> {pickup ? "Retiré" : "Livré"} {gone}/{line.quantity}
+                      <PackageOpen size={12} /> {goneWord} {gone}/{line.quantity}
                     </span>
                   ) : line.reserved ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">

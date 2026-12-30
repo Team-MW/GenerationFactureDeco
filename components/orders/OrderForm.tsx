@@ -116,6 +116,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const [pickupChoice, setPickupChoice] = useState<"tout" | "partie" | "plus_tard">("plus_tard");
   const immediate = mode === "retrait" && pickupChoice === "tout";
   const partial = mode === "retrait" && pickupChoice === "partie";
+  // Livraison : un article part tout de suite avec le client (retrait direct), le reste est livré.
+  const [takeNow, setTakeNow] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const byId = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
@@ -174,9 +176,13 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const afterDeposit = Math.max(0, Math.round((totals.total - Math.min(num(deposit), totals.total)) * 100) / 100);
   const floaValue = floaAmount.trim() === "" ? afterDeposit : Math.min(num(floaAmount), afterDeposit);
 
-  // Retrait d'une partie : pièces emportées tout de suite, sur le total des pièces du bon.
-  const takenNow = partial ? lines.reduce((sum, l) => sum + Math.min(l.quantity, l.now ?? 0), 0) : 0;
+  // Une partie part tout de suite (retrait d'une partie, ou retrait direct sur une livraison) : pièces emportées
+  // maintenant, sur le total des pièces du bon. Le retrait direct n'a de sens qu'à partir de 2 pièces.
   const piecesTotal = lines.reduce((sum, l) => sum + l.quantity, 0);
+  const direct = mode !== "retrait" && takeNow && piecesTotal >= 2;
+  const picking = partial || direct;
+  const nowOf = (l: FormLine) => (l.toOrder ? 0 : Math.min(l.quantity, l.now ?? 0));
+  const takenNow = picking ? lines.reduce((sum, l) => sum + nowOf(l), 0) : 0;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -187,6 +193,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
     const badPromo = lines.find((l) => l.promo && !(num(l.listPrice ?? "") > num(l.price)));
     if (badPromo) return toast(`Promotion sur « ${badPromo.name || "l'article"} » : le prix barré doit être plus haut que le prix de la promotion.`, "error");
     if (num(deposit) > 0 && !depositMethod) return toast("Indiquez comment l'acompte est payé : espèces, carte bancaire ou virement.", "error");
+    if (direct && takenNow >= piecesTotal) return toast("Le client emporte toute sa commande : choisissez « Retrait sur place » dans la livraison, plutôt qu'une livraison.", "error");
     const input: OrderInput = {
       shop: "toulouse",
       observations,
@@ -212,13 +219,17 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       slot: immediate ? "" : parseMoment(moment).slot,
       time: immediate ? "" : parseMoment(moment).time,
       immediatePickup: immediate,
-      pickedNow: partial ? lines.map((l, index) => ({ index, quantity: Math.min(l.quantity, l.now ?? 0) })).filter((entry) => entry.quantity > 0) : undefined,
+      pickedNow: picking ? lines.map((l, index) => ({ index, quantity: nowOf(l) })).filter((entry) => entry.quantity > 0) : undefined,
     };
     setSaving(true);
     const result = await createOrder(input);
     setSaving(false);
     if (!result.ok) return toast(result.error, "error");
-    toast(`${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${immediate ? " · retrait immédiat noté" : partial && takenNow > 0 ? ` · ${takenNow} pièce${takenNow > 1 ? "s" : ""} déjà retirée${takenNow > 1 ? "s" : ""}` : ""}`);
+    toast(
+      `${withInvoice ? "Bon de commande et facture créés" : "Bon de commande créé"}${
+        immediate ? " · retrait immédiat noté" : partial && takenNow > 0 ? ` · ${takenNow} pièce${takenNow > 1 ? "s" : ""} déjà retirée${takenNow > 1 ? "s" : ""}` : direct && takenNow > 0 ? ` · ${takenNow} pièce${takenNow > 1 ? "s" : ""} emportée${takenNow > 1 ? "s" : ""} tout de suite, le reste à livrer` : ""
+      }`,
+    );
     // « nouveau » : la page du bon rappelle alors de le faire signer au client.
     router.push(`/commandes/${result.data}?nouveau=1`);
   };
@@ -628,8 +639,27 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
               </p>
             ) : (
               <>
-            {partial ? (
-              <div data-retrait-partie className="mb-4 rounded-lg border border-slate-200">
+            {mode !== "retrait" && piecesTotal >= 2 ? (
+              <button
+                type="button"
+                role="switch"
+                data-retrait-direct
+                aria-checked={direct}
+                onClick={() => setTakeNow((on) => !on)}
+                className={`mb-4 flex w-full items-center gap-3 rounded-lg border px-3.5 py-3 text-left transition ${direct ? "border-black bg-black text-white" : "border-slate-200 bg-white text-slate-900 hover:border-slate-400"}`}
+              >
+                <ShoppingBag size={18} className="shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">Un article part tout de suite avec le client ?</span>
+                  <span className={`block text-xs ${direct ? "text-neutral-300" : "text-slate-500"}`}>Retrait direct : il l&apos;emporte maintenant, le reste lui est livré</span>
+                </span>
+                <span aria-hidden className={`relative h-6 w-10 shrink-0 rounded-full transition ${direct ? "bg-emerald-500" : "bg-slate-300"}`}>
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${direct ? "left-[18px]" : "left-0.5"}`} />
+                </span>
+              </button>
+            ) : null}
+            {picking ? (
+              <div data-retrait-partie={direct ? "livraison" : "retrait"} className="mb-4 rounded-lg border border-slate-200">
                 <p className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-900">
                   <PackageOpen size={16} className="shrink-0" /> Qu&apos;est-ce que le client emporte maintenant ?
                 </p>
@@ -638,7 +668,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                 ) : (
                   <ul className="divide-y divide-slate-100">
                     {lines.map((line) => {
-                      const take = Math.min(line.quantity, line.now ?? 0);
+                      const take = nowOf(line);
                       return (
                         <li key={line.key} data-retrait-ligne className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 ${take > 0 ? "bg-emerald-50/60" : ""}`}>
                           <div className="min-w-0 flex-1 basis-40">
@@ -647,7 +677,12 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                               {line.quantity} pièce{line.quantity > 1 ? "s" : ""} sur le bon
                             </div>
                           </div>
-                          {line.quantity === 1 ? (
+                          {line.toOrder ? (
+                            // À commander chez le fournisseur : l'article n'est pas là, il ne peut pas partir maintenant.
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                              <Hourglass size={12} /> À commander
+                            </span>
+                          ) : line.quantity === 1 ? (
                             <button
                               type="button"
                               role="checkbox"
@@ -680,12 +715,18 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                     })}
                   </ul>
                 )}
-                <p data-retrait-partie-bilan className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
-                  {takenNow === 0
-                    ? "Cochez ce qui part aujourd'hui : le reste sera à retirer plus tard."
-                    : takenNow >= piecesTotal
-                      ? "Tout part aujourd'hui : le bon sera créé déjà marqué « Retirée »."
-                      : `${takenNow} pièce${takenNow > 1 ? "s" : ""} sur ${piecesTotal} ${takenNow > 1 ? "partent" : "part"} aujourd'hui · reste ${piecesTotal - takenNow} à retirer plus tard. Vous pouvez programmer la date du reste ci-dessous.`}
+                <p data-retrait-partie-bilan className={`border-t border-slate-100 px-3 py-2 text-xs ${direct && takenNow >= piecesTotal ? "font-medium text-rose-700" : "text-slate-600"}`}>
+                  {direct
+                    ? takenNow === 0
+                      ? "Cochez ce que le client emporte maintenant : le reste lui sera livré."
+                      : takenNow >= piecesTotal
+                        ? "Le client emporte tout : choisissez plutôt « Retrait sur place » dans la livraison, plus haut."
+                        : `${takenNow} pièce${takenNow > 1 ? "s" : ""} sur ${piecesTotal} ${takenNow > 1 ? "partent" : "part"} avec le client · reste ${piecesTotal - takenNow} à livrer. Programmez la livraison du reste ci-dessous.`
+                    : takenNow === 0
+                      ? "Cochez ce qui part aujourd'hui : le reste sera à retirer plus tard."
+                      : takenNow >= piecesTotal
+                        ? "Tout part aujourd'hui : le bon sera créé déjà marqué « Retirée »."
+                        : `${takenNow} pièce${takenNow > 1 ? "s" : ""} sur ${piecesTotal} ${takenNow > 1 ? "partent" : "part"} aujourd'hui · reste ${piecesTotal - takenNow} à retirer plus tard. Vous pouvez programmer la date du reste ci-dessous.`}
                 </p>
               </div>
             ) : null}

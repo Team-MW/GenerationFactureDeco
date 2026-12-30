@@ -650,12 +650,12 @@ function ModelView({ list, editing, onEdit, categories, suppliers, transports, e
 }
 
 /** Tout le stock dans un seul grand tableau : recherche, filtres, tri, comptage, prix, ajout, import et export. */
-// Valeur du filtre « sans catégorie » / « sans fournisseur » (aucun vrai nom ne peut valoir ça).
+// Valeur du filtre « sans fournisseur » (aucun vrai nom ne peut valoir ça). Il n'y a pas de « sans catégorie » :
+// tout produit est rangé automatiquement (lib/orders/classify.ts).
 const NONE = "__aucun__";
 // Informations facultatives d'une fiche, qu'on peut laisser vides à la création puis retrouver ici pour les compléter.
 type MissingKey = "category" | "supplier" | "dimensions" | "color" | "fabric" | "colorCode" | "reference" | "location";
 const MISSING: [MissingKey, string][] = [
-  ["category", "Sans catégorie"],
   ["supplier", "Sans fournisseur"],
   ["dimensions", "Sans dimensions"],
   ["color", "Sans coloris"],
@@ -884,7 +884,6 @@ export default function StockGrid({ rows, costItems = [], transports = [], prici
                     {o.label} ({rows.filter((a) => a.category && matchesCategory(o.value, a.category)).length})
                   </option>
                 ))}
-                {rows.some((a) => !a.category) ? <option value={NONE}>Sans catégorie ({rows.filter((a) => !a.category).length})</option> : null}
               </select>
             </div>
           ) : null}

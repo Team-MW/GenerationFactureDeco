@@ -149,7 +149,7 @@ export default function ProductSheet({ row, pricing, vatRate, averageRevenue, tr
                   <input className={inputClass} value={form.name} onChange={set("name")} required />
                 </Field>
                 <Field label="Catégorie">
-                  <input className={inputClass} value={form.category} onChange={set("category")} />
+                  <input className={inputClass} value={form.category} onChange={set("category")} placeholder="Vide = rangée d'après le nom" />
                 </Field>
                 <Field label="Fournisseur">
                   <input className={inputClass} value={form.supplier} onChange={set("supplier")} />

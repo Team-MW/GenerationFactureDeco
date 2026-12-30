@@ -1,6 +1,6 @@
 import { dateLong, eur } from "../format";
 import type { Settings } from "../types";
-import { DELIVERY_MODES, PAYMENT_SENTENCE, fullAddress, hourLabel, isPickup, orderBalance, signatureMatches, windowLabel } from "./logic";
+import { DELIVERY_MODES, PAYMENT_SENTENCE, fullAddress, handedOf, hourLabel, isPickup, orderBalance, piecesText, signatureMatches, takenAwayOf, windowLabel } from "./logic";
 import type { Order } from "./types";
 
 /** Les trois messages envoyés au client autour d'une commande. */
@@ -39,6 +39,12 @@ function content(kind: EmailKind, order: Order, settings: Settings, signUrl: str
   const when = order.scheduledDate ? `${dateLong(order.scheduledDate)}${moment}` : "";
   const mode = DELIVERY_MODES[order.delivery.mode].label;
   const articles = order.lines.map((l) => `${l.quantity} × ${l.name}`).join(", ");
+  // Une partie est déjà partie (retrait direct au magasin, ou remise précédente) : la date ne concerne que le reste.
+  const gone = order.status === "active" ? piecesText(order.lines, handedOf) : "";
+  const goneWord = pickup ? "Déjà retiré" : order.lines.every((l) => takenAwayOf(l) === handedOf(l)) ? "Déjà emporté" : "Déjà remis";
+  const rest: [string, string][] = gone
+    ? [[pickup ? "À retirer" : "À livrer", piecesText(order.lines, (l) => l.quantity - handedOf(l))], [goneWord, gone]]
+    : [["Articles", articles]];
   const money: [string, string][] = [
     ["Total TTC", eur(balance.total)],
     ...(balance.paid > 0 ? ([["Déjà réglé", eur(balance.paid)]] as [string, string][]) : []),
@@ -75,7 +81,7 @@ function content(kind: EmailKind, order: Order, settings: Settings, signUrl: str
           balance.settled ? "" : `Il restera ${eur(balance.rest)} à régler ${pickup ? "au retrait" : "à la livraison"} (${PAYMENT_SENTENCE}).`,
           `Si cette date ne vous convient pas, merci de nous prévenir au plus tôt. ${question}`.trim(),
         ],
-        facts: [["Commande", order.number], [pickup ? "Retrait" : "Livraison", when], ...place, ["Articles", articles], ...money],
+        facts: [["Commande", order.number], [pickup ? "Retrait" : "Livraison", when], ...place, ...rest, ...money],
       };
     case "rappel":
       return {
@@ -88,7 +94,7 @@ function content(kind: EmailKind, order: Order, settings: Settings, signUrl: str
           balance.settled ? "" : `Montant à régler ${pickup ? "au retrait" : "à la livraison"} : ${eur(balance.rest)}.`,
           question,
         ],
-        facts: [[pickup ? "Retrait" : "Livraison", when], ...place, ["Articles", articles], ...(balance.settled ? [] : ([["Reste à payer", eur(balance.rest)]] as [string, string][]))],
+        facts: [[pickup ? "Retrait" : "Livraison", when], ...place, ...rest, ...(balance.settled ? [] : ([["Reste à payer", eur(balance.rest)]] as [string, string][]))],
       };
   }
 }

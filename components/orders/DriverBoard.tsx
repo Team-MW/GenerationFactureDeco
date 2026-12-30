@@ -4,12 +4,13 @@ import { Banknote, Check, ChevronLeft, ChevronRight, Loader2, MapPin, MessageSqu
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import PrintButton from "./PrintButton";
 import { addExtra, collectPayment, completeOrder, locateAddress, locateDeliveries } from "@/app/commandes/actions";
 import { completeSavVisit, failSavVisit, locateSavVisits } from "@/app/sav/actions";
 import { SAV_KINDS, savAddress, type SavTicket } from "@/lib/sav/types";
 import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
-import { DELIVERY_MODES, PAYMENT_METHODS, methodLabel, shopName, addDays, dayLabel, fullAddress, hourLabel, orderBalance, parisDate, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, PAYMENT_METHODS, methodLabel, shopName, addDays, dayLabel, fullAddress, handedOf, hourLabel, orderBalance, parisDate, piecesText, sortKey, takenAwayOf, timeLabel } from "@/lib/orders/logic";
 import { solveOpenPath, solveRoundTrip } from "@/lib/orders/tour";
 import type { Depot, Order, PaymentMethod } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
@@ -220,6 +221,9 @@ function CallButton({ name, phone }: { name: string; phone: string }) {
   );
 }
 
+/** Le bon d'une livraison, ouvert au livreur (app/api/livreur/bon). */
+const bonHref = (id: string) => `/api/livreur/bon/${encodeURIComponent(id)}`;
+
 function Stop({ order, index, next }: { order: Order; index: number; next: boolean }) {
   const { pending, run } = useAction();
   const done = order.status === "done";
@@ -260,27 +264,43 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
         </div>
       </div>
 
-      <ul className="mt-3 flex flex-col gap-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
-        {order.lines.map((line) => (
-          <li key={line.id} className="flex gap-2">
-            <span className="tabular font-semibold text-slate-900">{line.quantity} ×</span> {line.name}
-          </li>
-        ))}
+      {/* À livrer : seulement ce qui n'est pas déjà parti (retrait direct au magasin, ou livraison précédente). */}
+      <ul data-a-livrer className="mt-3 flex flex-col gap-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        {order.lines.map((line) => {
+          const left = done ? line.quantity : line.quantity - handedOf(line);
+          return left > 0 ? (
+            <li key={line.id} className="flex gap-2">
+              <span className="tabular font-semibold text-slate-900">{left} ×</span> {line.name}
+            </li>
+          ) : null;
+        })}
       </ul>
+      {!done && piecesText(order.lines, takenAwayOf) ? (
+        <p data-deja-emporte className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-900">
+          Déjà emporté par le client au magasin, ne pas livrer : {piecesText(order.lines, takenAwayOf)}
+        </p>
+      ) : null}
+      {!done && piecesText(order.lines, (l) => handedOf(l) - takenAwayOf(l)) ? (
+        <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-900">Déjà livré : {piecesText(order.lines, (l) => handedOf(l) - takenAwayOf(l))}</p>
+      ) : null}
       {order.customer.notes ? <p className="mt-2 text-sm text-slate-600">Note : {order.customer.notes}</p> : null}
       <Cashbox order={order} />
       {!order.geo && address ? <p className="mt-2 text-xs text-amber-800">Adresse non localisée sur la carte : corrigez-la dans la commande (« Modifier les coordonnées »). Waze la cherchera avec l'adresse écrite.</p> : null}
       {!order.prepared && !done ? <p className="mt-2 text-xs text-amber-800">Commande pas encore préparée par le magasin.</p> : null}
 
       {done ? (
-        <p className="mt-3 text-sm font-medium text-emerald-700">Livrée</p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-emerald-700">Livrée</p>
+          <PrintButton href={bonHref(order.id)} label="Imprimer le bon" className={buttonSecondary} title={`Imprimer le bon ${order.number}`} data-imprimer-bon={order.id} />
+        </div>
       ) : (
         <>
         <CallButton name={order.customer.name} phone={order.customer.phone} />
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir l'itinéraire vers ${order.customer.name} dans Waze`} className={`${buttonSecondary} justify-center`}>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <a href={waze} target="_blank" rel="noreferrer" aria-label={`Ouvrir l'itinéraire vers ${order.customer.name} dans Waze`} className={`${buttonSecondary} justify-center px-2`}>
             <Navigation size={16} /> Waze
           </a>
+          <PrintButton href={bonHref(order.id)} label="Imprimer" className={`${buttonSecondary} justify-center px-2`} title={`Imprimer le bon ${order.number}`} data-imprimer-bon={order.id} />
           <button
             type="button"
             disabled={pending}
@@ -291,7 +311,7 @@ function Stop({ order, index, next }: { order: Order; index: number; next: boole
                 confirmLabel: "Oui, livrée",
               }).then((ok) => ok && run(() => completeOrder(order.id), "Livraison confirmée"));
             }}
-            className={`${buttonPrimary} justify-center py-2.5`}
+            className={`${buttonPrimary} justify-center px-2 py-2.5`}
           >
             {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Livrée
           </button>
@@ -593,6 +613,16 @@ export default function DriverBoard({ date, today, orders, visits = [], depot: s
           <button type="button" onClick={() => go(today)} className={buttonSecondary}>
             Aujourd&apos;hui
           </button>
+        ) : null}
+        {orders.length > 0 ? (
+          // Tous les bons du jour dans un seul fichier, dans l'ordre de la tournée affichée.
+          <PrintButton
+            href={`/api/livreur/bons?date=${date}&ordre=${sorted.filter((stop) => stop.kind === "order").map((stop) => encodeURIComponent(stop.id)).join(",")}`}
+            label={`Imprimer les bons (${orders.length})`}
+            className={buttonSecondary}
+            title="Tous les bons de livraison du jour, à la suite, dans l'ordre de la tournée"
+            data-imprimer-bons={date}
+          />
         ) : null}
         <button type="button" onClick={optimize} disabled={busy || stops.length === 0} className={buttonPrimary}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Route size={16} />} Optimiser la tournée

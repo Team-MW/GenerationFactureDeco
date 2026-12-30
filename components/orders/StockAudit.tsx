@@ -141,7 +141,7 @@ export default function StockAudit({ rows, categories, onShow, onClose }: { rows
         ) : null}
 
         {report.uncategorized.length > 0 ? (
-          <Section id="sans-categorie" title="Sans catégorie" count={report.uncategorized.length} hint="Ces produits ne sont classés nulle part et leur nom ne dit pas où les ranger. Choisissez leur catégorie.">
+          <Section id="sans-categorie" title="Rangés dans « Divers »" count={report.uncategorized.length} hint="Le logiciel n'a pas su dire ce que sont ces produits d'après leur nom : il les a mis dans « Divers ». Choisissez leur vraie catégorie.">
             <Items
               items={report.uncategorized}
               onShow={onShow}

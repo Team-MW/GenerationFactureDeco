@@ -2,7 +2,7 @@ import { Document, Page, Path, StyleSheet, Svg, Text, View, renderToBuffer } fro
 import { dateFr } from "../format";
 import type { Settings } from "../types";
 import { CGV, TAGLINE } from "./cgv";
-import { DELIVERY_MODES, SHOPS, bonDate, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, promoOf, signatureMatches } from "./logic";
+import { DELIVERY_MODES, SHOPS, bonDate, floaOf, fullAddress, methodLabel, orderBalance, orderTotals, parisDate, printedLines, promoOf, signatureMatches, takenAwayOf } from "./logic";
 import type { Order } from "./types";
 
 /**
@@ -85,7 +85,8 @@ function Footer({ settings, accent }: { settings: Settings; accent: string }) {
 const signedAt = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(" ", " à ");
 
-function OrderDocument({ order, settings }: { order: Order; settings: Settings }) {
+/** Les deux pages d'un bon (recto : la commande ; verso : les CGV), à mettre dans un document. */
+function OrderPages({ order, settings }: { order: Order; settings: Settings }) {
   const accent = settings.accentColor;
   const blue = { color: accent };
   const border = { borderColor: accent };
@@ -102,7 +103,7 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
   const signature = order.signature && signatureMatches(order) ? order.signature : null;
 
   return (
-    <Document title={`Bon de commande ${order.number}`} author={settings.companyName}>
+    <>
       <Page size="A4" style={s.page}>
         <View style={s.top}>
           <View style={s.left}>
@@ -164,6 +165,14 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
                 <Text style={s.bold}>{line.name}</Text>
                 {line.reference ? <Text style={s.sub}>Réf. {line.reference}</Text> : null}
                 {promoOf(line) ? <Text style={[s.sub, s.bold]}>{`PROMOTION${line.quantity > 1 ? " PAR PIÈCE" : ""} : - ${money(promoOf(line)! - line.unitPrice)}`}</Text> : null}
+                {/* Livraison avec retrait direct : le livreur voit sur le bon ce que le client a déjà emporté. */}
+                {!pickup && takenAwayOf(line) > 0 ? (
+                  <Text style={[s.sub, s.bold]}>
+                    {takenAwayOf(line) >= line.quantity
+                      ? "EMPORTÉ PAR LE CLIENT AU MAGASIN · NE PAS LIVRER"
+                      : `DONT ${takenAwayOf(line)} EMPORTÉ${takenAwayOf(line) > 1 ? "S" : ""} PAR LE CLIENT AU MAGASIN · ${line.quantity - takenAwayOf(line)} À LIVRER`}
+                  </Text>
+                ) : null}
               </View>
               {/* Promotion : le prix normal barré, puis le prix vendu, comme sur le carnet. */}
               <View style={s.cUnit}>
@@ -281,12 +290,27 @@ function OrderDocument({ order, settings }: { order: Order; settings: Settings }
 
         <Footer settings={settings} accent={accent} />
       </Page>
-    </Document>
+    </>
   );
 }
 
 export function renderDeliveryNote(order: Order, settings: Settings): Promise<Buffer> {
-  return renderToBuffer(<OrderDocument order={order} settings={settings} />);
+  return renderToBuffer(
+    <Document title={`Bon de commande ${order.number}`} author={settings.companyName}>
+      <OrderPages order={order} settings={settings} />
+    </Document>,
+  );
+}
+
+/** Plusieurs bons dans un seul fichier, à la suite (chacun avec son verso) : la tournée d'un jour s'imprime en une fois. */
+export function renderDeliveryNotes(orders: Order[], settings: Settings, title: string): Promise<Buffer> {
+  return renderToBuffer(
+    <Document title={title} author={settings.companyName}>
+      {orders.map((order) => (
+        <OrderPages key={order.id} order={order} settings={settings} />
+      ))}
+    </Document>,
+  );
 }
 
 /* ───────────────────────── Facture ───────────────────────── */

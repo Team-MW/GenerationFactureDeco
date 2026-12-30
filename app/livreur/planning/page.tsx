@@ -1,6 +1,7 @@
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Truck, Wrench } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Printer, Truck, Wrench } from "lucide-react";
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
+import PrintButton from "@/components/orders/PrintButton";
 import SectionShell from "@/components/orders/SectionShell";
 import { Card, PageHeader, buttonSecondary } from "@/components/ui";
 import { MONTHS } from "@/lib/format";
@@ -18,7 +19,8 @@ export const metadata = { title: "Planning des livraisons" };
 
 /**
  * Vue d'ensemble pour les livreurs, en consultation seule : les livraisons de chaque jour (semaine ou mois) et,
- * sous la semaine, les horaires de l'équipe. Rien ne se modifie ici : un clic sur un jour ouvre sa tournée.
+ * sous la semaine, les horaires de l'équipe. Rien ne se modifie ici : un clic sur un jour ouvre sa tournée, un clic sur
+ * une livraison imprime son bon.
  * Les horaires viennent du planning du personnel, sans ses étiquettes comptables ni le motif des absences.
  */
 
@@ -40,33 +42,49 @@ interface Stop {
   city: string;
   sav: boolean;
   done: boolean;
+  /** Numéro du bon (livraisons seulement). */
+  number: string;
 }
 
 function stopsOf(date: string, orders: Order[], tickets: SavTicket[]): Stop[] {
   const stops: Stop[] = [];
   for (const o of orders) {
     if (o.scheduledDate !== date) continue;
-    stops.push({ id: o.id, order: o.time || (o.slot === "matin" ? "08:00" : o.slot === "apres-midi" ? "14:00" : "23:00"), when: o.time ? hourLabel(o.time) : SLOT_LABEL[o.slot], name: o.customer.name, city: o.customer.city, sav: false, done: o.status === "done" });
+    stops.push({ id: o.id, order: o.time || (o.slot === "matin" ? "08:00" : o.slot === "apres-midi" ? "14:00" : "23:00"), when: o.time ? hourLabel(o.time) : SLOT_LABEL[o.slot], name: o.customer.name, city: o.customer.city, sav: false, done: o.status === "done", number: o.number });
   }
   for (const t of tickets) {
     if (!inTour(t, date)) continue;
     const timed = /^\d{2}:\d{2}$/.test(t.visitMoment);
-    stops.push({ id: t.id, order: timed ? t.visitMoment : t.visitMoment === "matin" ? "08:00" : t.visitMoment === "apres-midi" ? "14:00" : "23:00", when: timed ? hourLabel(t.visitMoment) : t.visitMoment === "matin" ? "Matin" : t.visitMoment === "apres-midi" ? "Après-midi" : "Journée", name: t.customer.name, city: t.customer.city, sav: true, done: t.status === "terminee" });
+    stops.push({ id: t.id, order: timed ? t.visitMoment : t.visitMoment === "matin" ? "08:00" : t.visitMoment === "apres-midi" ? "14:00" : "23:00", when: timed ? hourLabel(t.visitMoment) : t.visitMoment === "matin" ? "Matin" : t.visitMoment === "apres-midi" ? "Après-midi" : "Journée", name: t.customer.name, city: t.customer.city, sav: true, done: t.status === "terminee", number: "" });
   }
   return stops.sort((a, b) => a.order.localeCompare(b.order) || a.name.localeCompare(b.name, "fr"));
 }
 
+/** Un arrêt. Une livraison est un bouton : un clic imprime son bon (sur téléphone, le bon s'ouvre, prêt à imprimer). */
 function StopLine({ stop, compact = false }: { stop: Stop; compact?: boolean }) {
-  return (
-    <li data-arret={stop.sav ? "sav" : "livraison"} className={`rounded-md border px-2 py-1.5 ${stop.done ? "border-emerald-200 bg-emerald-50" : stop.sav ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"}`}>
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+  const tone = stop.done ? "border-emerald-200 bg-emerald-50" : stop.sav ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white";
+  const body = (
+    <>
+      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
         {stop.sav ? <Wrench size={11} className="shrink-0" /> : null}
         <span className="tabular">{stop.when}</span>
         {stop.sav ? <span>· SAV</span> : null}
         {stop.done ? <Check size={12} className="ml-auto shrink-0 text-emerald-600" aria-label="Fait" /> : null}
-      </div>
-      <div className={`break-words font-medium text-slate-900 ${compact ? "text-xs" : "text-sm"}`}>{stop.name}</div>
-      {stop.city && !compact ? <div className="break-words text-xs text-slate-500">{stop.city}</div> : null}
+        {!stop.sav ? <Printer size={12} className={`${stop.done ? "" : "ml-auto"} shrink-0 text-slate-400 transition group-hover:text-slate-900`} aria-hidden /> : null}
+      </span>
+      <span className={`block break-words font-medium text-slate-900 ${compact ? "text-xs" : "text-sm"}`}>{stop.name}</span>
+      {stop.city && !compact ? <span className="block break-words text-xs text-slate-500">{stop.city}</span> : null}
+    </>
+  );
+  return (
+    <li data-arret={stop.sav ? "sav" : "livraison"}>
+      {stop.sav ? (
+        <div className={`rounded-md border px-2 py-1.5 ${tone}`}>{body}</div>
+      ) : (
+        <PrintButton href={`/api/livreur/bon/${encodeURIComponent(stop.id)}`} title={`Imprimer le bon ${stop.number} de ${stop.name}`} className={`group block w-full rounded-md border px-2 py-1.5 text-left transition hover:border-slate-400 hover:shadow-sm disabled:cursor-wait disabled:opacity-60 ${tone}`} data-imprimer-bon={stop.id}>
+          {body}
+        </PrintButton>
+      )}
     </li>
   );
 }
@@ -142,7 +160,7 @@ export default async function DriverPlanningPage({ searchParams }: { searchParam
       ]}
     >
       <AutoRefresh />
-      <PageHeader title="Planning" subtitle="Vue d'ensemble des livraisons et des horaires de l'équipe · un clic sur un jour ouvre sa tournée" />
+      <PageHeader title="Planning" subtitle="Vue d'ensemble des livraisons et des horaires de l'équipe · un clic sur un jour ouvre sa tournée, un clic sur une livraison imprime son bon" />
 
       <div data-planning-livreur={month ? "mois" : "semaine"} className="mb-4 flex flex-wrap items-center gap-2">
         <Link href={previous} aria-label={month ? "Mois précédent" : "Semaine précédente"} className={arrow}>
@@ -186,18 +204,23 @@ export default async function DriverPlanningPage({ searchParams }: { searchParam
                 const list = stops.get(date) ?? [];
                 const inMonth = date.slice(0, 7) === monthStart.slice(0, 7);
                 return (
-                  <Link key={date} href={`/livreur?date=${date}`} data-jour={date} className={`flex min-h-32 flex-col gap-1 border-b border-r border-slate-100 p-1.5 transition hover:bg-slate-50 ${inMonth ? "" : "bg-slate-50/60 opacity-60"} ${date === today ? "ring-2 ring-inset ring-black" : ""}`}>
-                    <span className="flex items-center justify-between">
+                  <div key={date} data-jour={date} className={`flex min-h-32 flex-col gap-1 border-b border-r border-slate-100 p-1.5 ${inMonth ? "" : "bg-slate-50/60 opacity-60"} ${date === today ? "ring-2 ring-inset ring-black" : ""}`}>
+                    {/* Le haut de la case ouvre la tournée du jour ; chaque livraison imprime son bon. */}
+                    <Link href={`/livreur?date=${date}`} title="Ouvrir la tournée de ce jour" className="-m-0.5 flex items-center justify-between rounded-md p-0.5 transition hover:bg-slate-100">
                       <span className={`tabular grid h-6 min-w-6 place-items-center rounded-full px-1 text-xs font-semibold ${date === today ? "bg-black text-white" : "text-slate-700"}`}>{dayNumber(date)}</span>
                       {list.length > 0 ? <span className="tabular rounded-full bg-slate-900 px-1.5 py-0.5 text-[11px] font-semibold text-white">{list.length}</span> : null}
-                    </span>
+                    </Link>
                     <ul className="grid gap-1">
                       {list.slice(0, 3).map((stop) => (
                         <StopLine key={stop.id} stop={stop} compact />
                       ))}
                     </ul>
-                    {list.length > 3 ? <span className="text-[11px] font-medium text-slate-500">+ {list.length - 3} autre{list.length - 3 > 1 ? "s" : ""}</span> : null}
-                  </Link>
+                    {list.length > 3 ? (
+                      <Link href={`/livreur?date=${date}`} className="text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:underline">
+                        + {list.length - 3} autre{list.length - 3 > 1 ? "s" : ""}
+                      </Link>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>

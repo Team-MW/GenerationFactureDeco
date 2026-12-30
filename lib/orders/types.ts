@@ -103,6 +103,11 @@ export interface OrderLine {
   reserved: boolean;
   /** Pièces de cette ligne déjà remises au client (retrait ou livraison en plusieurs fois). Absent = aucune. */
   handed?: number;
+  /**
+   * Livraison : parmi les pièces remises (`handed`), celles que le client a emportées lui-même au magasin (retrait
+   * direct), le reste de la commande étant livré. Absent = aucune.
+   */
+  takenAway?: number;
   /** Promotion sur cet article : prix normal à l'unité (TTC), imprimé barré à côté de `unitPrice`. Absent = pas de promotion. */
   listPrice?: number;
   /** true = à commander au fournisseur (case cochée sur le bon) : la ligne attend une arrivée et ne prend pas dans le stock déjà là. */
@@ -300,8 +305,9 @@ export interface OrderInput {
   /** Retrait immédiat : le client repart avec sa commande, le bon est créé déjà « retiré » (retrait sur place seulement). */
   immediatePickup?: boolean;
   /**
-   * Retrait d'une partie de la commande tout de suite : pour chaque article du formulaire (par sa position),
-   * le nombre de pièces que le client emporte maintenant. Le reste est à retirer plus tard.
+   * Une partie de la commande part tout de suite avec le client : pour chaque article du formulaire (par sa position),
+   * le nombre de pièces qu'il emporte maintenant. Retrait : le reste est à retirer plus tard. Livraison (retrait
+   * direct d'un article) : le reste est livré.
    */
   pickedNow?: { index: number; quantity: number }[];
   /** Paiement en plusieurs fois avec Floa : nombre de fois et montant financé. */

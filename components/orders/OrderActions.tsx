@@ -1,12 +1,12 @@
 "use client";
 
-import { Ban, CalendarClock, Check, Loader2, Minus, PackageCheck, PackageOpen, Pencil, Plus, Trash2, Undo2, Wallet } from "lucide-react";
+import { Ban, CalendarClock, Check, Loader2, Minus, PackageCheck, PackageOpen, Pencil, Plus, ShoppingBag, Trash2, Undo2, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, handOver, removeExtra, removePayment, resetHandover, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { toast } from "@/lib/client";
-import { FLOA_TIMES, PAYMENT_METHODS, floaOf, handedOf, handover, isPickup, isStockComplete, methodLabel, orderBalance } from "@/lib/orders/logic";
+import { FLOA_TIMES, PAYMENT_METHODS, floaOf, handedOf, handover, isPickup, isStockComplete, methodLabel, orderBalance, takenAwayOf } from "@/lib/orders/logic";
 import type { Order, Payment, PaymentMethod, Result } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
@@ -346,139 +346,207 @@ export function CancelControl({ order, full = false }: { order: Order; full?: bo
 }
 
 /**
- * Retrait (ou livraison) en plusieurs fois : on coche ce que le client emporte cette fois-ci, article par article.
+ * Remise en plusieurs fois : on coche ce qui part cette fois-ci, article par article.
+ *   - Retrait : ce que le client emporte ; le reste est à retirer plus tard.
+ *   - Livraison : soit un retrait direct (le client emporte lui-même un article au magasin, le reste est livré),
+ *     soit une livraison en plusieurs fois (une partie seulement est livrée).
  * Ce qui est déjà parti reste affiché ; quand tout est parti, le bon est clôturé tout seul.
  */
 export function HandoverControl({ order }: { order: Order }) {
   const { pending, run } = useAction();
-  const [open, setOpen] = useState(false);
+  // « magasin » : retrait direct sur une livraison ; « remise » : retrait ou livraison en plusieurs fois.
+  const [open, setOpen] = useState<null | "magasin" | "remise">(null);
   const [taking, setTaking] = useState<Record<string, number>>({});
   const state = handover(order);
   if (order.status !== "active" || state.total < 2) return null;
   const pickup = isPickup(order);
-  const done = pickup ? "retiré" : "livré";
+  const direct = open === "magasin" && !pickup;
+  const done = pickup || direct ? (direct ? "emporté" : "retiré") : "livré";
+  const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
   const rows = order.lines.map((line) => {
     const gone = handedOf(line);
+    const away = pickup ? 0 : takenAwayOf(line);
     const left = line.quantity - gone;
-    return { line, gone, left, take: Math.min(left, Math.max(0, taking[line.id] ?? 0)) };
+    return { line, gone, away, delivered: gone - away, left, take: Math.min(left, Math.max(0, taking[line.id] ?? 0)) };
   });
   const pieces = rows.reduce((sum, r) => sum + r.take, 0);
   const everything = pieces === state.rest;
   const set = (lineId: string, value: number) => setTaking((t) => ({ ...t, [lineId]: value }));
-  const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
+  const list = (count: (r: (typeof rows)[number]) => number) => rows.filter((r) => count(r) > 0).map((r) => `${count(r)} × ${r.line.name}`).join(", ");
+  const show = (mode: "magasin" | "remise") => {
+    setTaking({});
+    setOpen(mode);
+  };
   const save = () =>
     run(
       async () => {
-        const result = await handOver(order.id, rows.filter((r) => r.take > 0).map((r) => ({ lineId: r.line.id, quantity: r.take })));
+        const result = await handOver(order.id, rows.filter((r) => r.take > 0).map((r) => ({ lineId: r.line.id, quantity: r.take })), direct);
         if (result.ok) {
           setTaking({});
-          setOpen(false);
+          setOpen(null);
         }
         return result;
       },
-      everything ? (pickup ? "Commande retirée en entier" : "Commande livrée en entier") : `${pickup ? "Retrait" : "Livraison"} noté · reste ${plural(state.rest - pieces, "pièce")}`,
+      direct
+        ? everything
+          ? "Le client a tout emporté : bon clôturé"
+          : `Retrait direct noté · reste ${plural(state.rest - pieces, "pièce")} à livrer`
+        : everything
+          ? pickup
+            ? "Commande retirée en entier"
+            : "Commande livrée en entier"
+          : `${pickup ? "Retrait" : "Livraison"} noté · reste ${plural(state.rest - pieces, "pièce")}`,
     );
   const undo = async (lineId: string, name: string, gone: number) => {
     const sure = await confirmDialog({
       title: `Corriger « ${name} » ?`,
-      message: `${plural(gone, "pièce")} ${gone > 1 ? "sont notées" : "est notée"} ${done}${gone > 1 ? "es" : "e"}. Si c'est une erreur, cette ligne repart à zéro.`,
+      message: `${plural(gone, "pièce")} ${gone > 1 ? "sont notées" : "est notée"} ${pickup ? `retirée${gone > 1 ? "s" : ""}` : `remise${gone > 1 ? "s" : ""} au client`}. Si c'est une erreur, cette ligne repart à zéro.`,
       confirmLabel: "Remettre à zéro",
       tone: "danger",
     });
     if (sure) run(() => resetHandover(order.id, lineId), "Ligne remise à zéro");
   };
+  /** État d'une ligne déjà partie en entier : « Emporté », « Livré », « Retiré » ou « Remis » (un peu des deux). */
+  const goneLabel = (r: (typeof rows)[number]) => (pickup ? "Retiré" : r.away === r.gone ? "Emporté" : r.away === 0 ? "Livré" : "Remis");
+  const dashed = "flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 px-3.5 py-2.5 text-center text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50";
 
   if (!open) {
-    return state.partial ? (
-      <div data-remise className="rounded-lg border border-indigo-200 bg-indigo-50 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-sm font-semibold text-indigo-900">
-            <PackageOpen size={16} className="shrink-0" /> {pickup ? "Retiré" : "Livré"} en partie : {plural(state.handed, "pièce")} sur {state.total}
-          </p>
-          <button type="button" data-ouvrir-remise onClick={() => setOpen(true)} className={`${buttonSecondary} justify-center`}>
-            {pickup ? "Noter un autre retrait" : "Noter une autre livraison"}
-          </button>
+    if (state.partial) {
+      const away = list((r) => r.away);
+      const delivered = list((r) => r.delivered);
+      return (
+        <div data-remise className="rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-sm font-semibold text-indigo-900">
+              <PackageOpen size={16} className="shrink-0" /> {pickup ? "Retiré" : away && !delivered ? "Emporté" : delivered && !away ? "Livré" : "Remis"} en partie : {plural(state.handed, "pièce")} sur {state.total}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {pickup ? null : (
+                <button type="button" data-ouvrir-remise="magasin" onClick={() => show("magasin")} className={`${buttonSecondary} justify-center`}>
+                  <ShoppingBag size={16} className="shrink-0" /> Retrait direct
+                </button>
+              )}
+              <button type="button" data-ouvrir-remise="remise" onClick={() => show("remise")} className={`${buttonSecondary} justify-center`}>
+                {pickup ? "Noter un autre retrait" : "Noter une livraison"}
+              </button>
+            </div>
+          </div>
+          <div className="mt-1.5 flex flex-col gap-0.5 text-sm text-indigo-900">
+            {!pickup && away ? <p data-remise-emporte>Emporté par le client au magasin : {away}</p> : null}
+            {!pickup && delivered ? <p>Déjà livré : {delivered}</p> : null}
+            <p data-remise-reste>
+              Reste à {pickup ? "retirer" : "livrer"} : {list((r) => r.left)}
+            </p>
+          </div>
         </div>
-        <p className="mt-1.5 text-sm text-indigo-900">
-          Reste à {pickup ? "retirer" : "livrer"} : {rows.filter((r) => r.left > 0).map((r) => `${r.left} × ${r.line.name}`).join(", ")}
-        </p>
-      </div>
-    ) : (
-      <button type="button" data-ouvrir-remise onClick={() => setOpen(true)} className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50">
-        <PackageOpen size={16} className="shrink-0" /> {pickup ? "Le client n'emporte qu'une partie ? Retrait en plusieurs fois" : "Une partie seulement est livrée ? Livraison en plusieurs fois"}
+      );
+    }
+    return pickup ? (
+      <button type="button" data-ouvrir-remise="remise" onClick={() => show("remise")} className={dashed}>
+        <PackageOpen size={16} className="shrink-0" /> Le client n&apos;emporte qu&apos;une partie ? Retrait en plusieurs fois
       </button>
+    ) : (
+      <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
+        <button type="button" data-ouvrir-remise="magasin" onClick={() => show("magasin")} className={dashed}>
+          <ShoppingBag size={16} className="shrink-0" /> Un article part tout de suite ? Retrait direct
+        </button>
+        <button type="button" data-ouvrir-remise="remise" onClick={() => show("remise")} className={dashed}>
+          <PackageOpen size={16} className="shrink-0" /> Livraison en plusieurs fois
+        </button>
+      </div>
     );
   }
 
   return (
-    <div data-remise className="rounded-lg border border-slate-200">
+    <div data-remise data-remise-mode={direct ? "magasin" : "remise"} className="rounded-lg border border-slate-200">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <PackageOpen size={16} className="shrink-0" /> {pickup ? "Qu'est-ce que le client emporte ?" : "Qu'est-ce qui est livré ?"}
-        </p>
-        <button type="button" data-remise-tout onClick={() => setTaking(Object.fromEntries(rows.map((r) => [r.line.id, r.left])))} className="text-xs font-medium text-slate-900 underline underline-offset-4">
-          Tout le reste
-        </button>
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            {direct ? <ShoppingBag size={16} className="shrink-0" /> : <PackageOpen size={16} className="shrink-0" />}
+            {direct ? "Qu'est-ce que le client emporte maintenant ?" : pickup ? "Qu'est-ce que le client emporte ?" : "Qu'est-ce qui est livré ?"}
+          </p>
+          {direct ? <p className="mt-0.5 text-xs text-slate-500">Retrait direct : il part avec ces articles, le reste lui sera livré.</p> : null}
+        </div>
+        {direct ? null : (
+          <button type="button" data-remise-tout onClick={() => setTaking(Object.fromEntries(rows.map((r) => [r.line.id, r.left])))} className="text-xs font-medium text-slate-900 underline underline-offset-4">
+            Tout le reste
+          </button>
+        )}
       </div>
       <ul className="divide-y divide-slate-100">
-        {rows.map(({ line, gone, left, take }) => (
-          <li key={line.id} data-remise-ligne className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 ${take > 0 ? "bg-emerald-50/60" : ""}`}>
-            <div className="min-w-0 flex-1 basis-40">
-              <div className="break-words text-sm font-medium text-slate-900">{line.name}</div>
-              <div className="text-xs text-slate-500">
-                {plural(line.quantity, "pièce")}
-                {gone > 0 ? ` · ${gone} déjà ${done}${gone > 1 ? "es" : "e"}` : ""}
-                {gone > 0 ? (
-                  <>
-                    {" · "}
-                    <button type="button" data-remise-corriger disabled={pending} onClick={() => undo(line.id, line.name, gone)} className="font-medium text-slate-700 underline underline-offset-2">
-                      Corriger
-                    </button>
-                  </>
-                ) : null}
+        {rows.map((row) => {
+          const { line, gone, away, delivered, left, take } = row;
+          return (
+            <li key={line.id} data-remise-ligne className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 ${take > 0 ? "bg-emerald-50/60" : ""}`}>
+              <div className="min-w-0 flex-1 basis-40">
+                <div className="break-words text-sm font-medium text-slate-900">{line.name}</div>
+                <div className="text-xs text-slate-500">
+                  {plural(line.quantity, "pièce")}
+                  {pickup && gone > 0 ? ` · ${gone} déjà retiré${gone > 1 ? "es" : "e"}` : ""}
+                  {away > 0 ? ` · ${away} emporté${away > 1 ? "es" : "e"} au magasin` : ""}
+                  {!pickup && delivered > 0 ? ` · ${delivered} déjà livré${delivered > 1 ? "es" : "e"}` : ""}
+                  {gone > 0 ? (
+                    <>
+                      {" · "}
+                      <button type="button" data-remise-corriger disabled={pending} onClick={() => undo(line.id, line.name, gone)} className="font-medium text-slate-700 underline underline-offset-2">
+                        Corriger
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </div>
-            </div>
-            {left === 0 ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
-                <Check size={12} strokeWidth={2.5} /> {pickup ? "Retiré" : "Livré"}
-              </span>
-            ) : left === 1 ? (
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={take === 1}
-                aria-label={`${line.name} : ${pickup ? "emporté" : "livré"} maintenant`}
-                onClick={() => set(line.id, take === 1 ? 0 : 1)}
-                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition ${take === 1 ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
-              >
-                <span className={`grid h-4 w-4 place-items-center rounded border ${take === 1 ? "border-white bg-white text-emerald-700" : "border-slate-400"}`}>{take === 1 ? <Check size={12} strokeWidth={3} /> : null}</span>
-                {pickup ? "Emporté" : "Livré"}
-              </button>
-            ) : (
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" aria-label={`Moins de ${line.name}`} disabled={take === 0} onClick={() => set(line.id, take - 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
-                  <Minus size={16} />
-                </button>
-                <span className="tabular w-14 text-center text-sm font-semibold text-slate-900" aria-live="polite">
-                  {take} <span className="font-normal text-slate-400">/ {left}</span>
+              {left === 0 ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">
+                  <Check size={12} strokeWidth={2.5} /> {goneLabel(row)}
                 </span>
-                <button type="button" aria-label={`Plus de ${line.name}`} disabled={take >= left} onClick={() => set(line.id, take + 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
-                  <Plus size={16} />
+              ) : left === 1 ? (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={take === 1}
+                  aria-label={`${line.name} : ${pickup || direct ? "emporté" : "livré"} maintenant`}
+                  onClick={() => set(line.id, take === 1 ? 0 : 1)}
+                  className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition ${take === 1 ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
+                >
+                  <span className={`grid h-4 w-4 place-items-center rounded border ${take === 1 ? "border-white bg-white text-emerald-700" : "border-slate-400"}`}>{take === 1 ? <Check size={12} strokeWidth={3} /> : null}</span>
+                  {pickup || direct ? "Emporté" : "Livré"}
                 </button>
-                <button type="button" onClick={() => set(line.id, left)} className="ml-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 underline underline-offset-2">
-                  Tout
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
+              ) : (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button type="button" aria-label={`Moins de ${line.name}`} disabled={take === 0} onClick={() => set(line.id, take - 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                    <Minus size={16} />
+                  </button>
+                  <span className="tabular w-14 text-center text-sm font-semibold text-slate-900" aria-live="polite">
+                    {take} <span className="font-normal text-slate-400">/ {left}</span>
+                  </span>
+                  <button type="button" aria-label={`Plus de ${line.name}`} disabled={take >= left} onClick={() => set(line.id, take + 1)} className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-700 disabled:opacity-40">
+                    <Plus size={16} />
+                  </button>
+                  <button type="button" onClick={() => set(line.id, left)} className="ml-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-700 underline underline-offset-2">
+                    Tout
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2.5">
         <button type="button" data-remise-enregistrer disabled={pending || pieces === 0} onClick={save} className={`${buttonPrimary} flex-1 justify-center sm:flex-none`}>
           {pending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-          {pieces === 0 ? (pickup ? "Noter le retrait" : "Noter la livraison") : everything ? `Tout est ${done} : clôturer le bon` : `Noter ${plural(pieces, "pièce")} ${done}${pieces > 1 ? "es" : "e"}`}
+          {pieces === 0
+            ? direct
+              ? "Noter le retrait direct"
+              : pickup
+                ? "Noter le retrait"
+                : "Noter la livraison"
+            : everything
+              ? direct
+                ? "Le client emporte tout : clôturer le bon"
+                : `Tout est ${done} : clôturer le bon`
+              : `Noter ${plural(pieces, "pièce")} ${done}${pieces > 1 ? "es" : "e"}`}
         </button>
-        <button type="button" disabled={pending} onClick={() => setOpen(false)} className={buttonSecondary}>
+        <button type="button" disabled={pending} onClick={() => setOpen(null)} className={buttonSecondary}>
           Fermer
         </button>
         {pieces > 0 && !everything ? <span className="text-xs text-slate-500">Il restera {plural(state.rest - pieces, "pièce")} à {pickup ? "retirer" : "livrer"}.</span> : null}

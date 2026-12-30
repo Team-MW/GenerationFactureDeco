@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
-import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, handedOf, handover, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime } from "@/lib/orders/logic";
+import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, handedOf, handover, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime, takenAwayOf } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeSize, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate, removeArticle } from "@/lib/orders/store";
@@ -940,18 +940,29 @@ export async function createOrder(input: OrderInput) {
         if (order.invoice) order.invoice.at = new Date(`${bonDate}T12:00:00+01:00`).toISOString();
         log(order, `Ancienne fiche saisie après coup : bon${order.invoice ? " et facture" : ""} daté${order.invoice ? "s" : ""} du ${frDate(bonDate)}`);
       }
-      // Retrait d'une partie tout de suite : les pièces emportées sont notées ligne par ligne, le reste est à retirer plus tard.
+      // Une partie part tout de suite avec le client : les pièces emportées sont notées ligne par ligne.
+      // Retrait : le reste est à retirer plus tard. Livraison (retrait direct d'un article) : le reste est livré.
       let everything = Boolean(input.immediatePickup);
-      if (!everything && isPickup(order) && Array.isArray(input.pickedNow)) {
+      if (!everything && Array.isArray(input.pickedNow) && input.pickedNow.length > 0) {
+        const pickup = isPickup(order);
         for (const entry of input.pickedNow) {
           const line = order.lines[Math.floor(Number(entry?.index))];
           const quantity = Math.floor(Number(entry?.quantity));
-          if (!line || !Number.isFinite(quantity) || quantity <= 0) continue;
+          // Un article à commander chez le fournisseur n'est pas là : il ne peut pas partir tout de suite.
+          if (!line || line.toOrder || !Number.isFinite(quantity) || quantity <= 0) continue;
           line.handed = Math.min(line.quantity, quantity);
+          if (!pickup) line.takenAway = line.handed;
         }
         const state = handover(order);
-        if (state.handed > 0 && state.rest === 0) everything = true;
-        else if (state.handed > 0) log(order, `Retrait d'une partie à la commande : ${handedText(order.lines, (l) => handedOf(l))}. Reste à retirer : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}`);
+        if (pickup) {
+          if (state.handed > 0 && state.rest === 0) everything = true;
+          else if (state.handed > 0) log(order, `Retrait d'une partie à la commande : ${handedText(order.lines, (l) => handedOf(l))}. Reste à retirer : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}`);
+        } else if (state.handed > 0) {
+          if (state.rest === 0) throw new UserError("Le client emporte toute sa commande : choisissez la formule « Retrait sur place » plutôt qu'une livraison.");
+          log(order, `Retrait direct à la commande : ${handedText(order.lines, (l) => handedOf(l))} emporté par le client. Reste à livrer : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}`);
+          const missing = order.lines.filter((l) => handedOf(l) > 0 && !l.reserved);
+          if (missing.length) log(order, `Remis sans être compté en stock : ${missing.map((l) => `${handedOf(l)} × ${l.name}`).join(", ")}`);
+        }
       }
       // Retrait immédiat : le client repart avec toute sa commande, il n'y a rien à programmer ni à préparer.
       if (everything && isPickup(order)) {
@@ -1428,8 +1439,9 @@ function handedText(lines: Order["lines"], count: (line: Order["lines"][number])
 /**
  * Retrait ou livraison en plusieurs fois : note les pièces que le client emporte cette fois-ci, ligne par ligne.
  * Elles s'ajoutent à celles déjà remises. Quand tout est remis, le bon est clôturé (« Retirée » ou « Livrée »).
+ * `atShop` (livraison seulement) : retrait direct, le client emporte ces pièces lui-même au magasin, le reste est livré.
  */
-export async function handOver(orderId: string, items: { lineId: string; quantity: number }[]) {
+export async function handOver(orderId: string, items: { lineId: string; quantity: number }[], atShop = false) {
   return run(() =>
     mutate((db) => {
       const order = findOrder(db, orderId);
@@ -1445,17 +1457,23 @@ export async function handOver(orderId: string, items: { lineId: string; quantit
         given.push({ line, quantity });
       }
       if (given.length === 0) throw new UserError("Indiquez ce que le client emporte.");
-      for (const { line, quantity } of given) line.handed = handedOf(line) + quantity;
       const pickup = isPickup(order);
+      const direct = Boolean(atShop) && !pickup;
+      for (const { line, quantity } of given) {
+        if (direct) line.takenAway = takenAwayOf(line) + quantity;
+        line.handed = handedOf(line) + quantity;
+      }
       const pieces = given.reduce((sum, g) => sum + g.quantity, 0);
       const state = handover(order);
-      log(order, `${pickup ? "Retiré par le client" : "Livré"} : ${given.map((g) => `${g.quantity} × ${g.line.name}`).join(", ")}${state.rest > 0 ? `. Reste : ${handedText(order.lines, (l) => l.quantity - handedOf(l))}` : ""}`);
+      const what = given.map((g) => `${g.quantity} × ${g.line.name}`).join(", ");
+      const left = handedText(order.lines, (l) => l.quantity - handedOf(l));
+      log(order, direct ? `Retrait direct au magasin : ${what} emporté par le client${state.rest > 0 ? `. Reste à livrer : ${left}` : ""}` : `${pickup ? "Retiré par le client" : "Livré"} : ${what}${state.rest > 0 ? `. Reste : ${left}` : ""}`);
       const unreserved = given.filter((g) => !g.line.reserved);
       if (unreserved.length) log(order, `Remis sans être compté en stock : ${unreserved.map((g) => `${g.quantity} × ${g.line.name}`).join(", ")}`);
       if (state.rest === 0) {
         order.status = "done";
         order.doneAt = now();
-        log(order, pickup ? "Commande retirée en entier" : "Commande livrée en entier");
+        log(order, pickup ? "Commande retirée en entier" : direct ? "Le client a emporté le reste au magasin : plus rien à livrer" : "Commande livrée en entier");
       }
       return { pieces, rest: state.rest, done: state.rest === 0 };
     }),
@@ -1473,6 +1491,7 @@ export async function resetHandover(orderId: string, lineId: string) {
       const before = handedOf(line);
       if (before === 0) return undefined;
       delete line.handed;
+      delete line.takenAway;
       log(order, `Remise corrigée : ${before} × ${line.name} ${before > 1 ? "notés remis" : "noté remis"} par erreur`);
       return undefined;
     }),

@@ -401,6 +401,8 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
   const deliveryText = (d: Order["delivery"]) => `${DELIVERY_MODES[d.mode].label}${d.mode === "retrait" ? "" : d.offered ? " offerte" : ` à ${euros(Math.max(0, d.basePrice + d.adjustment))}`}`;
   if (JSON.stringify(delivery) !== JSON.stringify({ mode: order.delivery.mode, basePrice: order.delivery.basePrice, adjustment: order.delivery.adjustment, offered: order.delivery.offered })) {
     changes.push(`livraison : ${deliveryText(order.delivery)} → ${deliveryText(delivery)}`);
+    // Un retrait devenu livraison : ce que le client a déjà retiré, il l'a emporté lui-même au magasin (retrait direct).
+    if (order.delivery.mode === "retrait" && mode !== "retrait") for (const line of order.lines) if (handedOf(line) > 0) line.takenAway = handedOf(line);
     order.delivery = { ...order.delivery, ...delivery };
   }
 

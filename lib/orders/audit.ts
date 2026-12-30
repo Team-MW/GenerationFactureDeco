@@ -9,6 +9,7 @@
  * Rien n'est modifié ici : fonctions pures, utilisables côté serveur comme dans le navigateur.
  * Aucun calcul de prix : on regarde seulement si un prix de vente existe.
  */
+import { FALLBACK_CATEGORY } from "./classify";
 import { categoryKey, kindFromName, kindOfCategory, modelOf } from "./models";
 
 export interface AuditSource {
@@ -53,7 +54,7 @@ export interface AuditTwin {
 export interface AuditReport {
   moves: AuditMove[];
   twins: AuditTwin[];
-  /** Sans catégorie, et le nom ne dit pas où les ranger. */
+  /** Sans catégorie ou rangés dans « Divers », et le nom ne dit pas où les ranger. */
   uncategorized: AuditItem[];
   negative: AuditItem[];
   /** En stock mais sans prix de vente. */
@@ -114,8 +115,10 @@ export function auditStock(rows: AuditSource[]): AuditReport {
   for (const row of rows) {
     const fromName = kindFromName(row.name);
     let kind = fromName;
-    if (!row.category && !kind && !/\+\s*matelas/i.test(row.name)) kind = WORDS.find(([pattern]) => pattern.test(plain(row.name)))?.[1] ?? "";
-    if (!row.category && !kind) {
+    // « Divers » : là où le classement automatique range ce qu'il n'a pas reconnu. À revoir comme un produit non classé.
+    const loose = !row.category || row.category === FALLBACK_CATEGORY;
+    if (loose && !kind && !/\+\s*matelas/i.test(row.name)) kind = WORDS.find(([pattern]) => pattern.test(plain(row.name)))?.[1] ?? "";
+    if (loose && !kind) {
       uncategorized.push(item(row));
       continue;
     }

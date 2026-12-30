@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, READ_ONLY, ensureDataDir } from "../settings";
-import { resetNotes } from "../actor";
+import { after } from "next/server";
+import { note, resetNotes } from "../actor";
+import { fillCategories } from "./classify";
 import { cookies } from "next/headers";
 import { StoreError, USES_SUPABASE, readValue, replaceValueIfVersion, rpc, table, writeValue } from "../supabase";
 import { demoDb } from "./demo";
@@ -560,9 +562,34 @@ export async function storageInfo(): Promise<{ database: boolean; sheetColumns: 
 
 
 export async function loadDb(): Promise<Db> {
-  if ((await currentScope()) === "test") return structuredClone((await testCache.read()).db);
+  const scope = await currentScope();
   // Copie : une page ne doit jamais pouvoir modifier la valeur gardée en cache.
-  return USES_SUPABASE ? structuredClone((await remoteCache.read()).db) : loadFile();
+  const db = scope === "test" ? structuredClone((await testCache.read()).db) : USES_SUPABASE ? structuredClone((await remoteCache.read()).db) : loadFile();
+  // Un produit sans catégorie (arrivé par une requête collée dans la base, ou d'avant le classement automatique) :
+  // la page le montre déjà rangé, et le rangement est enregistré juste après l'envoi de la page (voir `withCategories`).
+  // Après coup, et non tout de suite : loadDb peut être appelé pendant une autre modification, qui attendrait la sienne.
+  if (db.articles.some((a) => !String(a.category ?? "").trim())) {
+    fillCategories(db.articles);
+    const save = () => mutateIn(scope, () => undefined).catch(() => undefined);
+    try {
+      after(save);
+    } catch {
+      void save();
+    }
+  }
+  return db;
+}
+
+/**
+ * Tout produit appartient à une catégorie : après chaque modification, ceux qui n'en ont pas sont rangés
+ * automatiquement (lib/orders/classify.ts) avant l'enregistrement. Aucun produit n'est supprimé.
+ */
+function withCategories<T>(change: (db: Db) => T | Promise<T>): (db: Db) => Promise<T> {
+  return async (db) => {
+    const result = await change(db);
+    for (const { article, category } of fillCategories(db.articles)) note(`Rangé automatiquement dans « ${category} »`, article.name, "/stock");
+    return result;
+  };
 }
 
 /** Lecture directe en base, sans cache : pour vérifier qu'un élément introuvable n'existe vraiment pas. */
@@ -590,10 +617,13 @@ function enqueue<T>(scope: Promise<Scope>, change: (db: Db) => T | Promise<T>): 
 export function mutate<T>(change: (db: Db) => T | Promise<T>): Promise<T> {
   // Le mode (réel ou test) est lu tout de suite, dans le contexte de la requête, avant la mise en file.
   // Chaque tentative repart d'une liste de notes vide : ce qui part au journal n'est jamais noté deux fois.
-  return enqueue(currentScope(), (db) => {
-    resetNotes();
-    return change(db);
-  });
+  return enqueue(
+    currentScope(),
+    withCategories((db) => {
+      resetNotes();
+      return change(db);
+    }),
+  );
 }
 
 /* ───────────── Accès sans cookie (page publique de signature) ───────────── */
@@ -616,7 +646,7 @@ export async function loadScope(scope: Scope, fresh = false): Promise<Db> {
 
 /** Comme mutate(), mais sur un jeu de données désigné explicitement. */
 export function mutateIn<T>(scope: Scope, change: (db: Db) => T | Promise<T>): Promise<T> {
-  return enqueue(Promise.resolve(scope), change);
+  return enqueue(Promise.resolve(scope), withCategories(change));
 }
 
 export { StoreError, USES_SUPABASE };

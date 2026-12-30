@@ -152,6 +152,14 @@ export const isPickup = (order: Pick<Order, "delivery">) => order.delivery.mode 
 /** Pièces d'une ligne déjà remises au client (jamais plus que la quantité commandée). */
 export const handedOf = (line: { quantity: number; handed?: number }) => Math.min(line.quantity, Math.max(0, Math.floor(Number(line.handed) || 0)));
 
+/** Pièces d'une ligne que le client a emportées lui-même au magasin (retrait direct sur une livraison). */
+export const takenAwayOf = (line: { quantity: number; handed?: number; takenAway?: number }) => Math.min(handedOf(line), Math.max(0, Math.floor(Number(line.takenAway) || 0)));
+
+/** « 1 × Table Calypso, 2 × Chaise Bohème » pour les lignes dont le nombre donné est positif (vide s'il n'y en a aucune). */
+export function piecesText<L extends { quantity: number; name: string }>(lines: L[], count: (line: L) => number): string {
+  return lines.filter((l) => count(l) > 0).map((l) => `${count(l)} × ${l.name}`).join(", ");
+}
+
 /** Où en est la remise d'une commande : pièces commandées, déjà remises, restantes. Une commande clôturée est remise en entier. */
 export function handover(order: Pick<Order, "lines" | "status">) {
   const total = order.lines.reduce((sum, l) => sum + l.quantity, 0);

@@ -1,14 +1,15 @@
 "use client";
 
-import { AlertTriangle, BellRing, CalendarDays, Check, ChevronLeft, ChevronRight, GripVertical, Mail, Phone, X } from "lucide-react";
+import { AlertTriangle, BellRing, CalendarDays, Check, ChevronLeft, ChevronRight, GripVertical, Mail, Phone, Printer, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { scheduleOrder, setReminded } from "@/app/commandes/actions";
-import { DELIVERY_MODES, addDays, dayLabel, fullAddress, hourLabel, isPickup, isStockComplete, shopName, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DELIVERY_MODES, addDays, dayLabel, fullAddress, handedOf, hourLabel, isPickup, isStockComplete, piecesText, shopName, sortKey, takenAwayOf, timeLabel } from "@/lib/orders/logic";
 import type { Order } from "@/lib/orders/types";
 import { Card, CardHeader, buttonPrimary, buttonSecondary } from "../ui";
 import { useSendEmail } from "./EmailPanel";
-import { ScheduleControl, useAction } from "./OrderActions";
+import PrintButton from "./PrintButton";
+import { HandoverControl, ScheduleControl, useAction } from "./OrderActions";
 import { PreparedBadge, StockBadge, inputClass } from "./bits";
 
 const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -53,7 +54,34 @@ function eventStyle(order: Order): string {
 
 /* ───────────────────────── Éléments communs ───────────────────────── */
 
-function OrderRow({ order, children }: { order: Order; children?: React.ReactNode }) {
+/** Articles d'une commande : ce qui reste à livrer (ou à retirer), puis ce qui est déjà parti avec le client. */
+function LinesLeft({ order }: { order: Order }) {
+  const active = order.status === "active";
+  const left = piecesText(order.lines, (l) => (active ? l.quantity - handedOf(l) : l.quantity));
+  const away = active && !isPickup(order) ? piecesText(order.lines, (l) => takenAwayOf(l)) : "";
+  const before = active ? piecesText(order.lines, (l) => handedOf(l) - (isPickup(order) ? 0 : takenAwayOf(l))) : "";
+  return (
+    <>
+      <div className="mt-1 text-sm text-slate-600">{left}</div>
+      {away ? <div className="mt-0.5 text-xs font-medium text-indigo-700">Déjà emporté par le client : {away}</div> : null}
+      {before ? <div className="mt-0.5 text-xs font-medium text-indigo-700">Déjà {isPickup(order) ? "retiré" : "livré"} : {before}</div> : null}
+    </>
+  );
+}
+
+/** Le bon d'une commande (PDF). */
+const bonHref = (order: Order) => `/api/commandes/${encodeURIComponent(order.id)}/bl`;
+
+/** Petit bouton « imprimer le bon », à côté d'une commande dans une liste. */
+function PrintIcon({ order }: { order: Order }) {
+  return (
+    <PrintButton href={bonHref(order)} title={`Imprimer le bon ${order.number}`} className="grid h-7 w-7 place-items-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-wait disabled:opacity-50" data-imprimer-bon={order.id}>
+      <Printer size={14} aria-label={`Imprimer le bon ${order.number}`} />
+    </PrintButton>
+  );
+}
+
+function OrderRow({ order, children, print = false }: { order: Order; children?: React.ReactNode; print?: boolean }) {
   return (
     <li className="px-4 py-3">
       <div className="flex items-start justify-between gap-3">
@@ -66,9 +94,10 @@ function OrderRow({ order, children }: { order: Order; children?: React.ReactNod
             {` · magasin ${shopName(order.shop)}`}
           </div>
         </Link>
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
           <StockBadge order={order} />
           <PreparedBadge order={order} />
+          {print ? <PrintIcon order={order} /> : null}
         </div>
       </div>
       {children}
@@ -518,7 +547,7 @@ export default function DeliveryCalendar({ orders, today }: { orders: Order[]; t
                     {picked.scheduledDate ? ` · ${dayLabel(picked.scheduledDate, today)} · ${timeLabel(picked)}` : ""}
                   </div>
                   {!isPickup(picked) ? <div className="mt-1 text-sm text-slate-600">{fullAddress(picked)}</div> : null}
-                  <div className="mt-1 text-sm text-slate-600">{picked.lines.map((l) => `${l.quantity} × ${l.name}`).join(", ")}</div>
+                  <LinesLeft order={picked} />
                 </div>
                 <div className="flex shrink-0 items-start gap-1">
                   <StockBadge order={picked} />
@@ -528,9 +557,17 @@ export default function DeliveryCalendar({ orders, today }: { orders: Order[]; t
                   </button>
                 </div>
               </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <PrintButton href={bonHref(picked)} label="Imprimer le bon" className={buttonPrimary} data-imprimer-bon={picked.id} />
+                <Link href={`/commandes/${picked.id}`} className={buttonSecondary}>
+                  Ouvrir la commande
+                </Link>
+              </div>
               {picked.status === "active" ? (
-                <div className="mt-4">
+                <div className="@container mt-4 flex flex-col gap-3">
                   <ScheduleControl key={`${picked.id}:${picked.scheduledDate}:${picked.time}:${picked.slot}`} order={picked} />
+                  {/* Un article part tout de suite avec le client (retrait direct), le reste est livré à cette date. */}
+                  <HandoverControl key={`remise:${picked.id}`} order={picked} />
                 </div>
               ) : null}
             </Card>
@@ -542,13 +579,15 @@ export default function DeliveryCalendar({ orders, today }: { orders: Order[]; t
           )
         ) : (
           <Card className="overflow-hidden">
-            <CardHeader title={dayLabel(selected, today)} hint={`${dayOrders.length} livraison${dayOrders.length > 1 ? "s" : ""} ou retrait${dayOrders.length > 1 ? "s" : ""}`} />
+            <CardHeader title={dayLabel(selected, today)} hint={`${dayOrders.length} livraison${dayOrders.length > 1 ? "s" : ""} ou retrait${dayOrders.length > 1 ? "s" : ""}`}>
+              {dayOrders.length > 0 ? <PrintButton href={`/api/commandes/bons?date=${selected}&ordre=${dayOrders.map((o) => encodeURIComponent(o.id)).join(",")}`} label={`Imprimer les bons (${dayOrders.length})`} className={buttonSecondary} title="Tous les bons de ce jour, à la suite" data-imprimer-bons={selected} /> : null}
+            </CardHeader>
             {dayOrders.length === 0 ? (
               <p className="px-4 py-8 text-sm text-slate-500">Rien de prévu ce jour-là.</p>
             ) : (
               <ul className="mt-2 divide-y divide-slate-100 border-t border-slate-100">
                 {dayOrders.map((order) => (
-                  <OrderRow key={order.id} order={order}>
+                  <OrderRow key={order.id} order={order} print>
                     {!isPickup(order) ? <div className="mt-1 text-xs text-slate-500">{fullAddress(order)}</div> : null}
                   </OrderRow>
                 ))}

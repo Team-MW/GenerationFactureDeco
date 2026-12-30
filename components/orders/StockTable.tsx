@@ -184,7 +184,7 @@ export function ArticleForm({ article, categories, suppliers = [], transports = 
       </label>
       <label className="col-span-2 sm:col-span-3">
         <span className="mb-1 block text-xs font-medium text-slate-700">Catégorie</span>
-        <ChoiceField label="Catégorie" choices={categories} value={category} onChange={setCategory} empty="Sans catégorie" create="+ Nouvelle catégorie…" placeholder="Ex. : Canapés" />
+        <ChoiceField label="Catégorie" choices={categories} value={category} onChange={setCategory} empty="Automatique, d'après le nom" create="+ Nouvelle catégorie…" placeholder="Ex. : Canapés" />
       </label>
       <label className="col-span-2 sm:col-span-2">
         <span className="mb-1 block text-xs font-medium text-slate-700">Dimensions / configuration</span>
