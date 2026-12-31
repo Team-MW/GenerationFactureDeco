@@ -7,7 +7,7 @@ import { dateFr, eur } from "@/lib/format";
 import { DELIVERY_MODES, timeLabel, isStockComplete, orderTotals } from "@/lib/orders/logic";
 import type { Order } from "@/lib/orders/types";
 import { Card } from "../ui";
-import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, inputClass } from "./bits";
+import { EventBadge, HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, inputClass } from "./bits";
 
 type Filter = "en_cours" | "en_stock" | "attente" | "terminees" | "toutes";
 
@@ -29,8 +29,8 @@ const SIGNED: { key: Signed; label: string; test: (o: Order) => boolean }[] = [
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export default function OrderList({ orders }: { orders: Order[] }) {
-  const [filter, setFilter] = useState<Filter>("en_cours");
+export default function OrderList({ orders, start = "en_cours" }: { orders: Order[]; start?: Filter }) {
+  const [filter, setFilter] = useState<Filter>(start);
   const [query, setQuery] = useState("");
   const [signed, setSigned] = useState<Signed>("tous");
   const stage = FILTERS.find((f) => f.key === filter)!.test;
@@ -40,7 +40,7 @@ export default function OrderList({ orders }: { orders: Order[] }) {
     const test = FILTERS.find((f) => f.key === filter)!.test;
     const sign = SIGNED.find((f) => f.key === signed)!.test;
     return orders
-      .filter((o) => test(o) && sign(o) && (!q || normalize(`${o.number} ${o.customer.name} ${o.customer.city} ${o.lines.map((l) => l.name).join(" ")}`).includes(q)))
+      .filter((o) => test(o) && sign(o) && (!q || normalize(`${o.number} ${o.customer.name} ${o.customer.city} ${o.event ?? ""} ${o.lines.map((l) => l.name).join(" ")}`).includes(q)))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [orders, filter, signed, query]);
 
@@ -122,6 +122,7 @@ export default function OrderList({ orders }: { orders: Order[] }) {
                       <PreparedBadge order={order} />
                       <HandoverBadge order={order} />
                       <SignedBadge order={order} />
+                      <EventBadge order={order} />
                     </div>
                   </div>
                   <ChevronRight size={18} className="shrink-0 text-slate-300" />

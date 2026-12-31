@@ -112,6 +112,11 @@ export interface OrderLine {
   listPrice?: number;
   /** true = à commander au fournisseur (case cochée sur le bon) : la ligne attend une arrivée et ne prend pas dans le stock déjà là. */
   toOrder?: boolean;
+  /**
+   * true = modèle d'exposition (bouton du bon) : la vente n'enlève rien du stock. La ligne compte comme disponible
+   * (`reserved`), mais aucune pièce n'est sortie, et aucune ne revient si le bon est annulé.
+   */
+  expo?: boolean;
 }
 
 /** Prestation ajoutée après coup (ex. par le livreur sur place) et qui s'ajoute au total. */
@@ -236,12 +241,14 @@ export interface Order {
   hideDiscount?: boolean;
   /** Date imprimée sur le bon de commande (AAAA-MM-JJ) quand elle a été corrigée ; sinon c'est le jour de création. */
   bonDate?: string;
+  /** Événement où le bon a été pris (salon, foire : « Festu Expo »). Absent = vente au magasin. */
+  event?: string;
   /** Présent quand une facture a été générée pour cette commande. */
   invoice?: OrderInvoice | null;
 }
 
 /** Ce qui est figé au moment de la signature. */
-export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice" | "hideDiscount" | "bonDate">;
+export type SignedOrder = Omit<Order, "history" | "emails" | "signature" | "signToken" | "geo" | "geoFailed" | "refund" | "invoice" | "hideDiscount" | "bonDate" | "event">;
 
 export interface Depot {
   address: string;
@@ -267,6 +274,8 @@ export interface OrderEditInput {
     /** Prix à l'unité TTC pour ce bon. */
     unitPrice: number;
     quantity: number;
+    /** Modèle d'exposition : la vente n'enlève rien du stock (absent = inchangé). */
+    expo?: boolean;
   }[];
   discount: Discount;
   delivery: { mode: DeliveryMode; adjustment: number; offered: boolean };
@@ -294,6 +303,8 @@ export interface OrderInput {
     listPrice?: number;
     /** À commander au fournisseur : la ligne ne prend pas dans le stock, le produit va dans Stock › « À commander ». */
     toOrder?: boolean;
+    /** Modèle d'exposition : la vente n'enlève rien du stock. */
+    expo?: boolean;
     quantity: number;
   }[];
   discount: Discount;
@@ -320,6 +331,8 @@ export interface OrderInput {
   sendEmail?: boolean;
   /** Date imprimée sur le bon (AAAA-MM-JJ) quand on saisit une ancienne fiche : aujourd'hui ou avant. Vide = aujourd'hui. */
   bonDate?: string;
+  /** Événement où le bon est pris (vide = magasin). */
+  event?: string;
 }
 
 export type Result<T = undefined> = { ok: true; data: T } | { ok: false; error: string };

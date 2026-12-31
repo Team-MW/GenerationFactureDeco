@@ -12,10 +12,12 @@ import EmailPanel from "@/components/orders/EmailPanel";
 import OrderActions, { PaymentControl, PaymentList, RemoveExtraButton } from "@/components/orders/OrderActions";
 import OrderEdit, { type EditArticle } from "@/components/orders/OrderEdit";
 import SignPrompt from "@/components/orders/SignPrompt";
-import { HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
+import { EventBadge, ExpoBadge, HandoverBadge, PreparedBadge, SignedBadge, StageBadge, StockBadge, Warning } from "@/components/orders/bits";
 import { Card, CardHeader, buttonSecondary } from "@/components/ui";
 import { dateFr, eur } from "@/lib/format";
 import { DELIVERY_MODES, SHOPS, articleLabel, bonDate, parisDate, timeLabel, fullAddress, handedOf, isPickup, isStockComplete, orderTotals, parisToday, promoOf, signatureMatches, takenAwayOf } from "@/lib/orders/logic";
+import { listEvents } from "@/lib/orders/events";
+import { OrderEvent } from "@/components/orders/EventControls";
 import { MAIL_CONFIGURED } from "@/lib/mail";
 import { currentScope, loadDb, loadDbFresh } from "@/lib/orders/store";
 
@@ -63,6 +65,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <PreparedBadge order={order} />
             <HandoverBadge order={order} />
             <SignedBadge order={order} />
+            <EventBadge order={order} />
           </div>
           {order.refund ? (
             <p className="mt-2 max-w-xl rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
@@ -119,6 +122,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                     <span data-ligne-remise="partie" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
                       <PackageOpen size={12} /> {goneWord} {gone}/{line.quantity}
                     </span>
+                  ) : line.expo ? (
+                    <ExpoBadge />
                   ) : line.reserved ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
                       <Check size={12} strokeWidth={2.5} /> En stock
@@ -312,6 +317,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               <div className="flex flex-col gap-4">
                 <DocumentDate orderId={order.id} kind="bon" value={bonDate(order)} today={parisToday()} />
                 {totals.discount > 0 ? <DiscountToggle orderId={order.id} hidden={Boolean(order.hideDiscount)} /> : null}
+                <OrderEvent orderId={order.id} value={order.event ?? ""} events={listEvents(db.orders).map((e) => e.name)} />
               </div>
             </Card>
           ) : null}

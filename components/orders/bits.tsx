@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Hourglass, PackageOpen, PenLine } from "lucide-react";
+import { AlertTriangle, Check, Hourglass, PackageOpen, PenLine, Tent } from "lucide-react";
 import { STAGE_STYLE, handover, hourLabel, isPickup, isStockComplete, orderStage, stageLabel, takenAwayOf } from "@/lib/orders/logic";
 import type { Order, Slot } from "@/lib/orders/types";
 
@@ -53,6 +53,37 @@ export function HandoverBadge({ order }: { order: Order }) {
 }
 
 /** Signature du client : « Signé » en vert plein, « Pas signé » en pointillés. Rien sur un bon annulé jamais signé. */
+/** Bouton « Modèle d'expo » d'un article : enfoncé, la vente n'enlève rien du stock. */
+export function ExpoButton({ on, name, onChange }: { on: boolean; name: string; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      data-modele-expo
+      aria-pressed={on}
+      aria-label={`${name} : modèle d'expo`}
+      onClick={() => onChange(!on)}
+      className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition ${on ? "border-violet-600 bg-violet-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"}`}
+    >
+      {on ? <Check size={14} strokeWidth={2.5} /> : null} Modèle d&apos;expo
+    </button>
+  );
+}
+
+/** Article vendu comme modèle d'exposition. */
+export function ExpoBadge() {
+  return <span data-badge-expo className="inline-flex shrink-0 items-center rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">Modèle d&apos;expo</span>;
+}
+
+/** Bon pris sur un événement (salon, foire). */
+export function EventBadge({ order }: { order: Pick<Order, "event"> }) {
+  if (!order.event) return null;
+  return (
+    <span data-evenement className="inline-flex max-w-full items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">
+      <Tent size={12} className="shrink-0" /> <span className="truncate">{order.event}</span>
+    </span>
+  );
+}
+
 export function SignedBadge({ order }: { order: Pick<Order, "signature" | "status"> }) {
   if (order.signature) {
     return (

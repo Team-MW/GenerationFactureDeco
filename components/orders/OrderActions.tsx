@@ -310,7 +310,7 @@ export function CancelControl({ order, full = false }: { order: Order; full?: bo
   const [reason, setReason] = useState("");
   if (order.status === "cancelled") return null;
   const done = order.status === "done";
-  const pieces = order.lines.filter((l) => l.reserved).reduce((sum, l) => sum + l.quantity, 0);
+  const pieces = order.lines.filter((l) => l.reserved && !l.expo).reduce((sum, l) => sum + l.quantity, 0);
   const paid = orderBalance(order).paid;
   if (!open) {
     return (

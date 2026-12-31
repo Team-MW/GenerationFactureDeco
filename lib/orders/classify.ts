@@ -118,10 +118,15 @@ export function fillCategories<T extends ClassifySource>(articles: T[]): { artic
   for (const a of classified) if (!spelling.has(categoryKey(a.category))) spelling.set(categoryKey(a.category), a.category.trim());
   const spelled = (wanted: string) => spelling.get(categoryKey(wanted)) ?? wanted;
   const byModel = new Map<string, string[]>();
+  // Premier mot du nom seul (« moreno » pour « Moreno beige », quand la couleur est écrite dans le nom).
+  const byFirstWord = new Map<string, string[]>();
+  const firstWord = (model: string) => (model.split(" ")[0].length >= 4 ? model.split(" ")[0] : "");
   const bySupplier = new Map<string, string[]>();
   for (const a of classified) {
     const model = modelName(a);
     if (model) byModel.set(model, [...(byModel.get(model) ?? []), a.category.trim()]);
+    const word = firstWord(model);
+    if (word) byFirstWord.set(word, [...(byFirstWord.get(word) ?? []), a.category.trim()]);
     const supplier = plain(a.supplier ?? "");
     if (supplier) bySupplier.set(supplier, [...(bySupplier.get(supplier) ?? []), a.category.trim()]);
   }
@@ -135,6 +140,7 @@ export function fillCategories<T extends ClassifySource>(articles: T[]): { artic
     const category =
       (fromSheet && spelled(fromSheet)) ||
       (model && dominant(byModel.get(model) ?? [], 0.5)) ||
+      (firstWord(model) && dominant(byFirstWord.get(firstWord(model)) ?? [], 0.6)) ||
       (suppliers.length >= 3 && dominant(suppliers, 0.6)) ||
       spelled(FALLBACK_CATEGORY);
     article.category = category;

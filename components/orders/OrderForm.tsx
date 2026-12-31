@@ -11,6 +11,7 @@ import { toast } from "@/lib/client";
 import { eur } from "@/lib/format";
 import { modelOf } from "@/lib/orders/models";
 import { DELIVERY_MODES, FLOA_TIMES, PAYMENT_METHODS, addDays, articleLabel, dayLabel, hourLabel, orderTotals, parisToday, sortKey, timeLabel } from "@/lib/orders/logic";
+import { DEFAULT_EVENT } from "@/lib/orders/events";
 import type { Article, DeliveryMode, OrderInput, PaymentMethod, Slot } from "@/lib/orders/types";
 
 /** Livraison ou retrait déjà au planning (pour voir la charge d'une journée avant de choisir). */
@@ -23,7 +24,7 @@ export interface AgendaItem {
   city: string;
 }
 import { Card, CardHeader, buttonPrimary } from "../ui";
-import { MomentSelect, inputClass, parseMoment } from "./bits";
+import { ExpoButton, MomentSelect, inputClass, parseMoment } from "./bits";
 
 interface FormLine {
   key: number;
@@ -45,6 +46,8 @@ interface FormLine {
   listPrice?: string;
   /** Case « à commander au fournisseur » : la ligne ne prend pas dans le stock. */
   toOrder?: boolean;
+  /** Modèle d'exposition : la vente n'enlève rien du stock. */
+  expo?: boolean;
 }
 
 const normalize = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -59,7 +62,10 @@ function Field({ label, className = "", children }: { label: string; className?:
   );
 }
 
-export default function OrderForm({ articles, agenda, today, mailReady, testMode, customers = [], initialCustomer }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean; customers?: KnownCustomer[]; initialCustomer?: KnownCustomer }) {
+export default function OrderForm({ articles, agenda, today, mailReady, testMode, customers = [], initialCustomer, events = [], initialEvent = "" }: { articles: Article[]; agenda: AgendaItem[]; today: string; mailReady: boolean; testMode: boolean; customers?: KnownCustomer[]; initialCustomer?: KnownCustomer; events?: string[]; initialEvent?: string }) {
+  // Bon pris sur un événement (salon, foire) : son nom le range dans « Événements ».
+  const [onEvent, setOnEvent] = useState(Boolean(initialEvent));
+  const [event, setEvent] = useState(initialEvent || events[0] || DEFAULT_EVENT);
   const [sendEmail, setSendEmail] = useState(true);
   // Date d'origine d'une ancienne fiche papier saisie après coup. Vide = le bon est daté d'aujourd'hui.
   const [bonDate, setBonDate] = useState("");
@@ -164,7 +170,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   /** Disponibilité d'une ligne au moment de la saisie. */
   const availability = (line: FormLine) => {
     const available = line.articleId ? (byId.get(line.articleId)?.stock ?? 0) : Math.floor(num(line.stock));
-    return { available, enough: available >= line.quantity };
+    return { available, enough: Boolean(line.expo) || available >= line.quantity };
   };
   const waiting = lines.filter((l) => !availability(l).enough || l.toOrder).length;
   /** Coche ou décoche la promotion d'une ligne : le prix barré part du prix habituel du produit. */
@@ -184,8 +190,9 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   const nowOf = (l: FormLine) => (l.toOrder ? 0 : Math.min(l.quantity, l.now ?? 0));
   const takenNow = picking ? lines.reduce((sum, l) => sum + nowOf(l), 0) : 0;
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (submitted: React.FormEvent) => {
+    submitted.preventDefault();
+    if (onEvent && !event.trim()) return toast("Indiquez le nom de l'événement.", "error");
     if (lines.length === 0) return toast("Ajoutez au moins un article.", "error");
     const unpriced = lines.find((l) => num(l.price) <= 0);
     if (unpriced) return toast(`Indiquez le prix de « ${unpriced.name || "l'article"} ».`, "error");
@@ -204,7 +211,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       lines: lines.map((l) => {
         // Promotion : la fiche du produit garde le prix normal, le bon porte le prix de la promotion et le prix barré.
         const promo = l.promo ? { listPrice: num(l.listPrice ?? ""), unitPrice: num(l.price) } : null;
-        const more = { ...(promo ?? {}), ...(l.toOrder ? { toOrder: true } : {}) };
+        const more = { ...(promo ?? {}), ...(l.toOrder ? { toOrder: true } : {}), ...(l.expo ? { expo: true } : {}) };
         return l.articleId
           ? { articleId: l.articleId, quantity: l.quantity, ...(l.needsPrice ? { price: promo ? promo.listPrice : num(l.price) } : num(l.price) !== l.basePrice ? { unitPrice: num(l.price) } : {}), ...more }
           : { newArticle: { name: l.name, reference: l.reference, price: promo ? promo.listPrice : num(l.price), stock: Math.floor(num(l.stock)) }, quantity: l.quantity, ...more };
@@ -214,6 +221,7 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
       sendEmail: mailReady && sendEmail && Boolean(customer.email.trim()),
       invoice: withInvoice,
       bonDate: bonDate || undefined,
+      event: onEvent ? event.trim() : undefined,
       hideDiscount: hideDiscount && num(discountValue) > 0,
       scheduledDate: immediate ? null : date || null,
       slot: immediate ? "" : parseMoment(moment).slot,
@@ -244,6 +252,26 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <div className="flex flex-col gap-4 xl:col-span-2">
+        <Card className="p-4 md:p-5">
+          <label className="flex cursor-pointer items-center gap-3">
+            <input type="checkbox" data-bon-evenement className="h-5 w-5 shrink-0 accent-black" checked={onEvent} onChange={(e) => setOnEvent(e.target.checked)} />
+            <span className="text-sm">
+              <span className="block font-medium text-slate-900">Bon pris sur un événement</span>
+              <span className="block text-xs text-slate-500">Salon, foire, expo : le bon est rangé dans « Événements ».</span>
+            </span>
+          </label>
+          {onEvent ? (
+            <div className="mt-3">
+              <input aria-label="Nom de l'événement" className={inputClass} list="evenements-connus" maxLength={60} placeholder="Nom de l'événement" value={event} onChange={(e) => setEvent(e.target.value)} />
+              <datalist id="evenements-connus">
+                {events.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+          ) : null}
+        </Card>
+
         <Card>
           <CardHeader title="Client" />
           <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-6 md:p-5">
@@ -429,7 +457,8 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                           <input type="checkbox" data-case-promo className="h-4 w-4 accent-black" checked={Boolean(line.promo)} onChange={() => togglePromo(line)} />
                           En promotion
                         </label>
-                        {enough ? (
+                        <ExpoButton on={Boolean(line.expo)} name={line.name || "Article"} onChange={(expo) => update(line.key, { expo, ...(expo ? { toOrder: false } : {}) })} />
+                        {enough && !line.expo ? (
                           <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
                             <input type="checkbox" data-case-commander className="h-4 w-4 accent-black" checked={Boolean(line.toOrder)} onChange={(e) => update(line.key, { toOrder: e.target.checked })} />
                             À commander au fournisseur
@@ -476,7 +505,11 @@ export default function OrderForm({ articles, agenda, today, mailReady, testMode
                             <Plus size={16} />
                           </button>
                         </div>
-                        {enough && line.toOrder ? (
+                        {line.expo ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">
+                            <Check size={12} strokeWidth={2.5} /> Stock pas touché ({available})
+                          </span>
+                        ) : enough && line.toOrder ? (
                           <span data-a-commander className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                             <Hourglass size={12} /> À commander ({available} en stock, pas touché)
                           </span>

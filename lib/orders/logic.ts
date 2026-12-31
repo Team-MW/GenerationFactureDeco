@@ -242,7 +242,7 @@ export const bonDate = (order: Pick<Order, "createdAt" | "bonDate">) => order.bo
 
 /** Copie de la commande à figer au moment où le client signe. */
 export function snapshotOf(order: Order): SignedOrder {
-  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, invoice: _i, hideDiscount: _d, bonDate: _b, ...rest } = order;
+  const { history: _h, emails: _e, signature: _s, signToken: _t, geo: _g, geoFailed: _f, refund: _r, invoice: _i, hideDiscount: _d, bonDate: _b, event: _v, ...rest } = order;
   return structuredClone(rest);
 }
 

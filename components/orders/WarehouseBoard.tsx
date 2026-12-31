@@ -7,7 +7,7 @@ import { DELIVERY_MODES, dayLabel, locationLabel, isPickup, isStockComplete, sho
 import type { Order } from "@/lib/orders/types";
 import { Card, buttonPrimary, buttonSecondary } from "../ui";
 import { useAction } from "./OrderActions";
-import { EmptyState } from "./bits";
+import { EmptyState, ExpoBadge } from "./bits";
 
 function when(iso: string) {
   return new Date(iso).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -41,6 +41,7 @@ function OrderCard({ order, places }: { order: Order; places: Record<string, str
               {line.reference ? <span className="tabular text-xs text-slate-500">Réf. {line.reference}</span> : null}
             </span>
             {locationLabel(places[line.articleId]) ? <span className="shrink-0 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">{locationLabel(places[line.articleId])}</span> : null}
+            {line.expo ? <ExpoBadge /> : null}
             {line.reserved ? null : (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                 <Hourglass size={12} /> Pas en stock

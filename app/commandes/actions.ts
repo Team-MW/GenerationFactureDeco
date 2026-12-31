@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { GeocodeDown, findAddress, geocode } from "@/lib/orders/geocode";
 import { DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, cleanFloaTimes, cleanTime, fullAddress, handedOf, handover, hourLabel, isPickup, isStockComplete, methodLabel, orderTotals, parisToday, slotOfTime, takenAwayOf } from "@/lib/orders/logic";
 import { UserError, articleFields, clean, costFields, editOrder, euros, id, insertOrder, isDate, issueInvoice, frDate, log, makeArticle, makeSize, makeVariants, now, parsePrice, round2, signToken } from "@/lib/orders/build";
+import { eventName, sameEvent } from "@/lib/orders/events";
 import { signUrl } from "@/lib/orders/signature";
 import { StoreError, currentScope, loadDb, mutate, removeArticle } from "@/lib/orders/store";
 import type { Article, ArticleInput, Db, Order, OrderEditInput, OrderInput, PaymentMethod, Result, Slot, VariantInput } from "@/lib/orders/types";
@@ -552,7 +553,7 @@ export async function undoTransportArrival(transportId: string) {
           if (article.stock >= quantity) break;
           for (const line of order.lines) {
             if (article.stock >= quantity) break;
-            if (line.articleId !== article.id || !line.reserved) continue;
+            if (line.articleId !== article.id || !line.reserved || line.expo) continue;
             line.reserved = false;
             article.stock += line.quantity;
             log(order, `Arrivage « ${transport.number} » annulé : ${line.quantity} × ${line.name} de nouveau en attente`);
@@ -1053,6 +1054,40 @@ export async function setDocumentDate(orderId: string, kind: "bon" | "facture", 
   );
 }
 
+/** Range un bon dans un événement (salon, foire), ou l'en sort (nom vide). */
+export async function setOrderEvent(orderId: string, name: string) {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      const event = eventName(db.orders, name);
+      if ((order.event ?? "") === event) return undefined;
+      log(order, event ? `Bon rangé dans l'événement « ${event} »` : `Bon sorti de l'événement « ${order.event} »`);
+      if (event) order.event = event;
+      else delete order.event;
+      return undefined;
+    }),
+  );
+}
+
+/** Corrige le nom d'un événement sur tous ses bons. */
+export async function renameEvent(from: string, to: string) {
+  return run(() =>
+    mutate((db) => {
+      const name = String(to ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!name) throw new UserError("Donnez un nom à l'événement.");
+      const orders = db.orders.filter((o) => sameEvent(o.event, from));
+      if (orders.length === 0) throw new UserError("Événement introuvable.");
+      if (!sameEvent(from, name) && db.orders.some((o) => sameEvent(o.event, name))) throw new UserError(`L'événement « ${name} » existe déjà.`);
+      for (const order of orders) {
+        if (order.event === name) continue;
+        log(order, `Événement renommé : « ${order.event} » → « ${name} »`);
+        order.event = name;
+      }
+      return name;
+    }),
+  );
+}
+
 /** Affiche ou masque la réduction sur le bon de commande. Masquée, les prix des articles sont montrés réduction déduite : le total ne change pas. */
 export async function setBonDiscountShown(orderId: string, shown: boolean) {
   return run(() =>
@@ -1512,7 +1547,8 @@ export async function cancelOrder(orderId: string, reason = "") {
       let pieces = 0;
       for (const line of order.lines) {
         if (!line.reserved) continue;
-        const article = db.articles.find((a) => a.id === line.articleId);
+        // Un modèle d'exposition n'est jamais sorti du stock : il n'y revient pas.
+        const article = line.expo ? undefined : db.articles.find((a) => a.id === line.articleId);
         if (article) {
           article.stock += line.quantity;
           pieces += line.quantity;
@@ -1548,7 +1584,7 @@ export async function refundOrder(orderNumber: string, amount: number, restock: 
         for (const line of order.lines) {
           if (!line.reserved) continue;
           const article = db.articles.find((a) => a.id === line.articleId);
-          if (article) article.stock += line.quantity;
+          if (article && !line.expo) article.stock += line.quantity;
           line.reserved = false;
         }
       }

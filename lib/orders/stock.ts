@@ -25,6 +25,8 @@ export function stockRows({ articles, orders }: Pick<Db, "articles" | "orders">,
   for (const order of orders) {
     if (order.status !== "active") continue;
     for (const line of order.lines) {
+      // Modèle d'exposition : aucune pièce n'est sortie du stock pour cette vente.
+      if (line.expo) continue;
       const row = byId.get(line.articleId);
       if (row) row[line.reserved ? "reserved" : "waiting"] += line.quantity;
     }

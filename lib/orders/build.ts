@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { actorName } from "../actor";
 import { ANGLE_SIDES, DELIVERY_MODES, LOCATIONS, PAYMENT_METHODS, articleLabel, cleanTime, dimensionsWithSide, handedOf, methodLabel, orderTotals, parisToday, sizeText, slotOfTime, unitCost, cleanFloaTimes } from "./logic";
 import { costBreakdown, transportTotals, type CostItem, type Transport } from "./pricing";
+import { eventName } from "./events";
 import type { Article, Db, Order, OrderEditInput, OrderInput, PaymentMethod, VariantInput } from "./types";
 
 /** Briques communes à la création d'articles et de commandes (utilisées par les actions et par la simulation). */
@@ -211,9 +212,11 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     if (line.listPrice !== undefined) promoNotes.push(`${articleLabel(article)} à ${euros(unitPrice)} au lieu de ${euros(listPrice)}`);
     // Le stock est réservé tout de suite s'il suffit ; sinon la ligne passe « en attente ».
     // Case « à commander au fournisseur » : la ligne ne prend pas dans le stock, même s'il y en a.
-    const toOrder = Boolean(line.toOrder) && article.stock >= quantity;
-    const reserved = !toOrder && article.stock >= quantity;
-    if (reserved) article.stock -= quantity;
+    // Modèle d'exposition : la ligne est servie, mais rien ne sort du stock.
+    const expo = Boolean(line.expo);
+    const toOrder = !expo && Boolean(line.toOrder) && article.stock >= quantity;
+    const reserved = expo || (!toOrder && article.stock >= quantity);
+    if (reserved && !expo) article.stock -= quantity;
     return {
       id: id(),
       articleId: article.id,
@@ -226,6 +229,7 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
       reserved,
       ...(line.listPrice !== undefined ? { listPrice } : {}),
       ...(toOrder ? { toOrder: true } : {}),
+      ...(expo ? { expo: true } : {}),
     };
   });
 
@@ -269,6 +273,8 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
     signature: null,
     hideDiscount: Boolean(input.hideDiscount),
   };
+  const event = eventName(db.orders, input.event);
+  if (event) order.event = event;
   const { total } = orderTotals(order);
   order.paid = Math.min(total, Math.max(0, round2(Number(input.paid) || 0)));
   // Moyen de paiement de l'acompte : espèces, carte ou virement (Floa a sa propre ligne, plus bas).
@@ -288,6 +294,8 @@ export function insertOrder(db: Db, input: OrderInput, prefix: string, costItems
   if (promoNotes.length) log(order, `Promotion : ${promoNotes.join(" ; ")}`);
   if (floaAmount > 0) log(order, `Paiement Floa en ${cleanFloaTimes(input.floa?.times)} fois : ${floaAmount.toFixed(2).replace(".", ",")} € financés`);
   if (deposit > 0) log(order, order.paid >= total ? `Commande réglée en totalité${floaAmount > 0 ? "" : paidHow}` : `Acompte de ${deposit.toFixed(2).replace(".", ",")} € reçu${paidHow}`);
+  const expos = lines.filter((l) => l.expo);
+  if (expos.length) log(order, `Modèle d'expo, stock inchangé : ${expos.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`);
   const missing = lines.filter((l) => !l.reserved);
   if (missing.length) log(order, `En attente de stock : ${missing.map((l) => `${l.quantity} × ${l.name}${l.toOrder ? " (à commander au fournisseur)" : ""}`).join(", ")}`);
   if (scheduledDate) log(order, `${mode === "retrait" ? "Retrait planifié" : "Livraison programmée"} le ${frDate(scheduledDate)}`);
@@ -329,11 +337,28 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
         // Le prix barré n'a plus de sens s'il n'est plus au-dessus du prix vendu.
         if (line.listPrice !== undefined && line.listPrice <= unitPrice) delete line.listPrice;
       }
+      if (entry.expo !== undefined && Boolean(entry.expo) !== Boolean(line.expo)) {
+        const article = articleOf(line.articleId);
+        if (entry.expo) {
+          // Devient un modèle d'exposition : les pièces déjà sorties reviennent en stock.
+          if (line.reserved && article) article.stock += line.quantity;
+          line.reserved = true;
+          line.expo = true;
+          delete line.toOrder;
+        } else {
+          // Redevient une vente normale : les pièces sortent du stock, ou la ligne passe en attente.
+          delete line.expo;
+          line.reserved = Boolean(article && article.stock >= line.quantity);
+          if (line.reserved && article) article.stock -= line.quantity;
+        }
+        stockChanged = true;
+        changes.push(entry.expo ? `${line.name} : modèle d'expo, stock inchangé` : `${line.name} : n'est plus un modèle d'expo, sorti du stock`);
+      }
       if (quantity !== line.quantity) {
         if (quantity < handedOf(line)) throw new UserError(`${handedOf(line)} × ${line.name} ${handedOf(line) > 1 ? "ont déjà été remis" : "a déjà été remis"} au client : la quantité ne peut pas descendre en dessous.`);
         changes.push(`quantité de ${line.name} : ${line.quantity} → ${quantity}`);
         stockChanged = true;
-        if (line.reserved) {
+        if (line.reserved && !line.expo) {
           const article = articleOf(line.articleId);
           const more = quantity - line.quantity;
           if (more < 0) {
@@ -354,10 +379,11 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
     if (!article) throw new UserError("Un article ajouté n'existe plus dans le stock.");
     const unitPrice = parsePrice(entry.unitPrice, `Prix de « ${articleLabel(article)} »`);
     if (unitPrice <= 0) throw new UserError(`Indiquez le prix de « ${articleLabel(article)} ».`);
-    const reserved = article.stock >= quantity;
-    if (reserved) article.stock -= quantity;
+    const expo = Boolean(entry.expo);
+    const reserved = expo || article.stock >= quantity;
+    if (reserved && !expo) article.stock -= quantity;
     stockChanged = true;
-    changes.push(`ajout de ${quantity} × ${articleLabel(article)} à ${euros(unitPrice)}`);
+    changes.push(`ajout de ${quantity} × ${articleLabel(article)} à ${euros(unitPrice)}${expo ? " (modèle d'expo, stock inchangé)" : ""}`);
     return {
       id: id(),
       articleId: article.id,
@@ -368,12 +394,13 @@ export function editOrder(db: Db, order: Order, input: OrderEditInput, costItems
       salesRate: costBreakdown(article, costItems).salesRate,
       quantity,
       reserved,
+      ...(expo ? { expo: true } : {}),
     };
   });
   for (const line of order.lines) {
     if (kept.has(line.id)) continue;
     if (order.status === "active" && handedOf(line) > 0) throw new UserError(`« ${line.name} » a déjà été remis au client : cette ligne ne peut pas être retirée du bon.`);
-    if (line.reserved) {
+    if (line.reserved && !line.expo) {
       const article = articleOf(line.articleId);
       if (article) article.stock += line.quantity;
     }

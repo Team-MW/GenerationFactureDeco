@@ -9,6 +9,7 @@ import {
   Package,
   PackageCheck,
   Phone,
+  Tent,
   Truck,
   Users,
   Wrench,
@@ -35,6 +36,13 @@ const SPACES = [
     description:
       "Bons de commande, planning des livraisons, stock et tableau des ventes.",
     icon: Package,
+  },
+  {
+    href: "/commandes/evenements",
+    title: "Bons événement",
+    description:
+      "Créer et retrouver les bons de commande pris sur les salons et expos.",
+    icon: Tent,
   },
   {
     // Application « chiffre d'affaires » du magasin, reprise telle quelle (fichiers dans public/chiffre-affaire).

@@ -9,7 +9,7 @@ import { eur } from "@/lib/format";
 import { DELIVERY_MODES, isPickup, orderTotals } from "@/lib/orders/logic";
 import type { DeliveryMode, Order } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
-import { inputClass } from "./bits";
+import { ExpoButton, inputClass } from "./bits";
 
 /** Article du stock qu'on peut ajouter au bon. */
 export interface EditArticle {
@@ -30,8 +30,10 @@ interface EditLine {
   reference: string;
   price: string;
   quantity: number;
+  /** Modèle d'exposition : la vente n'enlève rien du stock. */
+  expo: boolean;
   /** Prix et quantité avant correction (ligne déjà sur le bon), pour montrer ce qui change. */
-  was?: { price: number; quantity: number };
+  was?: { price: number; quantity: number; expo: boolean };
 }
 
 const num = (s: string) => Number(String(s).replace(",", ".")) || 0;
@@ -41,7 +43,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [lines, setLines] = useState<EditLine[]>(() =>
-    order.lines.map((l) => ({ key: l.id, lineId: l.id, articleId: l.articleId, name: l.name, reference: l.reference, price: String(l.unitPrice), quantity: l.quantity, was: { price: l.unitPrice, quantity: l.quantity } })),
+    order.lines.map((l) => ({ key: l.id, lineId: l.id, articleId: l.articleId, name: l.name, reference: l.reference, price: String(l.unitPrice), quantity: l.quantity, expo: Boolean(l.expo), was: { price: l.unitPrice, quantity: l.quantity, expo: Boolean(l.expo) } })),
   );
   const [query, setQuery] = useState("");
   const [discountType, setDiscountType] = useState<"percent" | "amount">(order.discount.type);
@@ -67,7 +69,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
 
   const update = (key: string, patch: Partial<EditLine>) => setLines((list) => list.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const add = (article: EditArticle) => {
-    setLines((list) => [...list, { key: `n-${article.id}`, articleId: article.id, name: article.label, reference: article.reference, price: article.price > 0 ? String(article.price) : "", quantity: 1 }]);
+    setLines((list) => [...list, { key: `n-${article.id}`, articleId: article.id, name: article.label, reference: article.reference, price: article.price > 0 ? String(article.price) : "", quantity: 1, expo: false }]);
     setQuery("");
   };
 
@@ -92,7 +94,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
     if (unpriced) return toast(`Indiquez le prix de « ${unpriced.name} ».`, "error");
     setSaving(true);
     const result = await updateOrder(order.id, {
-      lines: lines.map((l) => (l.lineId ? { id: l.lineId, unitPrice: num(l.price), quantity: l.quantity } : { articleId: l.articleId, unitPrice: num(l.price), quantity: l.quantity })),
+      lines: lines.map((l) => (l.lineId ? { id: l.lineId, unitPrice: num(l.price), quantity: l.quantity, expo: l.expo } : { articleId: l.articleId, unitPrice: num(l.price), quantity: l.quantity, expo: l.expo })),
       discount: { type: discountType, value: num(discountValue) },
       delivery: { mode, adjustment: delivery.adjustment, offered: delivery.offered },
       observations,
@@ -140,7 +142,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
                 const qtyChanged = line.was ? line.quantity !== line.was.quantity : false;
                 const article = byId.get(line.articleId);
                 // Pièces à sortir du stock en plus : toute la quantité pour un ajout, seulement le surplus pour une ligne déjà là.
-                const extra = line.was ? line.quantity - line.was.quantity : line.quantity;
+                const extra = line.expo ? 0 : line.was && !line.was.expo ? line.quantity - line.was.quantity : line.quantity;
                 return (
                   <li key={line.key} data-ligne-bon className={`rounded-lg border p-3 ${line.was ? "border-slate-200" : "border-emerald-300 bg-emerald-50/40"}`}>
                     <div className="flex items-start justify-between gap-3">
@@ -182,6 +184,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
                           <Plus size={16} />
                         </button>
                       </div>
+                      <ExpoButton on={line.expo} name={line.name} onChange={(expo) => update(line.key, { expo })} />
                       <button type="button" aria-label={`Retirer ${line.name} du bon`} onClick={() => setLines((list) => list.filter((l) => l.key !== line.key))} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">
                         <Trash2 size={14} /> Retirer
                       </button>
@@ -212,7 +215,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
             {removed.length ? (
               <p data-retires className="mt-2.5 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 Retiré du bon : {removed.map((l) => `${l.quantity} × ${l.name}`).join(", ")}.{" "}
-                <button type="button" onClick={() => setLines((list) => [...list, ...removed.map((l) => ({ key: l.id, lineId: l.id, articleId: l.articleId, name: l.name, reference: l.reference, price: String(l.unitPrice), quantity: l.quantity, was: { price: l.unitPrice, quantity: l.quantity } }))])} className="font-medium underline hover:text-rose-950">
+                <button type="button" onClick={() => setLines((list) => [...list, ...removed.map((l) => ({ key: l.id, lineId: l.id, articleId: l.articleId, name: l.name, reference: l.reference, price: String(l.unitPrice), quantity: l.quantity, expo: Boolean(l.expo), was: { price: l.unitPrice, quantity: l.quantity, expo: Boolean(l.expo) } }))])} className="font-medium underline hover:text-rose-950">
                   Remettre
                 </button>
               </p>
@@ -276,7 +279,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
                   ) : null}
                 </div>
               ) : null}
-              {noAddress ? <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">Pour une livraison, il faut l&apos;adresse et la ville du client : fermez et complétez d&apos;abord ses coordonnées.</p> : null}
+              {noAddress ? <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Adresse du client pas encore complète : vous pouvez enregistrer, et la compléter avant la livraison.</p> : null}
             </div>
             <label className="block sm:col-span-2">
               <span className="mb-1.5 block text-sm font-semibold text-slate-900">Observations et délais</span>
@@ -308,7 +311,7 @@ function Editor({ order, articles, onClose }: { order: Order; articles: EditArti
             <button type="button" onClick={onClose} disabled={saving} className={buttonSecondary}>
               Annuler
             </button>
-            <button type="button" data-enregistrer-bon onClick={save} disabled={saving || noAddress} className={buttonPrimary}>
+            <button type="button" data-enregistrer-bon onClick={save} disabled={saving} className={buttonPrimary}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Enregistrer les modifications
             </button>
           </div>

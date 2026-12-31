@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Tags,
+  Tent,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
@@ -37,6 +38,7 @@ import type { ToastKind } from "@/lib/client";
 const ICONS: Record<string, LucideIcon> = {
   orders: ClipboardList,
   plus: Plus,
+  event: Tent,
   calendar: CalendarDays,
   stock: Boxes,
   cart: ShoppingCart,
