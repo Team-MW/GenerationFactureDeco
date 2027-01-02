@@ -3,13 +3,14 @@
 import { Ban, CalendarClock, Check, Loader2, Minus, PackageCheck, PackageOpen, Pencil, Plus, ShoppingBag, Trash2, Undo2, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, handOver, removeExtra, removePayment, resetHandover, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
+import { addFloaPayment, addShopPayment, cancelOrder, completeOrder, editPayment, handOver, removeExtra, removePayment, reopenPickup, resetHandover, scheduleOrder, setPaid, setPrepared, settleOrder } from "@/app/commandes/actions";
 import { eur } from "@/lib/format";
 import { toast } from "@/lib/client";
 import { FLOA_TIMES, PAYMENT_METHODS, floaOf, handedOf, handover, isPickup, isStockComplete, methodLabel, orderBalance, takenAwayOf } from "@/lib/orders/logic";
 import type { Order, Payment, PaymentMethod, Result } from "@/lib/orders/types";
 import { buttonPrimary, buttonSecondary } from "../ui";
 import { confirmDialog } from "../ConfirmDialog";
+import PickupWhen from "./PickupWhen";
 import { MomentSelect, inputClass, momentOf, parseMoment } from "./bits";
 
 /** Lance une action serveur, affiche le résultat et rafraîchit la page. */
@@ -555,14 +556,35 @@ export function HandoverControl({ order }: { order: Order }) {
   );
 }
 
+/** Bon noté « retiré » alors que le client n'a rien emporté : on reprogramme le retrait, sans refaire le bon. */
+function ReopenPickup({ order }: { order: Order }) {
+  const { pending, run } = useAction();
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button type="button" data-reprogrammer-retrait onClick={() => setOpen(true)} className={`${buttonPrimary} w-full justify-center sm:w-auto`}>
+        <CalendarClock size={16} /> Pas encore retiré ? Programmer le retrait
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="text-sm font-semibold text-slate-900">Quand le client vient-il chercher sa commande ?</p>
+      <p className="mb-3 mt-0.5 text-xs text-slate-500">Le bon repasse en cours et les articles restent mis de côté pour lui. S&apos;il a déjà emporté une partie, notez-la juste après avec « Retrait en plusieurs fois ».</p>
+      <PickupWhen pending={pending} onCancel={() => setOpen(false)} onSave={(date, slot, time) => run(() => reopenPickup(order.id, date, slot, time), "Retrait programmé : le bon est de nouveau en cours")} />
+    </div>
+  );
+}
+
 export default function OrderActions({ order }: { order: Order }) {
   const { pending, run } = useAction();
   if (order.status === "cancelled") return null;
-  // Bon déjà livré ou retiré : il ne reste que l'annulation, pour corriger une erreur.
+  // Bon déjà livré ou retiré : reprogrammer un retrait noté trop vite, ou annuler un bon fait par erreur.
   if (order.status === "done") {
     return (
       <div className="flex flex-col gap-2">
         <p className="text-sm text-slate-600">Ce bon est clôturé. S&apos;il a été fait par erreur, vous pouvez encore l&apos;annuler. Pour un retour du client, ouvrez plutôt un SAV.</p>
+        {isPickup(order) ? <ReopenPickup order={order} /> : null}
         <CancelControl order={order} full />
       </div>
     );

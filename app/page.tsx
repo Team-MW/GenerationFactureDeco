@@ -22,6 +22,7 @@ import { accessPassword } from "@/lib/access";
 import { canOpen } from "@/lib/roles";
 import { currentAccess } from "@/lib/roles-server";
 import { getSettings } from "@/lib/settings";
+import { PickupPrompt } from "@/components/orders/PickupCheck";
 import { TestModeSwitch } from "@/components/TestMode";
 import ThemeToggle from "@/components/ThemeToggle";
 import { currentScope } from "@/lib/orders/store";
@@ -145,7 +146,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Compte auquel la direction n'a encore rien donné : il ne voit que ce qui est ouvert à tous (les numéros utiles).
   const unset = !access.all && access.sections.length === 0;
   return (
-    // `native-dark` : l'accueil est sombre d'origine, et devient clair en « mode clair » (app/theme.css).
+    <>
+    {/* Un retrait à confirmer se voit dès l'accueil, pour ceux qui gèrent les commandes. Hors de <main> : il garde les couleurs des pages de travail. */}
+    {canOpen(access, "/commandes") ? <PickupPrompt /> : null}
+    {/* `native-dark` : l'accueil est sombre d'origine, et devient clair en « mode clair » (app/theme.css). */}
     <main className="native-dark palette-keep flex min-h-full flex-col bg-black px-5 py-10 text-white sm:px-10">
       <header className="mx-auto w-full max-w-6xl">
         <div className="flex items-center justify-between gap-4">
@@ -264,5 +268,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </div>
       </div>
     </main>
+    </>
   );
 }

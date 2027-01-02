@@ -1466,6 +1466,36 @@ export async function completeOrder(orderId: string) {
   );
 }
 
+/**
+ * Retrait noté « fait » par erreur (retrait immédiat choisi trop vite, client qui revient plus tard) : le bon redevient
+ * en cours, avec la nouvelle date. Les pièces restent mises de côté pour ce client : le stock ne bouge pas.
+ */
+export async function reopenPickup(orderId: string, date: string, slot: Slot, time = "") {
+  return run(() =>
+    mutate((db) => {
+      const order = findOrder(db, orderId);
+      if (!isPickup(order)) throw new UserError("Ce bon est une livraison, pas un retrait.");
+      if (order.status !== "done") throw new UserError(order.status === "cancelled" ? "Ce bon est annulé." : "Ce retrait est déjà à faire : changez simplement sa date.");
+      if (!isDate(date)) throw new UserError("Date invalide.");
+      if (date < parisToday()) throw new UserError("Choisissez aujourd'hui ou une date à venir.");
+      for (const line of order.lines) {
+        delete line.handed;
+        delete line.takenAway;
+      }
+      order.status = "active";
+      order.doneAt = null;
+      order.scheduledDate = date;
+      order.time = cleanTime(time);
+      order.slot = order.time ? slotOfTime(order.time) : slot === "matin" || slot === "apres-midi" ? slot : "";
+      order.reminded = false;
+      log(order, `Retrait corrigé : le client n'a pas encore emporté sa commande. Retrait programmé le ${frDate(date)}${order.time ? ` à ${hourLabel(order.time)}` : ""}`);
+      // Un article remis sans être compté en stock attend de nouveau sa pièce, comme sur tout bon en cours.
+      allocate(db);
+      return undefined;
+    }),
+  );
+}
+
 /** « 1 × Table Calypso, 2 × Chaise Bohème » pour les lignes dont le nombre de pièces donné est positif. */
 function handedText(lines: Order["lines"], count: (line: Order["lines"][number]) => number): string {
   return lines.filter((l) => count(l) > 0).map((l) => `${count(l)} × ${l.name}`).join(", ") || "rien";

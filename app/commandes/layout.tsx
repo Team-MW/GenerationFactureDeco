@@ -1,3 +1,4 @@
+import { PickupPrompt } from "@/components/orders/PickupCheck";
 import SectionShell from "@/components/orders/SectionShell";
 import { ORDERS_NAV } from "@/components/orders/nav";
 import { canOpen } from "@/lib/roles";
@@ -13,6 +14,8 @@ export default async function OrdersLayout({ children }: { children: React.React
   return (
     <SectionShell companyName={(await getSettings()).companyName} section="Gestion commandes" nav={nav}>
       {children}
+      {/* Retrait dont l'heure est passée : « le client a bien retiré sa commande ? » */}
+      <PickupPrompt />
     </SectionShell>
   );
 }

@@ -2,9 +2,11 @@ import { ClipboardList, Plus, Tent } from "lucide-react";
 import Link from "next/link";
 import AutoRefresh from "@/components/AutoRefresh";
 import OrderList from "@/components/orders/OrderList";
+import { PickupsToday } from "@/components/orders/PickupCheck";
 import { EmptyState } from "@/components/orders/bits";
 import { Card, PageHeader, buttonPrimary, buttonSecondary } from "@/components/ui";
-import { isStockComplete } from "@/lib/orders/logic";
+import { isStockComplete, parisToday } from "@/lib/orders/logic";
+import { pendingPickup, pickupsUntilToday } from "@/lib/orders/pickups";
 import { loadDb } from "@/lib/orders/store";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +39,10 @@ export default async function OrdersPage() {
           </EmptyState>
         </Card>
       ) : (
-        <OrderList orders={orders} />
+        <>
+          <PickupsToday pickups={pickupsUntilToday(orders).map(pendingPickup)} today={parisToday()} />
+          <OrderList orders={orders} />
+        </>
       )}
     </>
   );
